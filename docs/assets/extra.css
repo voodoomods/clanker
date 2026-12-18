@@ -270,7 +270,8 @@
 [data-md-color-scheme="slate"] .ck-hero h1 em { color: var(--ck-olive-bright); }
 .ck-hero__line { margin: 0 0 0.9rem; font-family: var(--ck-display); font-size: clamp(1.25rem, 3vw, 1.75rem); font-weight: 700; line-height: 1.15; }
 .ck-hero__lead { max-width: 34rem; margin: 0 0 1.4rem; font-size: 1rem; line-height: 1.6; color: var(--md-typeset-color); }
-.ck-hero__actions { display: flex; flex-wrap: wrap; gap: 0.9rem 1rem; align-items: center; margin-bottom: 1.4rem; }
+.ck-hero__actions { display: flex; flex-wrap: wrap; gap: 0.9rem 1rem; align-items: center; margin-bottom: 0.9rem; }
+.ck-hero__get { max-width: 34rem; margin: 0 0 1.4rem; font-size: 0.7rem; color: var(--ck-muted); }
 .ck-hero__badge { justify-self: center; width: min(100%, 22rem); height: auto; filter: drop-shadow(6px 8px 0 rgba(26, 23, 18, 0.18)); }
 .ck-hero__note { max-width: 30rem; margin: 0.6rem 0 0; font-size: 0.7rem; color: var(--ck-muted); }
 

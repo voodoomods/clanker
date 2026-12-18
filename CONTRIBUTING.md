@@ -34,6 +34,14 @@ issue. The library, the examples and the documentation are open:
 3. Open a pull request that says what changed, why, and what you ran. If
    you ran it on a board, say which board.
 
+A pull request builds every example in the repository with the released
+compiler and your library. The same check on your computer, from the
+repository's folder:
+
+```text
+bash .github/scripts/build-examples.sh clanker build/examples
+```
+
 ## What a change must keep
 
 - **A program that compiled still means the same.** A change that makes

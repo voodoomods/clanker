@@ -1,0 +1,76 @@
+# Every push and pull request: every example in this repository is built, as
+# its own header says, by the released compiler with this repository's
+# library (.github/scripts/build-examples.sh).
+#
+# The compiler is a release of this repository, named below with its
+# checksum. Its library is the folder clanker/lib here, so a change to the
+# library or to an example is built before it is merged.
+name: Examples
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: examples-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CLANKER: 0.1.0rc1
+  CLANKER_SHA256: a0fd73fe433bf019bf8d367fcceb3046643870a4389cdf8d961978bc7331332e
+
+jobs:
+  build:
+    name: every example builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: The compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          package=clanker-$CLANKER-linux-x64
+          gh release download "v$CLANKER" --repo "$GITHUB_REPOSITORY" --pattern "$package.tar.gz"
+          echo "$CLANKER_SHA256  $package.tar.gz" | sha256sum --check
+          tar -xzf "$package.tar.gz"
+          # The compiler's programs as released, and the library as it is here.
+          mkdir home
+          ln -s "$PWD/$package/bin" home/bin
+          ln -s "$GITHUB_WORKSPACE/clanker/lib" home/lib
+          echo "CLANKER_HOME=$PWD/home" >> "$GITHUB_ENV"
+          echo "$PWD/$package" >> "$GITHUB_PATH"
+      # The linkers the compiler does not bring: GNU ld for the ATmega chips
+      # and for Espressif's Xtensa ones (docs/learn/install.md).
+      - name: The AVR linker
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-avr binutils-avr avr-libc
+      - name: The Xtensa linker, kept from the last run
+        id: xtensa
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.rustup/toolchains/esp/xtensa-esp-elf
+          key: xtensa-linux-esp-16.1.0_20260609-f708752ebb35
+      - name: The Xtensa linker
+        if: steps.xtensa.outputs.cache-hit != 'true'
+        env:
+          VERSION: esp-16.1.0_20260609
+          FILE: xtensa-esp-elf-16.1.0_20260609-x86_64-linux-gnu.tar.xz
+          SHA256: f708752ebb35cab21f184b2574114ed1187619db0edb8a4ba913c06ca2fa675e
+        run: |
+          curl --fail --location --silent --show-error --output "$RUNNER_TEMP/$FILE" \
+            "https://github.com/espressif/crosstool-NG/releases/download/$VERSION/$FILE"
+          echo "$SHA256  $RUNNER_TEMP/$FILE" | sha256sum --check
+          mkdir -p "$HOME/.rustup/toolchains/esp/xtensa-esp-elf/$VERSION"
+          tar -xJf "$RUNNER_TEMP/$FILE" -C "$HOME/.rustup/toolchains/esp/xtensa-esp-elf/$VERSION"
+      - name: What it builds with
+        run: |
+          clanker --version
+          clanker toolchain
+      - name: Every example
+        run: bash .github/scripts/build-examples.sh clanker "$RUNNER_TEMP/built"
