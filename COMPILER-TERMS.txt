@@ -1,0 +1,114 @@
+CLANKER COMPILER: TERMS OF USE
+
+Version 1.0, 18 December 2026.
+
+Copyright 2026 VoodooMods LLC ("VoodooMods"). All rights reserved, except
+what these terms allow.
+
+
+1. What these terms cover
+
+"The Compiler" is the programs in this package that VoodooMods made:
+clanker, bin/front and bin/fpga (on Windows with .exe after their names).
+
+Other parts of this package have their own licences, and these terms take
+nothing away from them:
+
+- the library (the folder lib) and the examples: the Apache License 2.0 with
+  the LLVM Exceptions, licenses/LIBRARY-LICENSE.txt and licenses/NOTICE.txt;
+- what came from others: licenses/THIRD-PARTY.md;
+- LLVM's library and linker (in bin): licenses/LLVM-LICENSE.txt and the
+  other LLVM files beside it. They are builds of LLVM with changes made by
+  VoodooMods.
+
+By using the Compiler you accept these terms. If you don't accept them,
+don't use it.
+
+
+2. What you may do
+
+You may use the Compiler free of charge, for any purpose, at home, in
+teaching and at work, also to make products that you sell. You may install it
+on as many computers as you use, and on computers you rent or that others run
+for you, and make the copies that needs, backups included.
+
+If you use it for a company or another organisation, these terms are between
+VoodooMods and that organisation, and its people may use it under them.
+
+
+3. What you build is yours
+
+VoodooMods claims no right in your source code, or in the programs, firmware,
+circuits and other files that the Compiler makes from it. You may use, sell
+and give them away under any terms you like. This stays so after these terms
+end.
+
+A program you build may have parts of the library in it. The library's
+licence asks nothing of you for those parts. A few parts that came from
+others do: licenses/THIRD-PARTY.md says which, and what they ask.
+
+
+4. What you may not do
+
+You may not:
+
+a) give, lend, rent, sell or publish copies of the Compiler, or let others
+   use it as a service that mainly consists of running the Compiler for
+   them. Point them to where VoodooMods offers it;
+
+b) decompile or disassemble the Compiler, take it apart in any other way to
+   learn how it works, or change it. This does not apply as far as the law
+   gives you a right to do so that a contract can't take away. Looking at
+   what the Compiler writes, and debugging your own programs, is not taking
+   it apart;
+
+c) remove or change its notices.
+
+
+5. No data
+
+The Compiler sends nothing over a network, to VoodooMods or to anybody else.
+
+
+6. As it is, with no warranty
+
+This is an alpha release: it has faults, and it will change. The Compiler
+is provided "AS IS", without warranty of any kind, express or implied,
+including the warranties of merchantability, fitness for a particular
+purpose, title and non-infringement. VoodooMods does not promise that it is
+free of faults, or that what it builds is.
+
+Test what you build. Do not rely on the Compiler alone where a fault could
+kill or injure somebody or do serious damage.
+
+
+7. Limit of liability
+
+As far as the law allows, VoodooMods and the people who worked on the
+Compiler are not liable for any damage that comes from the Compiler, from
+using it or not being able to, or from what it builds, whatever the legal
+ground, also if they were told it could happen. Where the law does not
+allow that, liability is limited to the amount you paid for the Compiler.
+Nothing here limits a liability that the law does not let anybody limit.
+
+
+8. When these terms end
+
+They end if you break them and don't put it right within 30 days of being
+told. You must then stop using the Compiler and delete your copies of it.
+Sections 3, 6, 7 and 9 stay in force.
+
+A later version of the Compiler may come with other terms. They apply to that
+version: these go on applying to this one.
+
+
+9. The rest
+
+The name "clanker" for this language, and its logo, are not licensed here.
+
+You must follow the export laws that apply to you.
+
+If a part of these terms is not valid, the rest stays valid.
+
+Questions about these terms: open an issue at
+https://github.com/voodoomods/clanker.
