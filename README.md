@@ -1,17 +1,29 @@
+<div align="center">
+
+<img src="docs/assets/img/clanker-badge-360.webp" width="176" alt="Clanker's badge: a riveted robot's head over the words clanker lang">
+
 # Clanker
 
-**The language for silicon.** One language for MCUs, FPGAs, GPUs, and CPUs.
+**The language for silicon.**<br>
+One language for MCUs, FPGAs, GPUs, and CPUs.
+
+[**Download**](https://github.com/voodoomods/clanker/releases) · [Documentation](https://clankerlang.dev) · [The tour](docs/tour/index.md) · [Examples](examples/) · [Benchmarks](https://clankerlang.dev/benchmarks/) · [Changelog](CHANGELOG.md)
+
+[![Examples](https://github.com/voodoomods/clanker/actions/workflows/examples.yml/badge.svg)](https://github.com/voodoomods/clanker/actions/workflows/examples.yml)
+[![Release](https://img.shields.io/github/v/release/voodoomods/clanker?include_prereleases&label=release&color=687405)](https://github.com/voodoomods/clanker/releases)
+[![Runs on Windows and Linux](https://img.shields.io/badge/runs%20on-Windows%20%7C%20Linux-687405)](docs/learn/install.md)
+[![Library: Apache-2.0 WITH LLVM-exception](https://img.shields.io/badge/library-Apache--2.0%20WITH%20LLVM--exception-687405)](LICENSE)
+
+</div>
 
 Clanker reads much like C#, and one compiler turns it into four things:
 
-- **For a microcontroller,** the whole firmware: there is no SDK, no RTOS
-  and no C library underneath.
-- **For an FPGA,** a circuit, down to the chip's own cells: there is no
-  Verilog and no other synthesizer in between.
-- **For a graphics card,** a kernel: one source for AMD and NVIDIA. On
-  NVIDIA a clanker program starts it.
-- **For a computer,** a program: one file for Linux or Windows, with
-  windows, pictures and sound if it wants them.
+| For | You get | With |
+|---|---|---|
+| **A microcontroller** | the whole firmware | no SDK, no RTOS and no C library underneath |
+| **An FPGA** | a circuit, down to the chip's own cells | no Verilog and no other synthesizer in between |
+| **A graphics card** | a kernel | one source for AMD and NVIDIA; on NVIDIA a clanker program starts it |
+| **A computer** | a program | one file for Linux or Windows, with windows, pictures and sound if it wants them |
 
 Everywhere it checks array indexes, divisions and what a function asks of
 its caller, proves most of those checks away, and stops with a message
@@ -19,9 +31,57 @@ where it could not. It is measured against what you would write instead
 (C, Rust, Verilog, CUDA, HIP), and the losses are published beside the
 wins.
 
+> **This is an alpha.** The language and its library still change, and a
+> program may need changes with a new version.
+> [Known limitations](LIMITATIONS.md) says what is missing.
+
+## Quick start
+
+**1. Download** the package for your system from the
+[releases page](https://github.com/voodoomods/clanker/releases): a `.zip`
+for Windows, a `.tar.gz` for Linux, both for x86-64. It is one folder
+with everything in it: no SDK, no WSL, nothing to install first.
+
+**2. Unpack it** and add the folder to your `PATH`.
+
+```text
+$ clanker --version
+clanker 0.1.0rc1
+```
+
+**3. Build a program** for the computer you are sitting at. Save this as
+`hello.clank`:
+
+```csharp
+void Main() {
+    Print("Hello from clanker.\n");
+}
+```
+
+```text
+$ clanker cpu build hello.clank -o hello
+hello: 6,464 bytes, for x86-64-v2 (x86-64, linux)
+$ ./hello
+Hello from clanker.
+```
+
+**4. Then a board.** Each one has a page that goes from an empty file to
+a blinking LED: [pick yours](docs/mcu/boards/index.md).
+
+```text
+$ clanker build blink.clank --board pico-2-w --uf2 blink.uf2
+```
+
+[Download and install](docs/learn/install.md) has the commands for each
+system, how to check the download, and what else each kind of hardware
+needs. [Your editor](docs/learn/editor.md) sets up VS Code: colouring,
+snippets, and a build on Ctrl+Shift+B.
+
+## One language, four places
+
 ### A firmware
 
-```clanker
+```csharp
 const int Led = 15;
 
 void Main() {
@@ -39,7 +99,7 @@ clanker build blink.clank --board pico-2-w --uf2 blink.uf2
 
 ### A circuit
 
-```clanker
+```csharp
 public static bool led;
 static uint count;
 
@@ -58,7 +118,7 @@ clanker fpga build blink.clank --board my-board.toml --load
 
 ### A kernel
 
-```clanker
+```csharp
 [Kernel]
 void Saxpy(float a, in float[] x, ref float[] y)
     requires x.Length >= Items() && y.Length >= Items()
@@ -67,9 +127,13 @@ void Saxpy(float a, in float[] x, ref float[] y)
 }
 ```
 
+```text
+clanker gpu build saxpy.clank --gpu sm_75 -o saxpy.co
+```
+
 ### A program
 
-```clanker
+```csharp
 void Main() {
     Print("Hello from one file, with nothing beside it.\n");
 }
@@ -78,8 +142,6 @@ void Main() {
 ```text
 clanker cpu build hello.clank -o hello.exe
 ```
-
-Documentation, tutorials and every benchmark: **<https://clankerlang.dev>**
 
 ## Supported hardware
 
@@ -134,21 +196,22 @@ board's file is yours to write:
 | x86-64: AMD Zen 2, Intel Core i7-3770, Intel Core 7 240H | Linux, Windows | preview |
 | 64-bit Arm: Raspberry Pi 5 | Linux | preview |
 
-## Getting started
+## Documentation
 
-1. [Install the compiler](docs/learn/install.md).
-2. [Write, build and load a first program](docs/mcu/boards/index.md)
-   on your board. Each board has its own page.
-3. [Read what it prints](docs/mcu/console.md).
-4. [The tour](docs/tour/index.md) teaches the language, one short
-   program at a time. [The reference](docs/reference/index.md) is the
-   whole of it.
+The whole of it is at **<https://clankerlang.dev>**, and in
+[`docs/`](docs/) here.
 
-No board yet? [Run a program in an emulator](docs/mcu/no-board.md).
-
-For an FPGA: [your first circuit](docs/fpga/first-circuit.md). For a
-graphics card: [your first kernel](docs/gpu/first-kernel.md). For a
-computer: [your first program](docs/cpu/first-program.md).
+| If you want to | Start at |
+|---|---|
+| Install the compiler | [Download and install](docs/learn/install.md) |
+| Learn the language, with no board | [The tour](docs/tour/index.md): one short program at a time |
+| Blink your board | [Your first program](docs/mcu/boards/index.md), a page for each board; then [reading what it prints](docs/mcu/console.md) |
+| Run a firmware with no board | [In an emulator](docs/mcu/no-board.md) |
+| Make a circuit | [Your first circuit](docs/fpga/first-circuit.md) |
+| Run a kernel on your graphics card | [Your first kernel](docs/gpu/first-kernel.md) |
+| Write a program for your computer | [Your first program](docs/cpu/first-program.md) |
+| See what changes from the language you know | [Coming from C, Rust, C#, Arduino or Verilog](docs/coming-from/index.md) |
+| Look something up | [The reference](docs/reference/index.md) |
 
 ## What is in this repository
 
@@ -163,13 +226,13 @@ The compiler's source is not here: clanker's compiler is a program you
 install, and its source is private. What ends up in your program is here
 to be read.
 
-## Testing
+## How it is checked
 
 Every change to the compiler is run against its cases, and a release
 against an acceptance run, whose tiers go from a computer to the
-emulators to every supported board.
-
-## Benchmarks
+emulators to every supported board. Every change to this repository
+builds every example here with the released compiler
+([the workflow](.github/workflows/examples.yml)).
 
 The [benchmark pages](https://clankerlang.dev/benchmarks/) compare
 clanker with C, Rust and the usual libraries: speed, firmware size,
@@ -192,9 +255,15 @@ vulnerability.
 
 ## Licence
 
-See [LICENSE](LICENSE), [NOTICE](NOTICE) and
-[THIRD-PARTY.md](THIRD-PARTY.md), which lists everything in this
-repository that came from elsewhere, with its licence.
+The library, the examples and the documentation in this repository are
+under the Apache License 2.0 with the LLVM exception: a program you build
+with clanker carries no notice and no condition from clanker itself. See
+[LICENSE](LICENSE), [NOTICE](NOTICE) and
+[THIRD-PARTY.md](THIRD-PARTY.md), which lists everything here that came
+from elsewhere, with its licence.
+
+The compiler is free to use, at work and in products you sell too, and
+what you build is yours. `LICENSE.txt` in its folder has the terms.
 
 ## Credits
 
