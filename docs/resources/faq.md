@@ -101,6 +101,16 @@ No. The compiler is proprietary, and its source is not published. What it
 builds into your program is: the library, with every driver, is clanker
 source that comes with the compiler.
 
+## What is the compiler written in?
+
+In clanker. The first compiler was written in Python. It was then written
+again in clanker, and the one you install is that one: there is no Python
+in the package.
+
+It builds itself, and what comes out is the same bytes it is made of.
+Before a release, every build command of its tests is run through both
+compilers, and what they write is compared byte for byte. LLVM, which makes the machine code, is C++.
+
 ## Does it need an SDK or an RTOS?
 
 No. A clanker firmware has no SDK, RTOS or C library underneath. The

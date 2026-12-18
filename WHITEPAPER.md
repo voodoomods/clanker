@@ -3,7 +3,7 @@
 **Nicolas Houghtaling**, *VoodooMods LLC*, ORCID
 [0009-0001-3192-544X](https://orcid.org/0009-0001-3192-544X)
 
-Technical white paper, version 1.0, 16 December 2026.
+Technical white paper, version 1.1, 18 December 2026.
 DOI: [10.5281/zenodo.25263613](https://doi.org/10.5281/zenodo.25263613).
 Written with Claude, an AI model made by Anthropic
 ([Section 11](#11-who-made-this)).
@@ -16,7 +16,9 @@ Clanker is one programming language for four kinds of hardware. A program
 becomes the whole firmware of a microcontroller, with no SDK, RTOS or C
 library under it; the circuit in an FPGA, with no hardware language in
 between; a kernel for an AMD or an NVIDIA graphics card, from one source;
-or a program for Windows or Linux that needs nothing beside it. It reads
+or a program for Windows or Linux that needs nothing beside it. Its own
+compiler is such a program: first written in Python, it was written again
+in clanker, and builds itself to the same bytes. It reads
 like C# and has no heap. Types and arithmetic mean the same on all four,
 and every index is checked, unless the compiler can prove that it never
 fails; a circuit has nowhere to stop, so there the build counts the ones
@@ -73,6 +75,9 @@ This paper's contributions:
   of its own whose every netlist is compared with its program (Section
   4); kernels for two makers' cards from one source (Section
   5); and programs for two operating systems (Section 6).
+- **A compiler written in its own language,** which builds itself to the
+  same bytes, and is compared on every build command of its tests with the
+  Python compiler it took over from (Section 6.1).
 - **An evaluation on the hardware itself,** against the usual tool for
   each, with the losses beside the wins (Section 7).
 
@@ -510,6 +515,44 @@ This is also where the other targets are tested. A function written for a
 chip can be compiled for the computer and run there over many more inputs
 than a chip has time for, and a circuit's netlist is checked beside its
 program that way (Section 4.3).
+
+### 6.1 The compiler is one of them
+
+The largest clanker program so far is clanker's compiler. The first
+compiler was written in Python. It has since been written again in
+clanker, and the compiler that is installed is that one: three programs
+for the computer it runs on, and no Python among them. One reads the
+command line and holds what each chip needs to start. One is the front
+end: it reads a program, checks it, and writes it out for LLVM. One makes
+circuits (Section 4). Together they are 41,756 lines of clanker in 81
+files, and 3 MB as programs for Windows. LLVM, which makes the machine
+code, is C++ and is used as a library; the linker is LLVM's, or GNU's for
+two of the processor families.
+
+Like every clanker program, the compiler has no heap. Each of its tables
+has a size that was fixed when it was built, and a program that fills one
+is refused, with a message that says which.
+
+The aim was the same compiler, and not a second one that mostly agrees:
+
+- **Every build command of the tests through both.** 1,535 commands were
+  run through the Python compiler and the clanker one, on Windows and on
+  Linux. The files, the messages and the exit codes were the same, byte
+  for byte, for all 1,535 on each system. (A command line that is itself
+  wrong is refused by both, each in its own words.) The front end alone
+  was compared on 1,232 programs, with the same result.
+- **It builds itself.** The Python compiler builds the three programs;
+  those build them again, and those a third time. All three sets are the
+  same bytes.
+- **Again from the package.** A package is kept only after the compiler in
+  it has been unpacked on a clean machine with no Python on its path, has
+  built every example to the same bytes as the Python compiler, and has
+  built itself to the bytes it is made of. That is done for Windows and
+  for Linux.
+
+The Python compiler is kept as the reference. A change to the language
+goes into both, and the comparison is run again, so each of the two checks
+the other.
 
 ## 7. Evaluation
 
@@ -1357,7 +1400,7 @@ CMSIS-NN, Espressif's esp-dsp and ESP-DL, Monocypher, micro-ecc.
 ## 10. Status and availability
 
 Clanker is an alpha. Its compiler is proprietary and free to use,
-and its source is not published. Before a release an acceptance run builds
+and its source is not published. It is written in clanker (Section 6.1). Before a release an acceptance run builds
 and tests on a PC, in emulators, on the boards and from an installed
 package. The documentation site's benchmark pages are generated from the
 same data as this paper's tables.

@@ -226,11 +226,17 @@ The compiler's source is not here: clanker's compiler is a program you
 install, and its source is private. What ends up in your program is here
 to be read.
 
+The compiler is itself a clanker program. It was first written in Python
+and then written again in clanker; the one you install has no Python in
+it, and builds itself to the same bytes.
+
 ## How it is checked
 
 Every change to the compiler is run against its cases, and a release
 against an acceptance run, whose tiers go from a computer to the
-emulators to every supported board. Every change to this repository
+emulators to every supported board. The compiler written in clanker and
+the Python one it took over from are given every build command of the
+tests, and what they write is compared byte for byte. Every change to this repository
 builds every example here with the released compiler
 ([the workflow](.github/workflows/examples.yml)).
 
