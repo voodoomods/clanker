@@ -1,0 +1,20 @@
+# NodeMCU-32S and the boards made like it (the 30- and 38-pin "ESP32
+# DevKit" boards): an ESP32-WROOM-32 module with 4 MB of flash and a
+# CP2102 USB bridge on UART 0.
+name = "NodeMCU-32S (ESP32-WROOM-32)"
+usb = ["10c4:ea60"]
+tried = "not yet on the bench: the board on hand did not open its port. The pins below are the board's papers'."
+
+[pins]
+Led = 2             # the blue one; lit when the pin is high
+Button = 0          # BOOT
+Tx = 1
+Rx = 3
+Sda = 21
+Scl = 22
+
+[flags]
+LedLitLow = false
+
+[absent]
+Flash = "GPIO 6 to 11 are the module's flash memory"

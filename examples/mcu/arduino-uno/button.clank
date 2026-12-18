@@ -1,0 +1,41 @@
+// A button: the LED is lit while it is held, and each press is counted on
+// the console.
+//
+// Wire a push button from D2 to GND. Nothing else: the chip's pull-up
+// holds the pin high, and the button pulls it low while it is down.
+//
+//     clanker build examples/mcu/arduino-uno/button.clank --board arduino-uno --elf button.elf
+//     clanker build examples/mcu/arduino-uno/button.clank --board arduino-nano --elf button.elf
+//
+// Main reads the pin over and over (it polls) and acts when what it reads
+// changes. A pull lifts a pin through some 35 kilohms and takes a moment
+// to do it: the first read waits 10 microseconds after PinIn.
+//
+// A button's contacts bounce: one press closes and opens them several
+// times in a millisecond or two. After each change the program waits 20
+// milliseconds before it reads again, so the bounces fall in the wait.
+//
+// `presses` is a `ushort`: 65,535 presses is plenty, and on this 8-bit
+// processor it is two bytes to add to and print, not four.
+
+const int Button = D2;
+
+void Main() {
+    PinOut(Led);
+    PinIn(Button, Pull.Up);
+    Delay(10);
+    bool wasDown = false;
+    ushort presses = 0;
+    Print("press the button on D2\n");
+    while (true) {
+        bool down = !PinRead(Button);       // low while held
+        if (down == wasDown) continue;
+        wasDown = down;
+        PinSet(Led, down);
+        if (down) {
+            presses++;
+            Print($"pressed {presses} {(presses == 1 ? "time" : "times")}\n");
+        }
+        DelayMs(20);
+    }
+}

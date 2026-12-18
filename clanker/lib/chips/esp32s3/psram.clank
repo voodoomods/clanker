@@ -1,0 +1,377 @@
+// The ESP32-S3's external RAM: an octal PSRAM (AP Memory's, in the chip's
+// package on an ESP32-S3R8 such as the Seeed XIAO ESP32-S3 Sense's), on
+// the same SPI controller as the flash (chip select 1), which the data
+// cache shows the processor at 0x3D000000.
+//
+// A program's [External] arrays are there: Boot calls ExternalRamOn when
+// the program has any (ExternalRam, a constant the firmware is compiled
+// with), and the startup code zeroes them after it. A program with none
+// has none of this.
+//
+// What is done and in which order is ESP-IDF 6.1's (esp_psram_impl_octal.c,
+// mspi_timing_tuning.c and mspi_timing_by_mspi_delay.c, flash_ops.c's
+// esp_mspi_pin_init, mmu_ll.h), with the ROM routines it uses. The PSRAM
+// runs at 80 MHz, both clock edges, as ESP-IDF's usually does: the
+// controller's clock goes to 160 MHz, and when to sample what the PSRAM
+// sends back is searched for, among ESP-IDF's 14 settings for this clock
+// (mspi_timing_tuning_configs.h), and picked as ESP-IDF picks. One thing
+// differs: ESP-IDF tries each setting with SPI1 reads, which on a board
+// with quad flash goes through a ROM variable for the flash's dummy
+// cycles; here each is tried by reading through the data cache, the way
+// the program will read.
+
+namespace Chip;
+
+using Console;
+
+extern uint ExternalRam();
+extern uint ExternalBytes();
+extern void RomOctalPins();
+extern void RomOctalCommand(uint spi, uint mode, uint cmd, uint cmdBits, uint addr, uint addrBits, uint dummyBits,
+                            uint send, uint sendBits, uint into, uint intoBits, uint cs, uint writing);
+extern void RomDtrSwap(uint spi, uint writeSwap, uint readSwap);
+extern uint RomCacheOffD();
+extern void RomCacheOnD(uint ahead);
+extern void RomCacheEmptyD();
+extern uint RomCacheStopD();
+extern void RomCacheGoD(uint ahead);
+extern void RomCacheModeD(uint size, uint ways, uint line);
+extern uint DataCacheBig();
+
+// The SPI memory controllers: SPI0 is the caches', SPI1 the one commands
+// are sent on (spi_mem_reg.h). Only what is used here.
+registers SpiMem {
+    uint CLOCK at 0x14;             // the flash's clock, divided from the core clock
+    uint CACHE_SCTRL at 0x40 {      // how the cache reads and writes the PSRAM
+        bool USR_SCMD_4BYTE at 0;
+        bool USR_WR_SRAM_DUMMY at 3;
+        bool USR_RD_SRAM_DUMMY at 4;
+        bool SRAM_USR_RCMD at 5;
+        uint SRAM_RDUMMY_CYCLELEN at 11:6;
+        uint SRAM_ADDR_BITLEN at 19:14;
+        bool SRAM_USR_WCMD at 20;
+        bool SRAM_OCT at 21;
+        uint SRAM_WDUMMY_CYCLELEN at 27:22;
+    }
+    uint SRAM_CMD at 0x44 {
+        bool SDIN_OCT at 18;
+        bool SDOUT_OCT at 19;
+        bool SADDR_OCT at 20;
+        bool SCMD_OCT at 21;
+        bool SDUMMY_OUT at 22;
+    }
+    uint SRAM_DRD_CMD at 0x48 {     // the cache's read command
+        uint VALUE at 15:0;
+        uint BITLEN at 31:28;
+    }
+    uint SRAM_DWR_CMD at 0x4C {     // and its write command
+        uint VALUE at 15:0;
+        uint BITLEN at 31:28;
+    }
+    uint SRAM_CLK at 0x50;          // the PSRAM's clock, divided from the core clock
+    uint SMEM_TIMING_CALI at 0xBC { // the PSRAM's timing, as the search sets it
+        bool CLK_ENA at 0;          // the timing's own clock on
+        bool CALI at 1;             // the extra dummy cycles used
+        uint EXTRA_DUMMY at 4:2;
+    }
+    uint SMEM_DIN_MODE at 0xC0;     // for each line (eight and DQS): which clock edge samples it
+    uint SMEM_DIN_NUM at 0xC4;      // and how many core clocks late
+    uint SMEM_AC at 0xDC {          // the PSRAM's chip select
+        bool CS_SETUP at 0;
+        bool CS_HOLD at 1;
+        uint CS_SETUP_TIME at 6:2;
+        uint CS_HOLD_TIME at 11:7;
+        uint CS_HOLD_DELAY at 30:25;
+    }
+    uint DDR at 0xE0 {
+        bool FMEM_VAR_DUMMY at 1;
+    }
+    uint SMEM_DDR at 0xE4 {
+        bool EN at 0;               // both clock edges
+        bool VAR_DUMMY at 1;
+        bool RDAT_SWP at 2;
+        bool WDAT_SWP at 3;
+    }
+    uint CORE_CLK_SEL at 0xEC {
+        uint SEL at 1:0;            // 0: 80 MHz, 1: 120, 2: 160, 3: 240
+    }
+    uint DATE at 0x3FC {
+        uint SMEM_SPICLK_FUN_DRV at 1:0;
+        uint FMEM_SPICLK_FUN_DRV at 3:2;
+        bool SPICLK_PAD_DRV_CTL_EN at 4;
+    }
+}
+
+SpiMem SPIMEM0 at 0x60003000;
+SpiMem SPIMEM1 at 0x60002000;
+
+registers SYSCON_ACE at 0x60026058 {
+    uint ATTR at 0x00 {
+        bool ECC at 8;              // the PSRAM's error correction: off here, as by default
+    }
+}
+
+// The caches' controller and the table they map external memory through:
+// 512 entries of 64 KB pages, entry i for 0x3C000000 + i * 64 KB. An entry
+// is the page's number in the chip, bit 15 for the PSRAM, or bit 14 for
+// none (ext_mem_defs.h).
+registers EXTMEM at 0x600C4000 {
+    uint DCACHE_CTRL1 at 0x004 {
+        bool SHUT_CORE0_BUS at 0;
+        bool SHUT_CORE1_BUS at 1;
+    }
+    uint CACHE_STATE at 0x130 {
+        uint DCACHE_STATE at 23:12;     // 1: idle
+    }
+}
+
+registers MMU at 0x600C5000 {
+    uint[512] ENTRY at 0x000;
+}
+
+// The PSRAM's first 64 bytes, as the cache shows them: where the search
+// reads back what was written there slowly.
+registers PSRAM_START at 0x3D000000 {
+    uint[16] WORD at 0x00;
+}
+const uint TimingWord = 0xA5FF005A;     // ESP-IDF's
+
+const uint MmuPsram = 0x8000;
+const int MmuFirst = 256;           // 0x3D000000's entry
+const int MmuMost = 256;            // the 16 MB from there
+
+// The PSRAM's commands in octal mode, both clock edges (OPI DTR, the ROM's
+// mode 7): 16 bits of command, 32 of address. Reading data waits 10 clocks
+// (18 dummy bits: the latency its mode register is set to below), the rest
+// 5 (8 bits).
+const uint OpiDtr = 7;
+const uint PsramRead = 0x0000;
+const uint PsramWrite = 0x8080;
+const uint PsramRegRead = 0x4040;
+const uint PsramRegWrite = 0xC0C0;
+const uint ReadDummy = 18;
+const uint RegDummy = 8;
+const uint Cs1 = 2;                 // the PSRAM's chip select among the controller's
+
+static uint[2] psramWord;
+static byte[4] psramReg;
+static uint[16] psramTiming;
+
+// The PSRAM's bytes, once ExternalRamOn has found it; and the search's
+// result: the setting used, and which of the 14 read right (bit i for i).
+static uint externalSize;
+static int timingUsed;
+static uint timingGood;
+
+static uint ExternalSize() {
+    return externalSize;
+}
+
+static int ExternalTiming() {
+    return timingUsed;
+}
+
+static uint ExternalTimingGood() {
+    return timingGood;
+}
+
+// ESP-IDF's settings for a 160 MHz core clock and the PSRAM at 80 MHz,
+// both edges: (the edge each line is sampled on, the clocks late, extra
+// dummy cycles), packed as mode | num << 4 | dummy << 8.
+const int Timings = 14;
+const int TimingFallback = 5;           // ESP-IDF's when the search finds no clear window
+
+static uint Timing(int i) {
+    if (i == 0) return 0x000;
+    if (i == 1) return 0x224;
+    if (i == 2) return 0x212;
+    if (i == 3) return 0x214;
+    if (i == 4) return 0x101;
+    if (i == 5) return 0x204;
+    if (i == 6) return 0x100;
+    if (i == 7) return 0x324;
+    if (i == 8) return 0x312;
+    if (i == 9) return 0x314;
+    if (i == 10) return 0x201;
+    if (i == 11) return 0x304;
+    if (i == 12) return 0x200;
+    return 0x424;
+}
+
+// The same edge and lateness on every line and on DQS (the fields of
+// SMEM_DIN_MODE are 3 bits apart, of SMEM_DIN_NUM 2), and the extra
+// dummy cycles.
+static void UseTiming(uint packed) {
+    uint mode = packed & 0xF;
+    uint num = (packed >> 4) & 0xF;
+    uint dummy = (packed >> 8) & 0xF;
+    uint modes = 0;
+    uint nums = 0;
+    for (int line = 0; line < 9; line++) {
+        modes |= mode << (3 * line);
+        nums |= num << (2 * line);
+    }
+    SPIMEM0.SMEM_DIN_MODE = modes;
+    SPIMEM0.SMEM_DIN_NUM = nums;
+    SPIMEM0.SMEM_TIMING_CALI.Update(CALI: dummy > 0, EXTRA_DUMMY: dummy);
+}
+
+// Whether the first 64 bytes read back right through the cache, emptied
+// first so that they are read from the PSRAM.
+static bool TimingReadsRight() {
+    RomCacheEmptyD();
+    for (int i = 0; i < 16; i++) {
+        if (PSRAM_START.WORD[i] != TimingWord) return false;
+    }
+    return true;
+}
+
+// The flash's clock at twice the core clock: divided twice as much.
+static uint Halved(uint clock) {
+    if ((clock >> 31) != 0) return Divided(2);
+    return Divided((((clock >> 16) & 0xFF) + 1) * 2);
+}
+
+// A clock divided from the core clock by `by` (2 or more), as the
+// controller's clock registers take it (mspi_ll.h).
+static uint Divided(uint by) {
+    return ((by - 1) << 16) | ((by / 2 - 1) << 8) | (by - 1);
+}
+
+static void RegisterRead(uint which) {
+    RomOctalCommand(1, OpiDtr, PsramRegRead, 16, which, 32, RegDummy, 0, 0, psramReg.Address, 16, Cs1, 0);
+}
+
+static void ExternalRamOn() {
+    // The controller's pins for eight data lines, and how hard they drive
+    // (esp_mspi_pin_init: the ROM's, then 3 on the clock and data pins).
+    RomOctalPins();
+    SPIMEM0.DATE.Update(SPICLK_PAD_DRV_CTL_EN: true, SMEM_SPICLK_FUN_DRV: 3, FMEM_SPICLK_FUN_DRV: 3);
+    IO_MUX.PIN[27].FUN_DRV = 3;
+    IO_MUX.PIN[28].FUN_DRV = 3;
+    for (int pin = 31; pin <= 37; pin++) IO_MUX.PIN[pin].FUN_DRV = 3;
+    // The PSRAM's chip select is GPIO 26's first function.
+    IO_MUX.PIN[26].Update(MCU_SEL: 0, FUN_DRV: 3);
+    SPIMEM0.SMEM_AC.Update(CS_SETUP: true, CS_HOLD: true, CS_SETUP_TIME: 3, CS_HOLD_TIME: 3, CS_HOLD_DELAY: 2);
+    SYSCON_ACE.ATTR.ECC = false;
+
+    // Slowly first: the core clock at 80 MHz, the flash and the PSRAM at
+    // 20, no timing adjustments. The flash's clocks are given back after.
+    uint flash0 = SPIMEM0.CLOCK;
+    uint flash1 = SPIMEM1.CLOCK;
+    SPIMEM0.CORE_CLK_SEL.SEL = 0;
+    SPIMEM0.CLOCK = Divided(4);
+    SPIMEM1.CLOCK = Divided(4);
+    SPIMEM0.SRAM_CLK = Divided(4);
+    SPIMEM0.SMEM_TIMING_CALI.Update(CALI: false, EXTRA_DUMMY: 0);
+    SPIMEM0.SMEM_DIN_MODE = 0;
+    SPIMEM0.SMEM_DIN_NUM = 0;
+    SPIMEM1.DDR.FMEM_VAR_DUMMY = true;
+    RomDtrSwap(1, 0, 0);
+
+    // Its mode register 0: a fixed latency of 10 clocks (code 2) and full
+    // drive strength, the rest as it was.
+    RegisterRead(0);
+    psramReg[0] = (byte)((psramReg[0] & 0xC0) | 0x20 | (2 << 2));
+    RomOctalCommand(1, OpiDtr, PsramRegWrite, 16, 0, 32, 0, psramReg.Address, 16, 0, 0, Cs1, 0);
+
+    // A word written and read back says it is there.
+    psramWord[0] = 0x5A6B7C8D;
+    psramWord[1] = 0;
+    RomOctalCommand(1, OpiDtr, PsramWrite, 16, 0, 32, RegDummy, psramWord.Address, 32, 0, 0, Cs1, 0);
+    RomOctalCommand(1, OpiDtr, PsramRead, 16, 0, 32, ReadDummy, 0, 0, psramWord.Address + 4, 32, Cs1, 0);
+    if (psramWord[1] != 0x5A6B7C8D) NoExternalRam(psramWord[1]);
+
+    // Its size, from mode register 2's density.
+    RegisterRead(2);
+    uint density = (uint)psramReg[0] & 7;
+    externalSize = density == 1 ? 0x400000u : density == 3 ? 0x800000u : density == 5 ? 0x1000000u
+                 : density == 7 ? 0x2000000u : 0u;
+    uint want = ExternalBytes();
+    if (externalSize == 0 || want > externalSize || want > (uint)MmuMost * 0x10000) TooBig(want);
+
+    // What the search reads back: 64 bytes written now, slowly, at the
+    // PSRAM's start (which the startup code zeroes after).
+    for (int i = 0; i < 16; i++) psramTiming[i] = TimingWord;
+    RomOctalCommand(1, OpiDtr, PsramWrite, 16, 0, 32, RegDummy, psramTiming.Address, 256, 0, 0, Cs1, 0);
+    RomOctalCommand(1, OpiDtr, PsramWrite, 16, 32, 32, RegDummy, psramTiming.Address + 32, 256, 0, 0, Cs1, 0);
+
+    // How the cache reads and writes it (s_config_psram_spi_phases).
+    SPIMEM0.SRAM_DWR_CMD.Update(BITLEN: 15, VALUE: PsramWrite);
+    SPIMEM0.SRAM_DRD_CMD.Update(BITLEN: 15, VALUE: PsramRead);
+    SPIMEM0.CACHE_SCTRL.Update(SRAM_USR_WCMD: true, SRAM_USR_RCMD: true, SRAM_ADDR_BITLEN: 31,
+                               USR_SCMD_4BYTE: true, USR_RD_SRAM_DUMMY: true, USR_WR_SRAM_DUMMY: true,
+                               SRAM_RDUMMY_CYCLELEN: ReadDummy - 1, SRAM_WDUMMY_CYCLELEN: RegDummy - 1,
+                               SRAM_OCT: true);
+    SPIMEM0.SMEM_DDR.Update(VAR_DUMMY: true, WDAT_SWP: false, RDAT_SWP: false, EN: true);
+    SPIMEM0.SRAM_CMD.Update(SDUMMY_OUT: true, SCMD_OCT: true, SADDR_OCT: true, SDOUT_OCT: true, SDIN_OCT: true);
+
+    // The pages the arrays take, mapped from 0x3D000000; then the data
+    // cache on, changed with it stopped: 32 KB, 8 ways, 32-byte lines, as
+    // ESP-IDF's programs have it unless they ask; or 64 KB in 64-byte
+    // lines for a build with CLANKER_DATA_CACHE=64 (ESP-IDF's
+    // DATA_CACHE_64KB and DATA_CACHE_LINE_64B), which halves the misses of
+    // a program that goes through large arrays in order. The cache's own
+    // memory is the chip's, outside what a program has, either way.
+    uint ahead = RomCacheOffD();
+    int pages = (int)((want + 0xFFFF) >> 16);
+    for (int e = 0; e < pages && e < MmuMost; e++) MMU.ENTRY[MmuFirst + e] = (uint)e | MmuPsram;
+    EXTMEM.DCACHE_CTRL1.Update(SHUT_CORE0_BUS: false, SHUT_CORE1_BUS: false);
+    RomCacheEmptyD();
+    RomCacheOnD(ahead);
+    RomCacheStopD();
+    while (EXTMEM.CACHE_STATE.DCACHE_STATE != 1) { }
+    if (DataCacheBig() != 0) RomCacheModeD(0x10000, 8, 64);
+    else RomCacheModeD(0x8000, 8, 32);
+    RomCacheGoD(0);
+
+    // Full speed: the controller at 160 MHz, the PSRAM at 80, the flash as
+    // fast as it was. Then the search: of the settings that read right,
+    // the longest run of them, and in it the one ESP-IDF takes (for a run
+    // of 3 or 4 the one before its last, of 5 the one two before).
+    SPIMEM0.CORE_CLK_SEL.SEL = 2;
+    SPIMEM0.CLOCK = Halved(flash0);
+    SPIMEM1.CLOCK = Halved(flash1);
+    SPIMEM0.SRAM_CLK = Divided(2);
+    SPIMEM0.SMEM_TIMING_CALI.CLK_ENA = true;
+    int run = 0;
+    int longest = 0;
+    int end = 0;
+    timingGood = 0;
+    for (int i = 0; i < Timings; i++) {
+        UseTiming(Timing(i));
+        if (TimingReadsRight()) {
+            timingGood |= 1u << i;
+            run++;
+        } else {
+            if (run > longest) {
+                longest = run;
+                end = i - 1;
+            }
+            run = 0;
+        }
+    }
+    if (run > longest) {
+        longest = run;
+        end = Timings - 1;
+    }
+    timingUsed = longest <= 2 || longest >= 6 ? TimingFallback : longest <= 4 ? end - 1 : end - 2;
+    UseTiming(Timing(timingUsed));
+    RomCacheEmptyD();
+}
+
+static void NoExternalRam(uint read) {
+    Print("\nno PSRAM: a word written to it read back as ");
+    PrintLong(read);
+    Print(". This program's [External] arrays need one.\n");
+    Halt();
+}
+
+static void TooBig(uint want) {
+    Print("\nthe [External] arrays are ");
+    PrintLong(want);
+    Print(" bytes, and the PSRAM has ");
+    PrintLong(externalSize);
+    Print("\n");
+    Halt();
+}

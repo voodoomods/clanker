@@ -1,0 +1,73 @@
+// A debounced button driven by the timer tick: each press toggles the LED,
+// and the console says how long it was held.
+//
+// Wire a push button from D2 to GND; the chip's pull-up holds the pin high.
+//
+//     clanker build examples/mcu/arduino-uno/debounce.clank --board arduino-uno --elf debounce.elf
+//     clanker build examples/mcu/arduino-uno/debounce.clank --board arduino-nano --elf debounce.elf
+//
+// The library has no pin interrupt on this chip yet, so the timer looks at
+// the pin instead: every millisecond the handler reads it. A change counts
+// only when the pin has read the same for 20 readings in a row, so the
+// bounces of a press, a millisecond or two of them, never last long
+// enough. While the button is down the handler also counts how long, and
+// when it comes up it leaves Main the time and one more press.
+//
+// Main sleeps between presses. The test and the sleep are in one `atomic`
+// block, and Main copies what the handler left inside it too: `heldFor`
+// is two bytes, read one at a time, and a tick between them would give
+// half of one value and half of another.
+//
+// The sizes are picked for the 8-bit processor. `stable` is a `byte`: it
+// counts to 20. The times are `ushort`s, two bytes each: a press of more
+// than 65 seconds reads as about 65 seconds. Each `uint` here instead
+// would be four bytes of RAM, and twice the loads and stores in a handler
+// that runs a thousand times a second.
+
+const int Button = D2;
+const byte Steady = 20;         // readings in a row, one a millisecond
+
+static bool down;               // the button, as the handler last settled it
+static byte stable;             // readings in a row that differed from `down`
+static ushort holding;          // milliseconds the current press has lasted
+static ushort heldFor;          // and the last press, when it ended
+static ushort presses;
+
+[Interrupt(IrqTimer1Compare)]
+void OnTick() {
+    TickSeen();
+    bool now = !PinRead(Button);        // low while held
+    if (down && holding != 65535) holding++;
+    if (now == down) {
+        stable = 0;                     // a bounce, or nothing new
+        return;
+    }
+    stable++;
+    if (stable < Steady) return;
+    stable = 0;
+    down = now;
+    if (down) {
+        holding = Steady;               // it went down that long ago
+    } else {
+        heldFor = (ushort)(holding - Steady);   // it came up that long ago
+        presses++;
+    }
+}
+
+void Main() {
+    PinOut(Led);
+    PinIn(Button, Pull.Up);
+    TickEvery(1000);                    // the handler reads the pin every millisecond
+    Print("press the button on D2\n");
+    ushort shown = 0;
+    while (true) {
+        ushort held;
+        atomic {
+            while (presses == shown) Wait();    // asleep until a press has ended
+            shown = presses;
+            held = heldFor;
+        }
+        PinToggle(Led);
+        Print($"press {shown}: held {held} ms\n");
+    }
+}

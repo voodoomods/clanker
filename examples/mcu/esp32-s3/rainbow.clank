@@ -1,0 +1,45 @@
+// A rainbow: every colour in turn, on the board's LED or along a strip.
+//
+//     clanker build examples/mcu/esp32-s3/rainbow.clank --chip esp32s3 --elf rainbow.elf
+//
+// As it is, it lights the board's one LED (GPIO 38; 48 on board revision
+// 1.0). For a strip of WS2812 LEDs, wire its data to a pin (GPIO 5, say),
+// and set Pin and Leds: each LED is a step further round the wheel, so
+// the rainbow runs along the strip. A strip of more than a few LEDs needs
+// its own 5 V supply, its ground joined to the board's.
+//
+// The colour wheel is 768 steps: red to green, green to blue, blue to red,
+// one colour going down while the next comes up.
+
+const int Pin = 38;
+const int Leds = 1;
+const int Bright = 4;               // divides 255: 4 is a quarter
+
+static byte[Leds * 3] colours;
+
+static void Hue(int led, int h) {
+    h = h % 768;
+    int r = 0;
+    int g = 0;
+    int b = 0;
+    if (h < 256) {
+        r = 255 - h;
+        g = h;
+    } else if (h < 512) {
+        g = 511 - h;
+        b = h - 256;
+    } else {
+        b = 767 - h;
+        r = h - 512;
+    }
+    StripSet(ref colours, led, (byte)(r / Bright), (byte)(g / Bright), (byte)(b / Bright));
+}
+
+void Main() {
+    StripOn(0, Pin);
+    for (int turn = 0; ; turn = (turn + 4) % 768) {
+        for (int led = 0; led < Leds; led++) Hue(led, turn + led * 768 / 12);
+        StripShow(colours);
+        DelayMs(10);
+    }
+}

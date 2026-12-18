@@ -1,0 +1,51 @@
+// The ESP32-S3's two I2Cs: what is its own. The rest is the Espressif
+// chips' (clanker/lib/arch/espressif/i2c.clank). The registers, their bits
+// and the order are ESP-IDF's (soc/i2c_reg.h, hal/i2c_ll.h).
+
+namespace Chip;
+
+I2c I2C0 at 0x60013000;
+I2c I2C1 at 0x60027000;
+
+// The I2C's clock on, and its reset.
+static void I2cClocks(I2c i) {
+    atomic {
+        if (i == I2C0) {
+            SYSTEM.PERIP_CLK_EN0.I2C0_CLK_EN = true;
+            SYSTEM.PERIP_RST_EN0.I2C0_RST = true;
+            SYSTEM.PERIP_RST_EN0.I2C0_RST = false;
+        } else {
+            SYSTEM.PERIP_CLK_EN0.I2C1_CLK_EN = true;
+            SYSTEM.PERIP_RST_EN0.I2C1_RST = true;
+            SYSTEM.PERIP_RST_EN0.I2C1_RST = false;
+        }
+    }
+}
+
+// Its clock is the crystal's over this.
+static void I2cDivide(I2c i, uint divider) {
+    i.CLK_CONF.Write(DIV_NUM: divider - 1, SCLK_ACTIVE: true);
+}
+
+static uint I2cDivider(I2c i) {
+    return i.CLK_CONF.DIV_NUM + 1;
+}
+
+static void I2cOff(I2c i) {
+    atomic {
+        if (i == I2C0) SYSTEM.PERIP_CLK_EN0.I2C0_CLK_EN = false;
+        else SYSTEM.PERIP_CLK_EN0.I2C1_CLK_EN = false;
+    }
+}
+
+// The two pins: any two. Both only pull low, and are pulled up inside the
+// chip: that is enough for a short wire at 100,000; a longer one or a
+// faster clock wants resistors of a few kilohms to the supply.
+static void I2cPins(I2c i, int clock, int data)
+    requires 0 <= clock && clock < Pins
+    requires 0 <= data && data < Pins
+{
+    uint first = i == I2C0 ? (uint)89 : 91;     // the clock's signal; the data's follows
+    I2cPin(clock, first);
+    I2cPin(data, first + 1);
+}

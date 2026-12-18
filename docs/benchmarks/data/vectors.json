@@ -1,0 +1,2795 @@
+{
+ "area": "vectors",
+ "title": "Signal processing and vector instructions",
+ "intro": "Seven fixed-point signal-processing kernels written in clanker, C and Rust, against the chip maker's own library (esp-dsp on the ESP32-S3, CMSIS-DSP and CMSIS-NN on the STM32H7 and the Pico 2 W), timed on the three boards at O2 and Os, with the bytes of code each takes.",
+ "groups": [
+  {
+   "id": "dsp-esp32s3-speed-time",
+   "title": "ESP32-S3 (240 MHz): seven signal-processing kernels at O2, time",
+   "metric": "median time of one run (15 timings in each of 5 boots)",
+   "unit": "µs",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, LLVM",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C, GCC",
+     "kind": "c"
+    },
+    {
+     "key": "lib",
+     "name": "esp-dsp 1.8.2, GCC",
+     "kind": "lib"
+    },
+    {
+     "key": "rust",
+     "name": "Rust",
+     "kind": "rust"
+    }
+   ],
+   "rows": [
+    {
+     "label": "dot_q15",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 28.9,
+       "shown": "28.9",
+       "quote": "| `dot_q15` | 187.8 (187.8 to 192.0) | none | 324.5 (324.4 to 328.8) | 28.9 (28.9 to 29.0) | 0.15 |  | 0.09 | yes: 2825672212 |"
+      },
+      "c": {
+       "v": 187.8,
+       "shown": "187.8",
+       "quote": "| `dot_q15` | 187.8 (187.8 to 192.0) | none | 324.5 (324.4 to 328.8) | 28.9 (28.9 to 29.0) | 0.15 |  | 0.09 | yes: 2825672212 |"
+      },
+      "rust": {
+       "v": 324.5,
+       "shown": "324.5",
+       "quote": "| `dot_q15` | 187.8 (187.8 to 192.0) | none | 324.5 (324.4 to 328.8) | 28.9 (28.9 to 29.0) | 0.15 |  | 0.09 | yes: 2825672212 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fir_q15",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 426.9,
+       "shown": "426.9",
+       "quote": "| `fir_q15` | 2,607.5 (2,603.4 to 2,607.7) | 670.7 (666.6 to 671.0) | 1,732.8 (1,728.5 to 1,732.8) | 426.9 (426.8 to 431.1) | 0.16 | 0.64 | 0.25 | yes: 1609735436 |"
+      },
+      "c": {
+       "v": 2607.5,
+       "shown": "2,607.5",
+       "quote": "| `fir_q15` | 2,607.5 (2,603.4 to 2,607.7) | 670.7 (666.6 to 671.0) | 1,732.8 (1,728.5 to 1,732.8) | 426.9 (426.8 to 431.1) | 0.16 | 0.64 | 0.25 | yes: 1609735436 |"
+      },
+      "rust": {
+       "v": 1732.8,
+       "shown": "1,732.8",
+       "quote": "| `fir_q15` | 2,607.5 (2,603.4 to 2,607.7) | 670.7 (666.6 to 671.0) | 1,732.8 (1,728.5 to 1,732.8) | 426.9 (426.8 to 431.1) | 0.16 | 0.64 | 0.25 | yes: 1609735436 |"
+      },
+      "lib": {
+       "v": 670.7,
+       "shown": "670.7",
+       "quote": "| `fir_q15` | 2,607.5 (2,603.4 to 2,607.7) | 670.7 (666.6 to 671.0) | 1,732.8 (1,728.5 to 1,732.8) | 426.9 (426.8 to 431.1) | 0.16 | 0.64 | 0.25 | yes: 1609735436 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "dense_s8",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 17.9,
+       "shown": "17.9",
+       "quote": "| `dense_s8` | 828.0 (823.6 to 828.0) | 23.4 (23.4 to 27.8) | 1,031.3 (1,031.3 to 1,035.6) | 17.9 (17.9 to 17.9) | 0.02 | 0.77 | 0.02 | yes: 1886082218 |"
+      },
+      "c": {
+       "v": 828.0,
+       "shown": "828.0",
+       "quote": "| `dense_s8` | 828.0 (823.6 to 828.0) | 23.4 (23.4 to 27.8) | 1,031.3 (1,031.3 to 1,035.6) | 17.9 (17.9 to 17.9) | 0.02 | 0.77 | 0.02 | yes: 1886082218 |"
+      },
+      "rust": {
+       "v": 1031.3,
+       "shown": "1,031.3",
+       "quote": "| `dense_s8` | 828.0 (823.6 to 828.0) | 23.4 (23.4 to 27.8) | 1,031.3 (1,031.3 to 1,035.6) | 17.9 (17.9 to 17.9) | 0.02 | 0.77 | 0.02 | yes: 1886082218 |"
+      },
+      "lib": {
+       "v": 23.4,
+       "shown": "23.4",
+       "quote": "| `dense_s8` | 828.0 (823.6 to 828.0) | 23.4 (23.4 to 27.8) | 1,031.3 (1,031.3 to 1,035.6) | 17.9 (17.9 to 17.9) | 0.02 | 0.77 | 0.02 | yes: 1886082218 |"
+      }
+     },
+     "note": "Clanker's figure is from a later run than the others, after a change to the compiler."
+    },
+    {
+     "label": "mix_q15",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 8.6,
+       "shown": "8.6",
+       "quote": "| `mix_q15` | 172.7 (172.7 to 177.0) | 8.7 (8.7 to 8.7) | 375.7 (375.5 to 379.9) | 8.6 (8.6 to 13.0) | 0.05 | 0.99 | 0.02 | yes: 3326254885 |"
+      },
+      "c": {
+       "v": 172.7,
+       "shown": "172.7",
+       "quote": "| `mix_q15` | 172.7 (172.7 to 177.0) | 8.7 (8.7 to 8.7) | 375.7 (375.5 to 379.9) | 8.6 (8.6 to 13.0) | 0.05 | 0.99 | 0.02 | yes: 3326254885 |"
+      },
+      "rust": {
+       "v": 375.7,
+       "shown": "375.7",
+       "quote": "| `mix_q15` | 172.7 (172.7 to 177.0) | 8.7 (8.7 to 8.7) | 375.7 (375.5 to 379.9) | 8.6 (8.6 to 13.0) | 0.05 | 0.99 | 0.02 | yes: 3326254885 |"
+      },
+      "lib": {
+       "v": 8.7,
+       "shown": "8.7",
+       "quote": "| `mix_q15` | 172.7 (172.7 to 177.0) | 8.7 (8.7 to 8.7) | 375.7 (375.5 to 379.9) | 8.6 (8.6 to 13.0) | 0.05 | 0.99 | 0.02 | yes: 3326254885 |"
+      }
+     },
+     "note": "Clanker's figure is from a later run than the others, after a change to the compiler."
+    },
+    {
+     "label": "sad_u8",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 153.7,
+       "shown": "153.7",
+       "quote": "| `sad_u8` | 119.5 (119.5 to 123.8) | none | 221.9 (221.9 to 226.3) | 153.7 (153.7 to 158.1) | 1.29 |  | 0.69 | yes: 353604 |"
+      },
+      "c": {
+       "v": 119.5,
+       "shown": "119.5",
+       "quote": "| `sad_u8` | 119.5 (119.5 to 123.8) | none | 221.9 (221.9 to 226.3) | 153.7 (153.7 to 158.1) | 1.29 |  | 0.69 | yes: 353604 |"
+      },
+      "rust": {
+       "v": 221.9,
+       "shown": "221.9",
+       "quote": "| `sad_u8` | 119.5 (119.5 to 123.8) | none | 221.9 (221.9 to 226.3) | 153.7 (153.7 to 158.1) | 1.29 |  | 0.69 | yes: 353604 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "blur_u8",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 371.3,
+       "shown": "371.3",
+       "quote": "| `blur_u8` | 404.8 (404.6 to 409.0) | none | 598.4 (594.0 to 598.5) | 371.3 (371.3 to 375.7) | 0.92 |  | 0.62 | yes: 2440430598 |"
+      },
+      "c": {
+       "v": 404.8,
+       "shown": "404.8",
+       "quote": "| `blur_u8` | 404.8 (404.6 to 409.0) | none | 598.4 (594.0 to 598.5) | 371.3 (371.3 to 375.7) | 0.92 |  | 0.62 | yes: 2440430598 |"
+      },
+      "rust": {
+       "v": 598.4,
+       "shown": "598.4",
+       "quote": "| `blur_u8` | 404.8 (404.6 to 409.0) | none | 598.4 (594.0 to 598.5) | 371.3 (371.3 to 375.7) | 0.92 |  | 0.62 | yes: 2440430598 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fft_q15",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 218.1,
+       "shown": "218.1",
+       "quote": "| `fft_q15` | 174.4 (174.4 to 178.8) | none | 349.9 (349.8 to 354.2) | 218.1 (218.0 to 222.4) | 1.25 |  | 0.62 | yes: 2688096389 |"
+      },
+      "c": {
+       "v": 174.4,
+       "shown": "174.4",
+       "quote": "| `fft_q15` | 174.4 (174.4 to 178.8) | none | 349.9 (349.8 to 354.2) | 218.1 (218.0 to 222.4) | 1.25 |  | 0.62 | yes: 2688096389 |"
+      },
+      "rust": {
+       "v": 349.9,
+       "shown": "349.9",
+       "quote": "| `fft_q15` | 174.4 (174.4 to 178.8) | none | 349.9 (349.8 to 354.2) | 218.1 (218.0 to 222.4) | 1.25 |  | 0.62 | yes: 2688096389 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    }
+   ],
+   "caveat": "esp-dsp has no 64-bit dot product (its 16-bit one returns 16 bits), no sum of differences, no 3 x 3 filter over bytes, and its FFT rounds every butterfly, so those rows have no library value. Its filter's rounding value was set to 0 so that it computes what the others do. Rust is safe Rust compiled by rustc as it is released. The sum of differences, the blur and the FFT stay scalar on the S3."
+  },
+  {
+   "id": "dsp-esp32s3-speed-code",
+   "title": "ESP32-S3 (240 MHz): seven signal-processing kernels at O2, code size",
+   "metric": "bytes of code",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, LLVM",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C, GCC",
+     "kind": "c"
+    },
+    {
+     "key": "lib",
+     "name": "esp-dsp 1.8.2, GCC",
+     "kind": "lib"
+    },
+    {
+     "key": "rust",
+     "name": "Rust",
+     "kind": "rust"
+    }
+   ],
+   "rows": [
+    {
+     "label": "dot_q15",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 57,
+       "shown": "57",
+       "quote": "| `dot_q15` | 49 | none | 66 | 57 |"
+      },
+      "c": {
+       "v": 49,
+       "shown": "49",
+       "quote": "| `dot_q15` | 49 | none | 66 | 57 |"
+      },
+      "rust": {
+       "v": 66,
+       "shown": "66",
+       "quote": "| `dot_q15` | 49 | none | 66 | 57 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fir_q15",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 138,
+       "shown": "138",
+       "quote": "| `fir_q15` | 88 | 1,924 | 517 | 138 |"
+      },
+      "c": {
+       "v": 88,
+       "shown": "88",
+       "quote": "| `fir_q15` | 88 | 1,924 | 517 | 138 |"
+      },
+      "rust": {
+       "v": 517,
+       "shown": "517",
+       "quote": "| `fir_q15` | 88 | 1,924 | 517 | 138 |"
+      },
+      "lib": {
+       "v": 1924,
+       "shown": "1,924",
+       "quote": "| `fir_q15` | 88 | 1,924 | 517 | 138 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "dense_s8",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 73,
+       "shown": "73",
+       "quote": "| `dense_s8` | 98 | 116 | 76 | 73 |"
+      },
+      "c": {
+       "v": 98,
+       "shown": "98",
+       "quote": "| `dense_s8` | 98 | 116 | 76 | 73 |"
+      },
+      "rust": {
+       "v": 76,
+       "shown": "76",
+       "quote": "| `dense_s8` | 98 | 116 | 76 | 73 |"
+      },
+      "lib": {
+       "v": 116,
+       "shown": "116",
+       "quote": "| `dense_s8` | 98 | 116 | 76 | 73 |"
+      }
+     },
+     "note": "Clanker's figure is from a later run than the others, after a change to the compiler."
+    },
+    {
+     "label": "mix_q15",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 42,
+       "shown": "42",
+       "quote": "| `mix_q15` | 51 | 120 | 53 | 42 |"
+      },
+      "c": {
+       "v": 51,
+       "shown": "51",
+       "quote": "| `mix_q15` | 51 | 120 | 53 | 42 |"
+      },
+      "rust": {
+       "v": 53,
+       "shown": "53",
+       "quote": "| `mix_q15` | 51 | 120 | 53 | 42 |"
+      },
+      "lib": {
+       "v": 120,
+       "shown": "120",
+       "quote": "| `mix_q15` | 51 | 120 | 53 | 42 |"
+      }
+     },
+     "note": "Clanker's figure is from a later run than the others, after a change to the compiler."
+    },
+    {
+     "label": "sad_u8",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 45,
+       "shown": "45",
+       "quote": "| `sad_u8` | 37 | none | 44 | 45 |"
+      },
+      "c": {
+       "v": 37,
+       "shown": "37",
+       "quote": "| `sad_u8` | 37 | none | 44 | 45 |"
+      },
+      "rust": {
+       "v": 44,
+       "shown": "44",
+       "quote": "| `sad_u8` | 37 | none | 44 | 45 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "blur_u8",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 98,
+       "shown": "98",
+       "quote": "| `blur_u8` | 119 | none | 106 | 98 |"
+      },
+      "c": {
+       "v": 119,
+       "shown": "119",
+       "quote": "| `blur_u8` | 119 | none | 106 | 98 |"
+      },
+      "rust": {
+       "v": 106,
+       "shown": "106",
+       "quote": "| `blur_u8` | 119 | none | 106 | 98 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fft_q15",
+     "board": "esp32s3",
+     "opt": "speed",
+     "source": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230142Z-s3-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 429,
+       "shown": "429",
+       "quote": "| `fft_q15` | 260 | none | 539 | 429 |"
+      },
+      "c": {
+       "v": 260,
+       "shown": "260",
+       "quote": "| `fft_q15` | 260 | none | 539 | 429 |"
+      },
+      "rust": {
+       "v": 539,
+       "shown": "539",
+       "quote": "| `fft_q15` | 260 | none | 539 | 429 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    }
+   ],
+   "caveat": "Bytes of each kernel's function and every function it calls, read from the firmware the run timed. esp-dsp's functions are assembly with no size of their own: each is counted to the next symbol, and its filter's 1,924 bytes are all its decimations, of which the run uses one. Where a kernel can stop on a failed check, the routine it stops in is counted."
+  },
+  {
+   "id": "dsp-esp32s3-size-time",
+   "title": "ESP32-S3 (240 MHz): seven signal-processing kernels at Os, time",
+   "metric": "median time of one run (15 timings in each of 5 boots)",
+   "unit": "µs",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, LLVM",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C, GCC",
+     "kind": "c"
+    },
+    {
+     "key": "lib",
+     "name": "esp-dsp 1.8.2, GCC",
+     "kind": "lib"
+    },
+    {
+     "key": "rust",
+     "name": "Rust",
+     "kind": "rust"
+    }
+   ],
+   "rows": [
+    {
+     "label": "dot_q15",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 30.0,
+       "shown": "30.0",
+       "quote": "| `dot_q15` | 222.0 (222.0 to 226.3) | none | 333.0 (332.9 to 337.3) | 30.0 (30.0 to 34.4) | 0.14 |  | 0.09 | yes: 2825672212 |"
+      },
+      "c": {
+       "v": 222.0,
+       "shown": "222.0",
+       "quote": "| `dot_q15` | 222.0 (222.0 to 226.3) | none | 333.0 (332.9 to 337.3) | 30.0 (30.0 to 34.4) | 0.14 |  | 0.09 | yes: 2825672212 |"
+      },
+      "rust": {
+       "v": 333.0,
+       "shown": "333.0",
+       "quote": "| `dot_q15` | 222.0 (222.0 to 226.3) | none | 333.0 (332.9 to 337.3) | 30.0 (30.0 to 34.4) | 0.14 |  | 0.09 | yes: 2825672212 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fir_q15",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 392.7,
+       "shown": "392.7",
+       "quote": "| `fir_q15` | 2,872.3 (2,868.0 to 2,872.3) | 670.7 (666.6 to 671.0) | 3,452.4 (3,452.2 to 3,456.5) | 392.7 (392.6 to 397.0) | 0.14 | 0.59 | 0.11 | yes: 1609735436 |"
+      },
+      "c": {
+       "v": 2872.3,
+       "shown": "2,872.3",
+       "quote": "| `fir_q15` | 2,872.3 (2,868.0 to 2,872.3) | 670.7 (666.6 to 671.0) | 3,452.4 (3,452.2 to 3,456.5) | 392.7 (392.6 to 397.0) | 0.14 | 0.59 | 0.11 | yes: 1609735436 |"
+      },
+      "rust": {
+       "v": 3452.4,
+       "shown": "3,452.4",
+       "quote": "| `fir_q15` | 2,872.3 (2,868.0 to 2,872.3) | 670.7 (666.6 to 671.0) | 3,452.4 (3,452.2 to 3,456.5) | 392.7 (392.6 to 397.0) | 0.14 | 0.59 | 0.11 | yes: 1609735436 |"
+      },
+      "lib": {
+       "v": 670.7,
+       "shown": "670.7",
+       "quote": "| `fir_q15` | 2,872.3 (2,868.0 to 2,872.3) | 670.7 (666.6 to 671.0) | 3,452.4 (3,452.2 to 3,456.5) | 392.7 (392.6 to 397.0) | 0.14 | 0.59 | 0.11 | yes: 1609735436 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "dense_s8",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 21.9,
+       "shown": "21.9",
+       "quote": "| `dense_s8` | 896.2 (891.8 to 896.2) | 24.7 (24.7 to 29.0) | 1,031.3 (1,031.3 to 1,031.5) | 21.9 (21.9 to 26.3) | 0.02 | 0.89 | 0.02 | yes: 1886082218 |"
+      },
+      "c": {
+       "v": 896.2,
+       "shown": "896.2",
+       "quote": "| `dense_s8` | 896.2 (891.8 to 896.2) | 24.7 (24.7 to 29.0) | 1,031.3 (1,031.3 to 1,031.5) | 21.9 (21.9 to 26.3) | 0.02 | 0.89 | 0.02 | yes: 1886082218 |"
+      },
+      "rust": {
+       "v": 1031.3,
+       "shown": "1,031.3",
+       "quote": "| `dense_s8` | 896.2 (891.8 to 896.2) | 24.7 (24.7 to 29.0) | 1,031.3 (1,031.3 to 1,031.5) | 21.9 (21.9 to 26.3) | 0.02 | 0.89 | 0.02 | yes: 1886082218 |"
+      },
+      "lib": {
+       "v": 24.7,
+       "shown": "24.7",
+       "quote": "| `dense_s8` | 896.2 (891.8 to 896.2) | 24.7 (24.7 to 29.0) | 1,031.3 (1,031.3 to 1,031.5) | 21.9 (21.9 to 26.3) | 0.02 | 0.89 | 0.02 | yes: 1886082218 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "mix_q15",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 10.7,
+       "shown": "10.7",
+       "quote": "| `mix_q15` | 206.9 (206.9 to 211.3) | 8.7 (8.7 to 8.7) | 375.7 (375.5 to 379.9) | 10.7 (10.7 to 10.7) | 0.05 | 1.23 | 0.03 | yes: 3326254885 |"
+      },
+      "c": {
+       "v": 206.9,
+       "shown": "206.9",
+       "quote": "| `mix_q15` | 206.9 (206.9 to 211.3) | 8.7 (8.7 to 8.7) | 375.7 (375.5 to 379.9) | 10.7 (10.7 to 10.7) | 0.05 | 1.23 | 0.03 | yes: 3326254885 |"
+      },
+      "rust": {
+       "v": 375.7,
+       "shown": "375.7",
+       "quote": "| `mix_q15` | 206.9 (206.9 to 211.3) | 8.7 (8.7 to 8.7) | 375.7 (375.5 to 379.9) | 10.7 (10.7 to 10.7) | 0.05 | 1.23 | 0.03 | yes: 3326254885 |"
+      },
+      "lib": {
+       "v": 8.7,
+       "shown": "8.7",
+       "quote": "| `mix_q15` | 206.9 (206.9 to 211.3) | 8.7 (8.7 to 8.7) | 375.7 (375.5 to 379.9) | 10.7 (10.7 to 10.7) | 0.05 | 1.23 | 0.03 | yes: 3326254885 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "sad_u8",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 153.7,
+       "shown": "153.7",
+       "quote": "| `sad_u8` | 136.6 (136.6 to 141.0) | none | 221.9 (221.9 to 226.3) | 153.7 (153.7 to 158.1) | 1.12 |  | 0.69 | yes: 353604 |"
+      },
+      "c": {
+       "v": 136.6,
+       "shown": "136.6",
+       "quote": "| `sad_u8` | 136.6 (136.6 to 141.0) | none | 221.9 (221.9 to 226.3) | 153.7 (153.7 to 158.1) | 1.12 |  | 0.69 | yes: 353604 |"
+      },
+      "rust": {
+       "v": 221.9,
+       "shown": "221.9",
+       "quote": "| `sad_u8` | 136.6 (136.6 to 141.0) | none | 221.9 (221.9 to 226.3) | 153.7 (153.7 to 158.1) | 1.12 |  | 0.69 | yes: 353604 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "blur_u8",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 371.5,
+       "shown": "371.5",
+       "quote": "| `blur_u8` | 467.3 (467.1 to 471.5) | none | 598.4 (594.0 to 598.5) | 371.5 (371.5 to 375.9) | 0.80 |  | 0.62 | yes: 2440430598 |"
+      },
+      "c": {
+       "v": 467.3,
+       "shown": "467.3",
+       "quote": "| `blur_u8` | 467.3 (467.1 to 471.5) | none | 598.4 (594.0 to 598.5) | 371.5 (371.5 to 375.9) | 0.80 |  | 0.62 | yes: 2440430598 |"
+      },
+      "rust": {
+       "v": 598.4,
+       "shown": "598.4",
+       "quote": "| `blur_u8` | 467.3 (467.1 to 471.5) | none | 598.4 (594.0 to 598.5) | 371.5 (371.5 to 375.9) | 0.80 |  | 0.62 | yes: 2440430598 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fft_q15",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 229.8,
+       "shown": "229.8",
+       "quote": "| `fft_q15` | 209.9 (209.9 to 214.3) | none | 342.4 (342.2 to 346.6) | 229.8 (229.8 to 234.2) | 1.09 |  | 0.67 | yes: 2688096389 |"
+      },
+      "c": {
+       "v": 209.9,
+       "shown": "209.9",
+       "quote": "| `fft_q15` | 209.9 (209.9 to 214.3) | none | 342.4 (342.2 to 346.6) | 229.8 (229.8 to 234.2) | 1.09 |  | 0.67 | yes: 2688096389 |"
+      },
+      "rust": {
+       "v": 342.4,
+       "shown": "342.4",
+       "quote": "| `fft_q15` | 209.9 (209.9 to 214.3) | none | 342.4 (342.2 to 346.6) | 229.8 (229.8 to 234.2) | 1.09 |  | 0.67 | yes: 2688096389 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    }
+   ],
+   "caveat": "esp-dsp has no 64-bit dot product (its 16-bit one returns 16 bits), no sum of differences, no 3 x 3 filter over bytes, and its FFT rounds every butterfly, so those rows have no library value. Its filter's rounding value was set to 0 so that it computes what the others do. Rust is safe Rust compiled by rustc as it is released. Later runs of clanker's side are marked in their rows. The library's time is the same at both levels: its functions are assembly."
+  },
+  {
+   "id": "dsp-esp32s3-size-code",
+   "title": "ESP32-S3 (240 MHz): seven signal-processing kernels at Os, code size",
+   "metric": "bytes of code",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, LLVM",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C, GCC",
+     "kind": "c"
+    },
+    {
+     "key": "lib",
+     "name": "esp-dsp 1.8.2, GCC",
+     "kind": "lib"
+    },
+    {
+     "key": "rust",
+     "name": "Rust",
+     "kind": "rust"
+    }
+   ],
+   "rows": [
+    {
+     "label": "dot_q15",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 55,
+       "shown": "55",
+       "quote": "| `dot_q15` | 55 | none | 60 | 55 |"
+      },
+      "c": {
+       "v": 55,
+       "shown": "55",
+       "quote": "| `dot_q15` | 55 | none | 60 | 55 |"
+      },
+      "rust": {
+       "v": 60,
+       "shown": "60",
+       "quote": "| `dot_q15` | 55 | none | 60 | 55 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fir_q15",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 80,
+       "shown": "80",
+       "quote": "| `fir_q15` | 94 | 1,924 | 72 | 80 |"
+      },
+      "c": {
+       "v": 94,
+       "shown": "94",
+       "quote": "| `fir_q15` | 94 | 1,924 | 72 | 80 |"
+      },
+      "rust": {
+       "v": 72,
+       "shown": "72",
+       "quote": "| `fir_q15` | 94 | 1,924 | 72 | 80 |"
+      },
+      "lib": {
+       "v": 1924,
+       "shown": "1,924",
+       "quote": "| `fir_q15` | 94 | 1,924 | 72 | 80 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "dense_s8",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 66,
+       "shown": "66",
+       "quote": "| `dense_s8` | 98 | 118 | 76 | 66 |"
+      },
+      "c": {
+       "v": 98,
+       "shown": "98",
+       "quote": "| `dense_s8` | 98 | 118 | 76 | 66 |"
+      },
+      "rust": {
+       "v": 76,
+       "shown": "76",
+       "quote": "| `dense_s8` | 98 | 118 | 76 | 66 |"
+      },
+      "lib": {
+       "v": 118,
+       "shown": "118",
+       "quote": "| `dense_s8` | 98 | 118 | 76 | 66 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "mix_q15",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 34,
+       "shown": "34",
+       "quote": "| `mix_q15` | 61 | 120 | 53 | 34 |"
+      },
+      "c": {
+       "v": 61,
+       "shown": "61",
+       "quote": "| `mix_q15` | 61 | 120 | 53 | 34 |"
+      },
+      "rust": {
+       "v": 53,
+       "shown": "53",
+       "quote": "| `mix_q15` | 61 | 120 | 53 | 34 |"
+      },
+      "lib": {
+       "v": 120,
+       "shown": "120",
+       "quote": "| `mix_q15` | 61 | 120 | 53 | 34 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "sad_u8",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 45,
+       "shown": "45",
+       "quote": "| `sad_u8` | 43 | none | 44 | 45 |"
+      },
+      "c": {
+       "v": 43,
+       "shown": "43",
+       "quote": "| `sad_u8` | 43 | none | 44 | 45 |"
+      },
+      "rust": {
+       "v": 44,
+       "shown": "44",
+       "quote": "| `sad_u8` | 43 | none | 44 | 45 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "blur_u8",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 96,
+       "shown": "96",
+       "quote": "| `blur_u8` | 108 | none | 106 | 96 |"
+      },
+      "c": {
+       "v": 108,
+       "shown": "108",
+       "quote": "| `blur_u8` | 108 | none | 106 | 96 |"
+      },
+      "rust": {
+       "v": 106,
+       "shown": "106",
+       "quote": "| `blur_u8` | 108 | none | 106 | 96 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fft_q15",
+     "board": "esp32s3",
+     "opt": "size",
+     "source": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T230245Z-s3-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 417,
+       "shown": "417",
+       "quote": "| `fft_q15` | 247 | none | 531 | 417 |"
+      },
+      "c": {
+       "v": 247,
+       "shown": "247",
+       "quote": "| `fft_q15` | 247 | none | 531 | 417 |"
+      },
+      "rust": {
+       "v": 531,
+       "shown": "531",
+       "quote": "| `fft_q15` | 247 | none | 531 | 417 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    }
+   ],
+   "caveat": "Bytes of each kernel's function and every function it calls, read from the firmware the run timed. esp-dsp's functions are assembly with no size of their own: each is counted to the next symbol, and its filter's 1,924 bytes are all its decimations, of which the run uses one. Where a kernel can stop on a failed check, the routine it stops in is counted."
+  },
+  {
+   "id": "dsp-stm32h7-speed-time",
+   "title": "STM32H7 (400 MHz): seven signal-processing kernels at O2, time",
+   "metric": "median time of one run (15 timings in each of 5 boots)",
+   "unit": "µs",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, LLVM",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C, GCC",
+     "kind": "c"
+    },
+    {
+     "key": "lib",
+     "name": "CMSIS-DSP 1.6.0 / CMSIS-NN, GCC",
+     "kind": "lib"
+    },
+    {
+     "key": "rust",
+     "name": "Rust",
+     "kind": "rust"
+    }
+   ],
+   "rows": [
+    {
+     "label": "dot_q15",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 11.9,
+       "shown": "11.9",
+       "quote": "| `dot_q15` | 41.2 (41.1 to 41.6) | 20.8 (20.7 to 22.1) | 23.4 (23.4 to 24.1) | 11.9 (11.8 to 19.5) | 0.29 | 0.57 | 0.51 | yes: 2825672212 |"
+      },
+      "c": {
+       "v": 41.2,
+       "shown": "41.2",
+       "quote": "| `dot_q15` | 41.2 (41.1 to 41.6) | 20.8 (20.7 to 22.1) | 23.4 (23.4 to 24.1) | 11.9 (11.8 to 19.5) | 0.29 | 0.57 | 0.51 | yes: 2825672212 |"
+      },
+      "rust": {
+       "v": 23.4,
+       "shown": "23.4",
+       "quote": "| `dot_q15` | 41.2 (41.1 to 41.6) | 20.8 (20.7 to 22.1) | 23.4 (23.4 to 24.1) | 11.9 (11.8 to 19.5) | 0.29 | 0.57 | 0.51 | yes: 2825672212 |"
+      },
+      "lib": {
+       "v": 20.8,
+       "shown": "20.8",
+       "quote": "| `dot_q15` | 41.2 (41.1 to 41.6) | 20.8 (20.7 to 22.1) | 23.4 (23.4 to 24.1) | 11.9 (11.8 to 19.5) | 0.29 | 0.57 | 0.51 | yes: 2825672212 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "fir_q15",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 193.4,
+       "shown": "193.4",
+       "quote": "| `fir_q15` | 643.2 (643.1 to 643.3) | 312.7 (312.7 to 312.8) | 327.9 (327.9 to 328.0) | 193.4 (193.4 to 193.4) | 0.30 | 0.62 | 0.59 | yes: 1609735436 |"
+      },
+      "c": {
+       "v": 643.2,
+       "shown": "643.2",
+       "quote": "| `fir_q15` | 643.2 (643.1 to 643.3) | 312.7 (312.7 to 312.8) | 327.9 (327.9 to 328.0) | 193.4 (193.4 to 193.4) | 0.30 | 0.62 | 0.59 | yes: 1609735436 |"
+      },
+      "rust": {
+       "v": 327.9,
+       "shown": "327.9",
+       "quote": "| `fir_q15` | 643.2 (643.1 to 643.3) | 312.7 (312.7 to 312.8) | 327.9 (327.9 to 328.0) | 193.4 (193.4 to 193.4) | 0.30 | 0.62 | 0.59 | yes: 1609735436 |"
+      },
+      "lib": {
+       "v": 312.7,
+       "shown": "312.7",
+       "quote": "| `fir_q15` | 643.2 (643.1 to 643.3) | 312.7 (312.7 to 312.8) | 327.9 (327.9 to 328.0) | 193.4 (193.4 to 193.4) | 0.30 | 0.62 | 0.59 | yes: 1609735436 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "dense_s8",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 68.4,
+       "shown": "68.4",
+       "quote": "| `dense_s8` | 167.5 (167.2 to 167.8) | 77.9 (76.6 to 79.4) | 92.2 (92.1 to 92.4) | 68.4 (68.3 to 68.7) | 0.41 | 0.88 | 0.74 | yes: 1886082218 |"
+      },
+      "c": {
+       "v": 167.5,
+       "shown": "167.5",
+       "quote": "| `dense_s8` | 167.5 (167.2 to 167.8) | 77.9 (76.6 to 79.4) | 92.2 (92.1 to 92.4) | 68.4 (68.3 to 68.7) | 0.41 | 0.88 | 0.74 | yes: 1886082218 |"
+      },
+      "rust": {
+       "v": 92.2,
+       "shown": "92.2",
+       "quote": "| `dense_s8` | 167.5 (167.2 to 167.8) | 77.9 (76.6 to 79.4) | 92.2 (92.1 to 92.4) | 68.4 (68.3 to 68.7) | 0.41 | 0.88 | 0.74 | yes: 1886082218 |"
+      },
+      "lib": {
+       "v": 77.9,
+       "shown": "77.9",
+       "quote": "| `dense_s8` | 167.5 (167.2 to 167.8) | 77.9 (76.6 to 79.4) | 92.2 (92.1 to 92.4) | 68.4 (68.3 to 68.7) | 0.41 | 0.88 | 0.74 | yes: 1886082218 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "mix_q15",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 28.3,
+       "shown": "28.3",
+       "quote": "| `mix_q15` | 114.2 (113.8 to 114.5) | 29.2 (28.7 to 29.7) | 39.7 (39.0 to 40.4) | 28.3 (27.7 to 28.8) | 0.25 | 0.97 | 0.71 | yes: 3326254885 |"
+      },
+      "c": {
+       "v": 114.2,
+       "shown": "114.2",
+       "quote": "| `mix_q15` | 114.2 (113.8 to 114.5) | 29.2 (28.7 to 29.7) | 39.7 (39.0 to 40.4) | 28.3 (27.7 to 28.8) | 0.25 | 0.97 | 0.71 | yes: 3326254885 |"
+      },
+      "rust": {
+       "v": 39.7,
+       "shown": "39.7",
+       "quote": "| `mix_q15` | 114.2 (113.8 to 114.5) | 29.2 (28.7 to 29.7) | 39.7 (39.0 to 40.4) | 28.3 (27.7 to 28.8) | 0.25 | 0.97 | 0.71 | yes: 3326254885 |"
+      },
+      "lib": {
+       "v": 29.2,
+       "shown": "29.2",
+       "quote": "| `mix_q15` | 114.2 (113.8 to 114.5) | 29.2 (28.7 to 29.7) | 39.7 (39.0 to 40.4) | 28.3 (27.7 to 28.8) | 0.25 | 0.97 | 0.71 | yes: 3326254885 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "sad_u8",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 8.1,
+       "shown": "8.1",
+       "quote": "| `sad_u8` | 82.0 (82.0 to 82.0) | none | 42.7 (42.7 to 42.7) | 8.1 (8.1 to 8.2) | 0.10 |  | 0.19 | yes: 353604 |"
+      },
+      "c": {
+       "v": 82.0,
+       "shown": "82.0",
+       "quote": "| `sad_u8` | 82.0 (82.0 to 82.0) | none | 42.7 (42.7 to 42.7) | 8.1 (8.1 to 8.2) | 0.10 |  | 0.19 | yes: 353604 |"
+      },
+      "rust": {
+       "v": 42.7,
+       "shown": "42.7",
+       "quote": "| `sad_u8` | 82.0 (82.0 to 82.0) | none | 42.7 (42.7 to 42.7) | 8.1 (8.1 to 8.2) | 0.10 |  | 0.19 | yes: 353604 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "blur_u8",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 112.6,
+       "shown": "112.6",
+       "quote": "| `blur_u8` | 117.1 (117.1 to 117.2) | none | 117.5 (117.5 to 117.5) | 112.6 (112.6 to 112.6) | 0.96 |  | 0.96 | yes: 2440430598 |"
+      },
+      "c": {
+       "v": 117.1,
+       "shown": "117.1",
+       "quote": "| `blur_u8` | 117.1 (117.1 to 117.2) | none | 117.5 (117.5 to 117.5) | 112.6 (112.6 to 112.6) | 0.96 |  | 0.96 | yes: 2440430598 |"
+      },
+      "rust": {
+       "v": 117.5,
+       "shown": "117.5",
+       "quote": "| `blur_u8` | 117.1 (117.1 to 117.2) | none | 117.5 (117.5 to 117.5) | 112.6 (112.6 to 112.6) | 0.96 |  | 0.96 | yes: 2440430598 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fft_q15",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 69.4,
+       "shown": "69.4",
+       "quote": "| `fft_q15` | 65.1 (65.1 to 65.1) | none | 76.5 (76.5 to 76.5) | 69.4 (69.4 to 69.5) | 1.07 |  | 0.91 | yes: 2688096389 |"
+      },
+      "c": {
+       "v": 65.1,
+       "shown": "65.1",
+       "quote": "| `fft_q15` | 65.1 (65.1 to 65.1) | none | 76.5 (76.5 to 76.5) | 69.4 (69.4 to 69.5) | 1.07 |  | 0.91 | yes: 2688096389 |"
+      },
+      "rust": {
+       "v": 76.5,
+       "shown": "76.5",
+       "quote": "| `fft_q15` | 65.1 (65.1 to 65.1) | none | 76.5 (76.5 to 76.5) | 69.4 (69.4 to 69.5) | 1.07 |  | 0.91 | yes: 2688096389 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    }
+   ],
+   "caveat": "CMSIS is compiled with ARM_MATH_LOOPUNROLL, as Arm's own built libraries are. It has no sum of differences, no 3 x 3 filter over bytes and no FFT with the same rounding, so those rows have no library value. Rust is safe Rust compiled by rustc as it is released."
+  },
+  {
+   "id": "dsp-stm32h7-speed-code",
+   "title": "STM32H7 (400 MHz): seven signal-processing kernels at O2, code size",
+   "metric": "bytes of code",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, LLVM",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C, GCC",
+     "kind": "c"
+    },
+    {
+     "key": "lib",
+     "name": "CMSIS-DSP 1.6.0 / CMSIS-NN, GCC",
+     "kind": "lib"
+    },
+    {
+     "key": "rust",
+     "name": "Rust",
+     "kind": "rust"
+    }
+   ],
+   "rows": [
+    {
+     "label": "dot_q15",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 120,
+       "shown": "120",
+       "quote": "| `dot_q15` | 40 | 110 | 246 | 120 |"
+      },
+      "c": {
+       "v": 40,
+       "shown": "40",
+       "quote": "| `dot_q15` | 40 | 110 | 246 | 120 |"
+      },
+      "rust": {
+       "v": 246,
+       "shown": "246",
+       "quote": "| `dot_q15` | 40 | 110 | 246 | 120 |"
+      },
+      "lib": {
+       "v": 110,
+       "shown": "110",
+       "quote": "| `dot_q15` | 40 | 110 | 246 | 120 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "fir_q15",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 210,
+       "shown": "210",
+       "quote": "| `fir_q15` | 100 | 788 | 548 | 210 |"
+      },
+      "c": {
+       "v": 100,
+       "shown": "100",
+       "quote": "| `fir_q15` | 100 | 788 | 548 | 210 |"
+      },
+      "rust": {
+       "v": 548,
+       "shown": "548",
+       "quote": "| `fir_q15` | 100 | 788 | 548 | 210 |"
+      },
+      "lib": {
+       "v": 788,
+       "shown": "788",
+       "quote": "| `fir_q15` | 100 | 788 | 548 | 210 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "dense_s8",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 284,
+       "shown": "284",
+       "quote": "| `dense_s8` | 96 | 560 | 280 | 284 |"
+      },
+      "c": {
+       "v": 96,
+       "shown": "96",
+       "quote": "| `dense_s8` | 96 | 560 | 280 | 284 |"
+      },
+      "rust": {
+       "v": 280,
+       "shown": "280",
+       "quote": "| `dense_s8` | 96 | 560 | 280 | 284 |"
+      },
+      "lib": {
+       "v": 560,
+       "shown": "560",
+       "quote": "| `dense_s8` | 96 | 560 | 280 | 284 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "mix_q15",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 144,
+       "shown": "144",
+       "quote": "| `mix_q15` | 84 | 108 | 292 | 144 |"
+      },
+      "c": {
+       "v": 84,
+       "shown": "84",
+       "quote": "| `mix_q15` | 84 | 108 | 292 | 144 |"
+      },
+      "rust": {
+       "v": 292,
+       "shown": "292",
+       "quote": "| `mix_q15` | 84 | 108 | 292 | 144 |"
+      },
+      "lib": {
+       "v": 108,
+       "shown": "108",
+       "quote": "| `mix_q15` | 84 | 108 | 292 | 144 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "sad_u8",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 70,
+       "shown": "70",
+       "quote": "| `sad_u8` | 48 | none | 294 | 70 |"
+      },
+      "c": {
+       "v": 48,
+       "shown": "48",
+       "quote": "| `sad_u8` | 48 | none | 294 | 70 |"
+      },
+      "rust": {
+       "v": 294,
+       "shown": "294",
+       "quote": "| `sad_u8` | 48 | none | 294 | 70 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "blur_u8",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 338,
+       "shown": "338",
+       "quote": "| `blur_u8` | 124 | none | 640 | 338 |"
+      },
+      "c": {
+       "v": 124,
+       "shown": "124",
+       "quote": "| `blur_u8` | 124 | none | 640 | 338 |"
+      },
+      "rust": {
+       "v": 640,
+       "shown": "640",
+       "quote": "| `blur_u8` | 124 | none | 640 | 338 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fft_q15",
+     "board": "stm32h7",
+     "opt": "speed",
+     "source": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225725Z-h7-c-O2-ck-O2-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 396,
+       "shown": "396",
+       "quote": "| `fft_q15` | 264 | none | 498 | 396 |"
+      },
+      "c": {
+       "v": 264,
+       "shown": "264",
+       "quote": "| `fft_q15` | 264 | none | 498 | 396 |"
+      },
+      "rust": {
+       "v": 498,
+       "shown": "498",
+       "quote": "| `fft_q15` | 264 | none | 498 | 396 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    }
+   ],
+   "caveat": "Bytes of each kernel's function and every function it calls, read from the firmware the run timed. CMSIS's dot product and add are in line in the rig's code; their sizes are of the same source compiled alone. Where a kernel can stop on a failed check, the routine it stops in is counted."
+  },
+  {
+   "id": "dsp-stm32h7-size-time",
+   "title": "STM32H7 (400 MHz): seven signal-processing kernels at Os, time",
+   "metric": "median time of one run (15 timings in each of 5 boots)",
+   "unit": "µs",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, LLVM",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C, GCC",
+     "kind": "c"
+    },
+    {
+     "key": "lib",
+     "name": "CMSIS-DSP 1.6.0 / CMSIS-NN, GCC",
+     "kind": "lib"
+    },
+    {
+     "key": "rust",
+     "name": "Rust",
+     "kind": "rust"
+    }
+   ],
+   "rows": [
+    {
+     "label": "dot_q15",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 20.8,
+       "shown": "20.8",
+       "quote": "| `dot_q15` | 41.3 (41.2 to 41.5) | 31.3 (31.1 to 33.2) | 41.2 (41.2 to 41.4) | 20.8 (20.7 to 21.0) | 0.50 | 0.67 | 0.50 | yes: 2825672212 |"
+      },
+      "c": {
+       "v": 41.3,
+       "shown": "41.3",
+       "quote": "| `dot_q15` | 41.3 (41.2 to 41.5) | 31.3 (31.1 to 33.2) | 41.2 (41.2 to 41.4) | 20.8 (20.7 to 21.0) | 0.50 | 0.67 | 0.50 | yes: 2825672212 |"
+      },
+      "rust": {
+       "v": 41.2,
+       "shown": "41.2",
+       "quote": "| `dot_q15` | 41.3 (41.2 to 41.5) | 31.3 (31.1 to 33.2) | 41.2 (41.2 to 41.4) | 20.8 (20.7 to 21.0) | 0.50 | 0.67 | 0.50 | yes: 2825672212 |"
+      },
+      "lib": {
+       "v": 31.3,
+       "shown": "31.3",
+       "quote": "| `dot_q15` | 41.3 (41.2 to 41.5) | 31.3 (31.1 to 33.2) | 41.2 (41.2 to 41.4) | 20.8 (20.7 to 21.0) | 0.50 | 0.67 | 0.50 | yes: 2825672212 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "fir_q15",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 542.8,
+       "shown": "542.8",
+       "quote": "| `fir_q15` | 722.0 (722.0 to 722.0) | 339.6 (339.6 to 339.6) | 714.3 (714.3 to 714.3) | 542.8 (542.8 to 542.8) | 0.75 | 1.60 | 0.76 | yes: 1609735436 |"
+      },
+      "c": {
+       "v": 722.0,
+       "shown": "722.0",
+       "quote": "| `fir_q15` | 722.0 (722.0 to 722.0) | 339.6 (339.6 to 339.6) | 714.3 (714.3 to 714.3) | 542.8 (542.8 to 542.8) | 0.75 | 1.60 | 0.76 | yes: 1609735436 |"
+      },
+      "rust": {
+       "v": 714.3,
+       "shown": "714.3",
+       "quote": "| `fir_q15` | 722.0 (722.0 to 722.0) | 339.6 (339.6 to 339.6) | 714.3 (714.3 to 714.3) | 542.8 (542.8 to 542.8) | 0.75 | 1.60 | 0.76 | yes: 1609735436 |"
+      },
+      "lib": {
+       "v": 339.6,
+       "shown": "339.6",
+       "quote": "| `fir_q15` | 722.0 (722.0 to 722.0) | 339.6 (339.6 to 339.6) | 714.3 (714.3 to 714.3) | 542.8 (542.8 to 542.8) | 0.75 | 1.60 | 0.76 | yes: 1609735436 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "dense_s8",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 166.4,
+       "shown": "166.4",
+       "quote": "| `dense_s8` | 167.4 (167.2 to 167.6) | 118.3 (118.1 to 121.2) | 166.6 (166.3 to 169.1) | 166.4 (166.1 to 171.9) | 0.99 | 1.41 | 1.00 | yes: 1886082218 |"
+      },
+      "c": {
+       "v": 167.4,
+       "shown": "167.4",
+       "quote": "| `dense_s8` | 167.4 (167.2 to 167.6) | 118.3 (118.1 to 121.2) | 166.6 (166.3 to 169.1) | 166.4 (166.1 to 171.9) | 0.99 | 1.41 | 1.00 | yes: 1886082218 |"
+      },
+      "rust": {
+       "v": 166.6,
+       "shown": "166.6",
+       "quote": "| `dense_s8` | 167.4 (167.2 to 167.6) | 118.3 (118.1 to 121.2) | 166.6 (166.3 to 169.1) | 166.4 (166.1 to 171.9) | 0.99 | 1.41 | 1.00 | yes: 1886082218 |"
+      },
+      "lib": {
+       "v": 118.3,
+       "shown": "118.3",
+       "quote": "| `dense_s8` | 167.4 (167.2 to 167.6) | 118.3 (118.1 to 121.2) | 166.6 (166.3 to 169.1) | 166.4 (166.1 to 171.9) | 0.99 | 1.41 | 1.00 | yes: 1886082218 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "mix_q15",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 30.8,
+       "shown": "30.8",
+       "quote": "| `mix_q15` | 110.9 (110.4 to 112.0) | 33.5 (33.1 to 34.1) | 62.7 (61.4 to 63.5) | 30.8 (29.6 to 32.1) | 0.28 | 0.92 | 0.49 | yes: 3326254885 |"
+      },
+      "c": {
+       "v": 110.9,
+       "shown": "110.9",
+       "quote": "| `mix_q15` | 110.9 (110.4 to 112.0) | 33.5 (33.1 to 34.1) | 62.7 (61.4 to 63.5) | 30.8 (29.6 to 32.1) | 0.28 | 0.92 | 0.49 | yes: 3326254885 |"
+      },
+      "rust": {
+       "v": 62.7,
+       "shown": "62.7",
+       "quote": "| `mix_q15` | 110.9 (110.4 to 112.0) | 33.5 (33.1 to 34.1) | 62.7 (61.4 to 63.5) | 30.8 (29.6 to 32.1) | 0.28 | 0.92 | 0.49 | yes: 3326254885 |"
+      },
+      "lib": {
+       "v": 33.5,
+       "shown": "33.5",
+       "quote": "| `mix_q15` | 110.9 (110.4 to 112.0) | 33.5 (33.1 to 34.1) | 62.7 (61.4 to 63.5) | 30.8 (29.6 to 32.1) | 0.28 | 0.92 | 0.49 | yes: 3326254885 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "sad_u8",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 10.3,
+       "shown": "10.3",
+       "quote": "| `sad_u8` | 82.0 (82.0 to 82.0) | none | 71.8 (71.8 to 71.8) | 10.3 (10.3 to 10.4) | 0.13 |  | 0.14 | yes: 353604 |"
+      },
+      "c": {
+       "v": 82.0,
+       "shown": "82.0",
+       "quote": "| `sad_u8` | 82.0 (82.0 to 82.0) | none | 71.8 (71.8 to 71.8) | 10.3 (10.3 to 10.4) | 0.13 |  | 0.14 | yes: 353604 |"
+      },
+      "rust": {
+       "v": 71.8,
+       "shown": "71.8",
+       "quote": "| `sad_u8` | 82.0 (82.0 to 82.0) | none | 71.8 (71.8 to 71.8) | 10.3 (10.3 to 10.4) | 0.13 |  | 0.14 | yes: 353604 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "blur_u8",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 155.7,
+       "shown": "155.7",
+       "quote": "| `blur_u8` | 203.0 (203.0 to 203.0) | none | 153.1 (153.1 to 153.1) | 155.7 (155.7 to 155.8) | 0.77 |  | 1.02 | yes: 2440430598 |"
+      },
+      "c": {
+       "v": 203.0,
+       "shown": "203.0",
+       "quote": "| `blur_u8` | 203.0 (203.0 to 203.0) | none | 153.1 (153.1 to 153.1) | 155.7 (155.7 to 155.8) | 0.77 |  | 1.02 | yes: 2440430598 |"
+      },
+      "rust": {
+       "v": 153.1,
+       "shown": "153.1",
+       "quote": "| `blur_u8` | 203.0 (203.0 to 203.0) | none | 153.1 (153.1 to 153.1) | 155.7 (155.7 to 155.8) | 0.77 |  | 1.02 | yes: 2440430598 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fft_q15",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 70.1,
+       "shown": "70.1",
+       "quote": "| `fft_q15` | 71.4 (71.4 to 71.4) | none | 84.1 (84.1 to 84.1) | 70.1 (70.1 to 70.1) | 0.98 |  | 0.83 | yes: 2688096389 |"
+      },
+      "c": {
+       "v": 71.4,
+       "shown": "71.4",
+       "quote": "| `fft_q15` | 71.4 (71.4 to 71.4) | none | 84.1 (84.1 to 84.1) | 70.1 (70.1 to 70.1) | 0.98 |  | 0.83 | yes: 2688096389 |"
+      },
+      "rust": {
+       "v": 84.1,
+       "shown": "84.1",
+       "quote": "| `fft_q15` | 71.4 (71.4 to 71.4) | none | 84.1 (84.1 to 84.1) | 70.1 (70.1 to 70.1) | 0.98 |  | 0.83 | yes: 2688096389 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    }
+   ],
+   "caveat": "CMSIS is compiled with ARM_MATH_LOOPUNROLL, as Arm's own built libraries are. It has no sum of differences, no 3 x 3 filter over bytes and no FFT with the same rounding, so those rows have no library value. Rust is safe Rust compiled by rustc as it is released."
+  },
+  {
+   "id": "dsp-stm32h7-size-code",
+   "title": "STM32H7 (400 MHz): seven signal-processing kernels at Os, code size",
+   "metric": "bytes of code",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, LLVM",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C, GCC",
+     "kind": "c"
+    },
+    {
+     "key": "lib",
+     "name": "CMSIS-DSP 1.6.0 / CMSIS-NN, GCC",
+     "kind": "lib"
+    },
+    {
+     "key": "rust",
+     "name": "Rust",
+     "kind": "rust"
+    }
+   ],
+   "rows": [
+    {
+     "label": "dot_q15",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 46,
+       "shown": "46",
+       "quote": "| `dot_q15` | 44 | 112 | 54 | 46 |"
+      },
+      "c": {
+       "v": 44,
+       "shown": "44",
+       "quote": "| `dot_q15` | 44 | 112 | 54 | 46 |"
+      },
+      "rust": {
+       "v": 54,
+       "shown": "54",
+       "quote": "| `dot_q15` | 44 | 112 | 54 | 46 |"
+      },
+      "lib": {
+       "v": 112,
+       "shown": "112",
+       "quote": "| `dot_q15` | 44 | 112 | 54 | 46 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "fir_q15",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 82,
+       "shown": "82",
+       "quote": "| `fir_q15` | 96 | 678 | 82 | 82 |"
+      },
+      "c": {
+       "v": 96,
+       "shown": "96",
+       "quote": "| `fir_q15` | 96 | 678 | 82 | 82 |"
+      },
+      "rust": {
+       "v": 82,
+       "shown": "82",
+       "quote": "| `fir_q15` | 96 | 678 | 82 | 82 |"
+      },
+      "lib": {
+       "v": 678,
+       "shown": "678",
+       "quote": "| `fir_q15` | 96 | 678 | 82 | 82 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "dense_s8",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 80,
+       "shown": "80",
+       "quote": "| `dense_s8` | 92 | 470 | 80 | 80 |"
+      },
+      "c": {
+       "v": 92,
+       "shown": "92",
+       "quote": "| `dense_s8` | 92 | 470 | 80 | 80 |"
+      },
+      "rust": {
+       "v": 80,
+       "shown": "80",
+       "quote": "| `dense_s8` | 92 | 470 | 80 | 80 |"
+      },
+      "lib": {
+       "v": 470,
+       "shown": "470",
+       "quote": "| `dense_s8` | 92 | 470 | 80 | 80 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "mix_q15",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 56,
+       "shown": "56",
+       "quote": "| `mix_q15` | 76 | 102 | 60 | 56 |"
+      },
+      "c": {
+       "v": 76,
+       "shown": "76",
+       "quote": "| `mix_q15` | 76 | 102 | 60 | 56 |"
+      },
+      "rust": {
+       "v": 60,
+       "shown": "60",
+       "quote": "| `mix_q15` | 76 | 102 | 60 | 56 |"
+      },
+      "lib": {
+       "v": 102,
+       "shown": "102",
+       "quote": "| `mix_q15` | 76 | 102 | 60 | 56 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "sad_u8",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 46,
+       "shown": "46",
+       "quote": "| `sad_u8` | 48 | none | 50 | 46 |"
+      },
+      "c": {
+       "v": 48,
+       "shown": "48",
+       "quote": "| `sad_u8` | 48 | none | 50 | 46 |"
+      },
+      "rust": {
+       "v": 50,
+       "shown": "50",
+       "quote": "| `sad_u8` | 48 | none | 50 | 46 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "blur_u8",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 128,
+       "shown": "128",
+       "quote": "| `blur_u8` | 112 | none | 140 | 128 |"
+      },
+      "c": {
+       "v": 112,
+       "shown": "112",
+       "quote": "| `blur_u8` | 112 | none | 140 | 128 |"
+      },
+      "rust": {
+       "v": 140,
+       "shown": "140",
+       "quote": "| `blur_u8` | 112 | none | 140 | 128 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fft_q15",
+     "board": "stm32h7",
+     "opt": "size",
+     "source": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final/table.md",
+     "run": "stage6/results/20261213T225806Z-h7-c-Os-ck-Os-rs-safe-final",
+     "as_of": "2026-12-13",
+     "values": {
+      "clanker": {
+       "v": 358,
+       "shown": "358",
+       "quote": "| `fft_q15` | 268 | none | 456 | 358 |"
+      },
+      "c": {
+       "v": 268,
+       "shown": "268",
+       "quote": "| `fft_q15` | 268 | none | 456 | 358 |"
+      },
+      "rust": {
+       "v": 456,
+       "shown": "456",
+       "quote": "| `fft_q15` | 268 | none | 456 | 358 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    }
+   ],
+   "caveat": "Bytes of each kernel's function and every function it calls, read from the firmware the run timed. CMSIS's dot product and add are in line in the rig's code; their sizes are of the same source compiled alone. Where a kernel can stop on a failed check, the routine it stops in is counted."
+  },
+  {
+   "id": "dsp-rp2350-speed-time",
+   "title": "Pico 2 W (150 MHz): seven signal-processing kernels at O2, time",
+   "metric": "median time of one run (15 timings in each of 5 boots)",
+   "unit": "µs",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, LLVM",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C, GCC",
+     "kind": "c"
+    },
+    {
+     "key": "lib",
+     "name": "CMSIS-DSP 1.6.0 / CMSIS-NN, GCC",
+     "kind": "lib"
+    },
+    {
+     "key": "rust",
+     "name": "Rust",
+     "kind": "rust"
+    }
+   ],
+   "rows": [
+    {
+     "label": "dot_q15",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 58.3,
+       "shown": "58.3",
+       "quote": "| `dot_q15` | 204.9 (204.9 to 204.9) | 88.8 (88.8 to 88.8) | 106.1 (106.1 to 106.1) | 58.3 (58.3 to 58.3) | 0.28 | 0.66 | 0.55 | yes: 2825672212 |"
+      },
+      "c": {
+       "v": 204.9,
+       "shown": "204.9",
+       "quote": "| `dot_q15` | 204.9 (204.9 to 204.9) | 88.8 (88.8 to 88.8) | 106.1 (106.1 to 106.1) | 58.3 (58.3 to 58.3) | 0.28 | 0.66 | 0.55 | yes: 2825672212 |"
+      },
+      "rust": {
+       "v": 106.1,
+       "shown": "106.1",
+       "quote": "| `dot_q15` | 204.9 (204.9 to 204.9) | 88.8 (88.8 to 88.8) | 106.1 (106.1 to 106.1) | 58.3 (58.3 to 58.3) | 0.28 | 0.66 | 0.55 | yes: 2825672212 |"
+      },
+      "lib": {
+       "v": 88.8,
+       "shown": "88.8",
+       "quote": "| `dot_q15` | 204.9 (204.9 to 204.9) | 88.8 (88.8 to 88.8) | 106.1 (106.1 to 106.1) | 58.3 (58.3 to 58.3) | 0.28 | 0.66 | 0.55 | yes: 2825672212 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "fir_q15",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 761.5,
+       "shown": "761.5",
+       "quote": "| `fir_q15` | 3,340.2 (3,340.2 to 3,340.2) | 1,143.3 (1,143.3 to 1,143.3) | 1,455.0 (1,455.0 to 1,455.0) | 761.5 (761.5 to 761.5) | 0.23 | 0.67 | 0.52 | yes: 1609735436 |"
+      },
+      "c": {
+       "v": 3340.2,
+       "shown": "3,340.2",
+       "quote": "| `fir_q15` | 3,340.2 (3,340.2 to 3,340.2) | 1,143.3 (1,143.3 to 1,143.3) | 1,455.0 (1,455.0 to 1,455.0) | 761.5 (761.5 to 761.5) | 0.23 | 0.67 | 0.52 | yes: 1609735436 |"
+      },
+      "rust": {
+       "v": 1455.0,
+       "shown": "1,455.0",
+       "quote": "| `fir_q15` | 3,340.2 (3,340.2 to 3,340.2) | 1,143.3 (1,143.3 to 1,143.3) | 1,455.0 (1,455.0 to 1,455.0) | 761.5 (761.5 to 761.5) | 0.23 | 0.67 | 0.52 | yes: 1609735436 |"
+      },
+      "lib": {
+       "v": 1143.3,
+       "shown": "1,143.3",
+       "quote": "| `fir_q15` | 3,340.2 (3,340.2 to 3,340.2) | 1,143.3 (1,143.3 to 1,143.3) | 1,455.0 (1,455.0 to 1,455.0) | 761.5 (761.5 to 761.5) | 0.23 | 0.67 | 0.52 | yes: 1609735436 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "dense_s8",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 330.9,
+       "shown": "330.9",
+       "quote": "| `dense_s8` | 826.0 (826.0 to 826.0) | 322.8 (322.8 to 322.8) | 365.9 (365.9 to 365.9) | 330.9 (330.9 to 330.9) | 0.40 | 1.03 | 0.90 | yes: 1886082218 |"
+      },
+      "c": {
+       "v": 826.0,
+       "shown": "826.0",
+       "quote": "| `dense_s8` | 826.0 (826.0 to 826.0) | 322.8 (322.8 to 322.8) | 365.9 (365.9 to 365.9) | 330.9 (330.9 to 330.9) | 0.40 | 1.03 | 0.90 | yes: 1886082218 |"
+      },
+      "rust": {
+       "v": 365.9,
+       "shown": "365.9",
+       "quote": "| `dense_s8` | 826.0 (826.0 to 826.0) | 322.8 (322.8 to 322.8) | 365.9 (365.9 to 365.9) | 330.9 (330.9 to 330.9) | 0.40 | 1.03 | 0.90 | yes: 1886082218 |"
+      },
+      "lib": {
+       "v": 322.8,
+       "shown": "322.8",
+       "quote": "| `dense_s8` | 826.0 (826.0 to 826.0) | 322.8 (322.8 to 322.8) | 365.9 (365.9 to 365.9) | 330.9 (330.9 to 330.9) | 0.40 | 1.03 | 0.90 | yes: 1886082218 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "mix_q15",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 75.4,
+       "shown": "75.4",
+       "quote": "| `mix_q15` | 431.3 (431.3 to 431.3) | 105.9 (105.9 to 105.9) | 121.4 (121.4 to 121.4) | 75.4 (75.4 to 75.4) | 0.17 | 0.71 | 0.62 | yes: 3326254885 |"
+      },
+      "c": {
+       "v": 431.3,
+       "shown": "431.3",
+       "quote": "| `mix_q15` | 431.3 (431.3 to 431.3) | 105.9 (105.9 to 105.9) | 121.4 (121.4 to 121.4) | 75.4 (75.4 to 75.4) | 0.17 | 0.71 | 0.62 | yes: 3326254885 |"
+      },
+      "rust": {
+       "v": 121.4,
+       "shown": "121.4",
+       "quote": "| `mix_q15` | 431.3 (431.3 to 431.3) | 105.9 (105.9 to 105.9) | 121.4 (121.4 to 121.4) | 75.4 (75.4 to 75.4) | 0.17 | 0.71 | 0.62 | yes: 3326254885 |"
+      },
+      "lib": {
+       "v": 105.9,
+       "shown": "105.9",
+       "quote": "| `mix_q15` | 431.3 (431.3 to 431.3) | 105.9 (105.9 to 105.9) | 121.4 (121.4 to 121.4) | 75.4 (75.4 to 75.4) | 0.17 | 0.71 | 0.62 | yes: 3326254885 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "sad_u8",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 41.2,
+       "shown": "41.2",
+       "quote": "| `sad_u8` | 286.8 (286.8 to 286.8) | none | 155.6 (155.6 to 155.6) | 41.2 (41.2 to 41.2) | 0.14 |  | 0.26 | yes: 353604 |"
+      },
+      "c": {
+       "v": 286.8,
+       "shown": "286.8",
+       "quote": "| `sad_u8` | 286.8 (286.8 to 286.8) | none | 155.6 (155.6 to 155.6) | 41.2 (41.2 to 41.2) | 0.14 |  | 0.26 | yes: 353604 |"
+      },
+      "rust": {
+       "v": 155.6,
+       "shown": "155.6",
+       "quote": "| `sad_u8` | 286.8 (286.8 to 286.8) | none | 155.6 (155.6 to 155.6) | 41.2 (41.2 to 41.2) | 0.14 |  | 0.26 | yes: 353604 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "blur_u8",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 573.7,
+       "shown": "573.7",
+       "quote": "| `blur_u8` | 643.9 (643.9 to 643.9) | none | 534.9 (534.9 to 534.9) | 573.7 (573.7 to 573.7) | 0.89 |  | 1.07 | yes: 2440430598 |"
+      },
+      "c": {
+       "v": 643.9,
+       "shown": "643.9",
+       "quote": "| `blur_u8` | 643.9 (643.9 to 643.9) | none | 534.9 (534.9 to 534.9) | 573.7 (573.7 to 573.7) | 0.89 |  | 1.07 | yes: 2440430598 |"
+      },
+      "rust": {
+       "v": 534.9,
+       "shown": "534.9",
+       "quote": "| `blur_u8` | 643.9 (643.9 to 643.9) | none | 534.9 (534.9 to 534.9) | 573.7 (573.7 to 573.7) | 0.89 |  | 1.07 | yes: 2440430598 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fft_q15",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 325.7,
+       "shown": "325.7",
+       "quote": "| `fft_q15` | 265.3 (265.3 to 265.3) | none | 331.5 (331.5 to 331.5) | 325.7 (325.7 to 325.7) | 1.23 |  | 0.98 | yes: 2688096389 |"
+      },
+      "c": {
+       "v": 265.3,
+       "shown": "265.3",
+       "quote": "| `fft_q15` | 265.3 (265.3 to 265.3) | none | 331.5 (331.5 to 331.5) | 325.7 (325.7 to 325.7) | 1.23 |  | 0.98 | yes: 2688096389 |"
+      },
+      "rust": {
+       "v": 331.5,
+       "shown": "331.5",
+       "quote": "| `fft_q15` | 265.3 (265.3 to 265.3) | none | 331.5 (331.5 to 331.5) | 325.7 (325.7 to 325.7) | 1.23 |  | 0.98 | yes: 2688096389 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    }
+   ],
+   "caveat": "CMSIS is compiled with ARM_MATH_LOOPUNROLL, as Arm's own built libraries are. It has no sum of differences, no 3 x 3 filter over bytes and no FFT with the same rounding, so those rows have no library value. Rust is safe Rust compiled by rustc as it is released. Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+  },
+  {
+   "id": "dsp-rp2350-speed-code",
+   "title": "Pico 2 W (150 MHz): seven signal-processing kernels at O2, code size",
+   "metric": "bytes of code",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, LLVM",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C, GCC",
+     "kind": "c"
+    },
+    {
+     "key": "lib",
+     "name": "CMSIS-DSP 1.6.0 / CMSIS-NN, GCC",
+     "kind": "lib"
+    },
+    {
+     "key": "rust",
+     "name": "Rust",
+     "kind": "rust"
+    }
+   ],
+   "rows": [
+    {
+     "label": "dot_q15",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 114,
+       "shown": "114",
+       "quote": "| `dot_q15` | 40 | 104 | 246 | 114 |"
+      },
+      "c": {
+       "v": 40,
+       "shown": "40",
+       "quote": "| `dot_q15` | 40 | 104 | 246 | 114 |"
+      },
+      "rust": {
+       "v": 246,
+       "shown": "246",
+       "quote": "| `dot_q15` | 40 | 104 | 246 | 114 |"
+      },
+      "lib": {
+       "v": 104,
+       "shown": "104",
+       "quote": "| `dot_q15` | 40 | 104 | 246 | 114 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "fir_q15",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 198,
+       "shown": "198",
+       "quote": "| `fir_q15` | 100 | 744 | 550 | 198 |"
+      },
+      "c": {
+       "v": 100,
+       "shown": "100",
+       "quote": "| `fir_q15` | 100 | 744 | 550 | 198 |"
+      },
+      "rust": {
+       "v": 550,
+       "shown": "550",
+       "quote": "| `fir_q15` | 100 | 744 | 550 | 198 |"
+      },
+      "lib": {
+       "v": 744,
+       "shown": "744",
+       "quote": "| `fir_q15` | 100 | 744 | 550 | 198 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "dense_s8",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 276,
+       "shown": "276",
+       "quote": "| `dense_s8` | 96 | 578 | 276 | 276 |"
+      },
+      "c": {
+       "v": 96,
+       "shown": "96",
+       "quote": "| `dense_s8` | 96 | 578 | 276 | 276 |"
+      },
+      "rust": {
+       "v": 276,
+       "shown": "276",
+       "quote": "| `dense_s8` | 96 | 578 | 276 | 276 |"
+      },
+      "lib": {
+       "v": 578,
+       "shown": "578",
+       "quote": "| `dense_s8` | 96 | 578 | 276 | 276 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "mix_q15",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 144,
+       "shown": "144",
+       "quote": "| `mix_q15` | 84 | 108 | 288 | 144 |"
+      },
+      "c": {
+       "v": 84,
+       "shown": "84",
+       "quote": "| `mix_q15` | 84 | 108 | 288 | 144 |"
+      },
+      "rust": {
+       "v": 288,
+       "shown": "288",
+       "quote": "| `mix_q15` | 84 | 108 | 288 | 144 |"
+      },
+      "lib": {
+       "v": 108,
+       "shown": "108",
+       "quote": "| `mix_q15` | 84 | 108 | 288 | 144 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "sad_u8",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 66,
+       "shown": "66",
+       "quote": "| `sad_u8` | 48 | none | 258 | 66 |"
+      },
+      "c": {
+       "v": 48,
+       "shown": "48",
+       "quote": "| `sad_u8` | 48 | none | 258 | 66 |"
+      },
+      "rust": {
+       "v": 258,
+       "shown": "258",
+       "quote": "| `sad_u8` | 48 | none | 258 | 66 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "blur_u8",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 310,
+       "shown": "310",
+       "quote": "| `blur_u8` | 124 | none | 324 | 310 |"
+      },
+      "c": {
+       "v": 124,
+       "shown": "124",
+       "quote": "| `blur_u8` | 124 | none | 324 | 310 |"
+      },
+      "rust": {
+       "v": 324,
+       "shown": "324",
+       "quote": "| `blur_u8` | 124 | none | 324 | 310 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fft_q15",
+     "board": "rp2350",
+     "opt": "speed",
+     "source": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe/table.md",
+     "run": "stage6/results/20261212T132426Z-pico-c-O2-ck-O2-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 624,
+       "shown": "624",
+       "quote": "| `fft_q15` | 272 | none | 722 | 624 |"
+      },
+      "c": {
+       "v": 272,
+       "shown": "272",
+       "quote": "| `fft_q15` | 272 | none | 722 | 624 |"
+      },
+      "rust": {
+       "v": 722,
+       "shown": "722",
+       "quote": "| `fft_q15` | 272 | none | 722 | 624 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    }
+   ],
+   "caveat": "Bytes of each kernel's function and every function it calls, read from the firmware the run timed. CMSIS's dot product and add are in line in the rig's code; their sizes are of the same source compiled alone. Where a kernel can stop on a failed check, the routine it stops in is counted."
+  },
+  {
+   "id": "dsp-rp2350-size-time",
+   "title": "Pico 2 W (150 MHz): seven signal-processing kernels at Os, time",
+   "metric": "median time of one run (15 timings in each of 5 boots)",
+   "unit": "µs",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, LLVM",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C, GCC",
+     "kind": "c"
+    },
+    {
+     "key": "lib",
+     "name": "CMSIS-DSP 1.6.0 / CMSIS-NN, GCC",
+     "kind": "lib"
+    },
+    {
+     "key": "rust",
+     "name": "Rust",
+     "kind": "rust"
+    }
+   ],
+   "rows": [
+    {
+     "label": "dot_q15",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 116.2,
+       "shown": "116.2",
+       "quote": "| `dot_q15` | 232.3 (232.3 to 232.3) | 116.4 (116.4 to 116.4) | 232.3 (232.3 to 232.3) | 116.2 (116.2 to 116.2) | 0.50 | 1.00 | 0.50 | yes: 2825672212 |"
+      },
+      "c": {
+       "v": 232.3,
+       "shown": "232.3",
+       "quote": "| `dot_q15` | 232.3 (232.3 to 232.3) | 116.4 (116.4 to 116.4) | 232.3 (232.3 to 232.3) | 116.2 (116.2 to 116.2) | 0.50 | 1.00 | 0.50 | yes: 2825672212 |"
+      },
+      "rust": {
+       "v": 232.3,
+       "shown": "232.3",
+       "quote": "| `dot_q15` | 232.3 (232.3 to 232.3) | 116.4 (116.4 to 116.4) | 232.3 (232.3 to 232.3) | 116.2 (116.2 to 116.2) | 0.50 | 1.00 | 0.50 | yes: 2825672212 |"
+      },
+      "lib": {
+       "v": 116.4,
+       "shown": "116.4",
+       "quote": "| `dot_q15` | 232.3 (232.3 to 232.3) | 116.4 (116.4 to 116.4) | 232.3 (232.3 to 232.3) | 116.2 (116.2 to 116.2) | 0.50 | 1.00 | 0.50 | yes: 2825672212 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "fir_q15",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 2022.6,
+       "shown": "2,022.6",
+       "quote": "| `fir_q15` | 3,802.7 (3,802.7 to 3,802.7) | 1,783.5 (1,783.5 to 1,783.5) | 3,341.9 (3,341.9 to 3,341.9) | 2,022.6 (2,022.6 to 2,022.6) | 0.53 | 1.13 | 0.61 | yes: 1609735436 |"
+      },
+      "c": {
+       "v": 3802.7,
+       "shown": "3,802.7",
+       "quote": "| `fir_q15` | 3,802.7 (3,802.7 to 3,802.7) | 1,783.5 (1,783.5 to 1,783.5) | 3,341.9 (3,341.9 to 3,341.9) | 2,022.6 (2,022.6 to 2,022.6) | 0.53 | 1.13 | 0.61 | yes: 1609735436 |"
+      },
+      "rust": {
+       "v": 3341.9,
+       "shown": "3,341.9",
+       "quote": "| `fir_q15` | 3,802.7 (3,802.7 to 3,802.7) | 1,783.5 (1,783.5 to 1,783.5) | 3,341.9 (3,341.9 to 3,341.9) | 2,022.6 (2,022.6 to 2,022.6) | 0.53 | 1.13 | 0.61 | yes: 1609735436 |"
+      },
+      "lib": {
+       "v": 1783.5,
+       "shown": "1,783.5",
+       "quote": "| `fir_q15` | 3,802.7 (3,802.7 to 3,802.7) | 1,783.5 (1,783.5 to 1,783.5) | 3,341.9 (3,341.9 to 3,341.9) | 2,022.6 (2,022.6 to 2,022.6) | 0.53 | 1.13 | 0.61 | yes: 1609735436 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "dense_s8",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 904.8,
+       "shown": "904.8",
+       "quote": "| `dense_s8` | 937.2 (937.2 to 937.2) | 440.0 (440.0 to 440.0) | 877.9 (877.9 to 877.9) | 904.8 (904.8 to 904.8) | 0.97 | 2.06 | 1.03 | yes: 1886082218 |"
+      },
+      "c": {
+       "v": 937.2,
+       "shown": "937.2",
+       "quote": "| `dense_s8` | 937.2 (937.2 to 937.2) | 440.0 (440.0 to 440.0) | 877.9 (877.9 to 877.9) | 904.8 (904.8 to 904.8) | 0.97 | 2.06 | 1.03 | yes: 1886082218 |"
+      },
+      "rust": {
+       "v": 877.9,
+       "shown": "877.9",
+       "quote": "| `dense_s8` | 937.2 (937.2 to 937.2) | 440.0 (440.0 to 440.0) | 877.9 (877.9 to 877.9) | 904.8 (904.8 to 904.8) | 0.97 | 2.06 | 1.03 | yes: 1886082218 |"
+      },
+      "lib": {
+       "v": 440.0,
+       "shown": "440.0",
+       "quote": "| `dense_s8` | 937.2 (937.2 to 937.2) | 440.0 (440.0 to 440.0) | 877.9 (877.9 to 877.9) | 904.8 (904.8 to 904.8) | 0.97 | 2.06 | 1.03 | yes: 1886082218 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "mix_q15",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 147.0,
+       "shown": "147.0",
+       "quote": "| `mix_q15` | 488.9 (488.9 to 488.9) | 126.6 (126.6 to 126.6) | 275.5 (275.5 to 275.5) | 147.0 (147.0 to 147.0) | 0.30 | 1.16 | 0.53 | yes: 3326254885 |"
+      },
+      "c": {
+       "v": 488.9,
+       "shown": "488.9",
+       "quote": "| `mix_q15` | 488.9 (488.9 to 488.9) | 126.6 (126.6 to 126.6) | 275.5 (275.5 to 275.5) | 147.0 (147.0 to 147.0) | 0.30 | 1.16 | 0.53 | yes: 3326254885 |"
+      },
+      "rust": {
+       "v": 275.5,
+       "shown": "275.5",
+       "quote": "| `mix_q15` | 488.9 (488.9 to 488.9) | 126.6 (126.6 to 126.6) | 275.5 (275.5 to 275.5) | 147.0 (147.0 to 147.0) | 0.30 | 1.16 | 0.53 | yes: 3326254885 |"
+      },
+      "lib": {
+       "v": 126.6,
+       "shown": "126.6",
+       "quote": "| `mix_q15` | 488.9 (488.9 to 488.9) | 126.6 (126.6 to 126.6) | 275.5 (275.5 to 275.5) | 147.0 (147.0 to 147.0) | 0.30 | 1.16 | 0.53 | yes: 3326254885 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "sad_u8",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 58.2,
+       "shown": "58.2",
+       "quote": "| `sad_u8` | 314.2 (314.2 to 314.2) | none | 245.9 (245.9 to 245.9) | 58.2 (58.2 to 58.2) | 0.19 |  | 0.24 | yes: 353604 |"
+      },
+      "c": {
+       "v": 314.2,
+       "shown": "314.2",
+       "quote": "| `sad_u8` | 314.2 (314.2 to 314.2) | none | 245.9 (245.9 to 245.9) | 58.2 (58.2 to 58.2) | 0.19 |  | 0.24 | yes: 353604 |"
+      },
+      "rust": {
+       "v": 245.9,
+       "shown": "245.9",
+       "quote": "| `sad_u8` | 314.2 (314.2 to 314.2) | none | 245.9 (245.9 to 245.9) | 58.2 (58.2 to 58.2) | 0.19 |  | 0.24 | yes: 353604 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "blur_u8",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 696.4,
+       "shown": "696.4",
+       "quote": "| `blur_u8` | 798.9 (798.9 to 798.9) | none | 669.9 (669.9 to 669.9) | 696.4 (696.4 to 696.4) | 0.87 |  | 1.04 | yes: 2440430598 |"
+      },
+      "c": {
+       "v": 798.9,
+       "shown": "798.9",
+       "quote": "| `blur_u8` | 798.9 (798.9 to 798.9) | none | 669.9 (669.9 to 669.9) | 696.4 (696.4 to 696.4) | 0.87 |  | 1.04 | yes: 2440430598 |"
+      },
+      "rust": {
+       "v": 669.9,
+       "shown": "669.9",
+       "quote": "| `blur_u8` | 798.9 (798.9 to 798.9) | none | 669.9 (669.9 to 669.9) | 696.4 (696.4 to 696.4) | 0.87 |  | 1.04 | yes: 2440430598 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fft_q15",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 333.8,
+       "shown": "333.8",
+       "quote": "| `fft_q15` | 310.5 (310.5 to 310.5) | none | 355.2 (355.2 to 355.2) | 333.8 (333.8 to 333.8) | 1.08 |  | 0.94 | yes: 2688096389 |"
+      },
+      "c": {
+       "v": 310.5,
+       "shown": "310.5",
+       "quote": "| `fft_q15` | 310.5 (310.5 to 310.5) | none | 355.2 (355.2 to 355.2) | 333.8 (333.8 to 333.8) | 1.08 |  | 0.94 | yes: 2688096389 |"
+      },
+      "rust": {
+       "v": 355.2,
+       "shown": "355.2",
+       "quote": "| `fft_q15` | 310.5 (310.5 to 310.5) | none | 355.2 (355.2 to 355.2) | 333.8 (333.8 to 333.8) | 1.08 |  | 0.94 | yes: 2688096389 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    }
+   ],
+   "caveat": "CMSIS is compiled with ARM_MATH_LOOPUNROLL, as Arm's own built libraries are. It has no sum of differences, no 3 x 3 filter over bytes and no FFT with the same rounding, so those rows have no library value. Rust is safe Rust compiled by rustc as it is released. Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+  },
+  {
+   "id": "dsp-rp2350-size-code",
+   "title": "Pico 2 W (150 MHz): seven signal-processing kernels at Os, code size",
+   "metric": "bytes of code",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, LLVM",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C, GCC",
+     "kind": "c"
+    },
+    {
+     "key": "lib",
+     "name": "CMSIS-DSP 1.6.0 / CMSIS-NN, GCC",
+     "kind": "lib"
+    },
+    {
+     "key": "rust",
+     "name": "Rust",
+     "kind": "rust"
+    }
+   ],
+   "rows": [
+    {
+     "label": "dot_q15",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 46,
+       "shown": "46",
+       "quote": "| `dot_q15` | 44 | 100 | 50 | 46 |"
+      },
+      "c": {
+       "v": 44,
+       "shown": "44",
+       "quote": "| `dot_q15` | 44 | 100 | 50 | 46 |"
+      },
+      "rust": {
+       "v": 50,
+       "shown": "50",
+       "quote": "| `dot_q15` | 44 | 100 | 50 | 46 |"
+      },
+      "lib": {
+       "v": 100,
+       "shown": "100",
+       "quote": "| `dot_q15` | 44 | 100 | 50 | 46 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "fir_q15",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 80,
+       "shown": "80",
+       "quote": "| `fir_q15` | 100 | 694 | 80 | 80 |"
+      },
+      "c": {
+       "v": 100,
+       "shown": "100",
+       "quote": "| `fir_q15` | 100 | 694 | 80 | 80 |"
+      },
+      "rust": {
+       "v": 80,
+       "shown": "80",
+       "quote": "| `fir_q15` | 100 | 694 | 80 | 80 |"
+      },
+      "lib": {
+       "v": 694,
+       "shown": "694",
+       "quote": "| `fir_q15` | 100 | 694 | 80 | 80 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "dense_s8",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 74,
+       "shown": "74",
+       "quote": "| `dense_s8` | 92 | 470 | 78 | 74 |"
+      },
+      "c": {
+       "v": 92,
+       "shown": "92",
+       "quote": "| `dense_s8` | 92 | 470 | 78 | 74 |"
+      },
+      "rust": {
+       "v": 78,
+       "shown": "78",
+       "quote": "| `dense_s8` | 92 | 470 | 78 | 74 |"
+      },
+      "lib": {
+       "v": 470,
+       "shown": "470",
+       "quote": "| `dense_s8` | 92 | 470 | 78 | 74 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "mix_q15",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 52,
+       "shown": "52",
+       "quote": "| `mix_q15` | 76 | 102 | 60 | 52 |"
+      },
+      "c": {
+       "v": 76,
+       "shown": "76",
+       "quote": "| `mix_q15` | 76 | 102 | 60 | 52 |"
+      },
+      "rust": {
+       "v": 60,
+       "shown": "60",
+       "quote": "| `mix_q15` | 76 | 102 | 60 | 52 |"
+      },
+      "lib": {
+       "v": 102,
+       "shown": "102",
+       "quote": "| `mix_q15` | 76 | 102 | 60 | 52 |"
+      }
+     },
+     "note": ""
+    },
+    {
+     "label": "sad_u8",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 46,
+       "shown": "46",
+       "quote": "| `sad_u8` | 48 | none | 50 | 46 |"
+      },
+      "c": {
+       "v": 48,
+       "shown": "48",
+       "quote": "| `sad_u8` | 48 | none | 50 | 46 |"
+      },
+      "rust": {
+       "v": 50,
+       "shown": "50",
+       "quote": "| `sad_u8` | 48 | none | 50 | 46 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "blur_u8",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 126,
+       "shown": "126",
+       "quote": "| `blur_u8` | 116 | none | 132 | 126 |"
+      },
+      "c": {
+       "v": 116,
+       "shown": "116",
+       "quote": "| `blur_u8` | 116 | none | 132 | 126 |"
+      },
+      "rust": {
+       "v": 132,
+       "shown": "132",
+       "quote": "| `blur_u8` | 116 | none | 132 | 126 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    },
+    {
+     "label": "fft_q15",
+     "board": "rp2350",
+     "opt": "size",
+     "source": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe/table.md",
+     "run": "stage6/results/20261212T132504Z-pico-c-Os-ck-Os-rs-safe",
+     "as_of": "2026-12-12",
+     "values": {
+      "clanker": {
+       "v": 342,
+       "shown": "342",
+       "quote": "| `fft_q15` | 272 | none | 428 | 342 |"
+      },
+      "c": {
+       "v": 272,
+       "shown": "272",
+       "quote": "| `fft_q15` | 272 | none | 428 | 342 |"
+      },
+      "rust": {
+       "v": 428,
+       "shown": "428",
+       "quote": "| `fft_q15` | 272 | none | 428 | 342 |"
+      }
+     },
+     "note": "The library has no kernel that computes the same thing."
+    }
+   ],
+   "caveat": "Bytes of each kernel's function and every function it calls, read from the firmware the run timed. CMSIS's dot product and add are in line in the rig's code; their sizes are of the same source compiled alone. Where a kernel can stop on a failed check, the routine it stops in is counted."
+  }
+ ]
+}

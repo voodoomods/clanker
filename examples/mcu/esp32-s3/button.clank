@@ -1,0 +1,61 @@
+// A button: each press of the board's BOOT button changes the LED's
+// colour and is counted on the console.
+//
+//     clanker build examples/mcu/esp32-s3/button.clank --chip esp32s3 --elf button.elf
+//
+// BOOT is on GPIO 0, and joins it to ground while pressed: the pin is held
+// up by the chip's pull-up, and falls when the button goes down. PinWatch
+// asks for the pins' interrupt on that edge, and OnButton is its handler.
+// (Hold BOOT while the board starts and the chip waits for a new firmware
+// instead: press it once the program is running.)
+//
+// A button's contacts bounce: one press closes and opens them several
+// times in a millisecond or two. The handler takes the first fall and no
+// other for 30 milliseconds, by the microsecond clock.
+//
+// The LED is on GPIO 38 (48 on board revision 1.0).
+
+const int Button = 0;
+const int Led = 38;
+const uint Bounce = 30000;          // microseconds
+
+static uint presses;
+static uint lastPress;
+
+[Interrupt(IrqPins)]
+void OnButton() {
+    if (!PinChanged(Button)) return;
+    uint now = Micros();
+    if (now - lastPress < Bounce) return;
+    lastPress = now;
+    presses++;
+}
+
+static byte[3] colours;
+
+static void Colour(uint n) {
+    switch (n % 4) {
+        case 0: StripSet(ref colours, 0, 0, 0, 0);
+        case 1: StripSet(ref colours, 0, 32, 0, 0);
+        case 2: StripSet(ref colours, 0, 0, 32, 0);
+        default: StripSet(ref colours, 0, 0, 0, 32);
+    }
+    StripShow(colours);
+}
+
+void Main() {
+    StripOn(0, Led);
+    Colour(0);
+    PinIn(Button, Pull.Up);
+    PinWatch(Button, Edge.Falling);
+    Print("press BOOT\n");
+    uint shown = 0;
+    while (true) {
+        atomic {
+            while (presses == shown) Wait();    // asleep until a press
+        }
+        shown = presses;
+        Colour(shown);
+        Print($"pressed {shown} {(shown == 1 ? "time" : "times")}\n");
+    }
+}

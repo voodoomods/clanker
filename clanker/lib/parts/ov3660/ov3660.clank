@@ -1,0 +1,201 @@
+// The OmniVision OV3660 camera (3 megapixels; the XIAO ESP32-S3 Sense's),
+// set up over I2C as ESP-IDF's camera driver sets it up (esp32-camera
+// 2.2.0's sensors/ov3660.c, Apache License 2.0), its tables included
+// (the files are made from the driver's): the
+// same registers, the same values, in the same order, so that a frame
+// comes at the same rate. The pixels come through the chip's camera port
+// (CameraOn and the rest, esp32s3/camera.clank), XCLK 20 MHz, which these
+// settings are for.
+//
+//     I2cOn(I2C0, 100000); I2cPins(I2C0, 39, 40);
+//     CameraOn(10, 20000000, 13, 38, 47, pins);
+//     if (Ov3660.Id(I2C0) != Ov3660.Pid) ...
+//     Ov3660.Start(I2C0, Ov3660.Format.Rgb565, 240, 240, 12);
+
+namespace Ov3660;
+
+enum Format : byte { Jpeg, Rgb565, Gray, Yuv422 }
+
+const int Address = 0x3C;
+const uint Pid = 0x3660;
+
+const byte[] Defaults = File("defaults.bin");
+const byte[] JpegRegs = File("jpeg.bin");
+const byte[] Rgb565Regs = File("rgb565.bin");
+const byte[] GrayRegs = File("gray.bin");
+const byte[] Yuv422Regs = File("yuv422.bin");
+
+static byte[3] wr;
+static byte[2] at;
+static byte[1] got;
+
+// A register's value, or -1 if the camera didn't answer.
+static int Read(I2c i, uint reg) {
+    at[0] = (byte)(reg >> 8);
+    at[1] = (byte)reg;
+    if (!I2cWriteRead(i, Address, at, ref got)) return -1;
+    return got[0];
+}
+
+static bool Write(I2c i, uint reg, uint value) {
+    wr[0] = (byte)(reg >> 8);
+    wr[1] = (byte)reg;
+    wr[2] = (byte)value;
+    return I2cWrite(i, Address, wr);
+}
+
+// Two registers, the high byte in the first.
+static bool Write16(I2c i, uint reg, uint value) {
+    return Write(i, reg, value >> 8) && Write(i, reg + 1, value & 0xFF);
+}
+
+static bool Bits(I2c i, uint reg, uint mask, bool on) {
+    int now = Read(i, reg);
+    if (now < 0) return false;
+    uint v = (uint)now & ~mask;
+    if (on) v |= mask;
+    return Write(i, reg, v);
+}
+
+// A table of the driver's: three bytes an entry, FF FF n a pause of n ms.
+static bool Table(I2c i, in byte[] t) {
+    for (int k = 0; k + 2 < t.Length; k += 3) {
+        uint reg = (uint)t[k] << 8 | t[k + 1];
+        if (reg == 0xFFFF) {
+            DelayMs(t[k + 2]);
+        } else if (!Write(i, reg, t[k + 2])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The camera's product id (Pid for an OV3660), or 0 if nothing answered.
+static uint Id(I2c i) {
+    int h = Read(i, 0x300A);
+    int l = Read(i, 0x300B);
+    if (h < 0 || l < 0) return 0;
+    return (uint)h << 8 | (uint)l;
+}
+
+// The exposure's target, at level 0 of -5 to 5 (the driver's set_ae_level).
+static bool AeLevel(I2c i, int level) {
+    int target = (level + 5) * 10 + 5;
+    int low = target * 23 / 25;
+    int high = target * 27 / 25;
+    int fastLow = low >> 1;
+    int fastHigh = high << 1;
+    if (fastHigh > 255) fastHigh = 255;
+    return Write(i, 0x3A0F, (uint)high) && Write(i, 0x3A10, (uint)low)
+        && Write(i, 0x3A1B, (uint)high) && Write(i, 0x3A1E, (uint)low)
+        && Write(i, 0x3A11, (uint)fastHigh) && Write(i, 0x3A1F, (uint)fastLow);
+}
+
+// Back to its defaults: a reset, then the driver's table.
+static bool Reset(I2c i) {
+    if (!Write(i, 0x3008, 0x82)) return false;
+    DelayMs(100);
+    if (!Table(i, Defaults)) return false;
+    if (!AeLevel(i, 0)) return false;
+    DelayMs(100);
+    return true;
+}
+
+// The PLL: (the driver's set_pll) its multiplier, dividers, and the pixel
+// clock's own divider.
+static bool Pll(I2c i, uint multiplier, uint sysDiv, uint preDiv, uint seld5, uint pclkDiv) {
+    return Write(i, 0x303A, 0x00)
+        && Write(i, 0x303B, multiplier & 0x1F)
+        && Write(i, 0x303C, 0x10 | (sysDiv & 0x0F))
+        && Write(i, 0x303D, (preDiv & 3) << 4 | seld5)
+        && Write(i, 0x3824, pclkDiv & 0x1F)
+        && Write(i, 0x460C, 0x22);
+}
+
+// The size of a frame, width by height (the driver's set_framesize): the
+// window on the sensor for the frame's shape (4:3 or square here), halved
+// (binning) when the frame is at most half of it, scaled otherwise; then
+// the PLL for the format and the size, as the driver picks it.
+static bool Size(I2c i, Format f, int width, int height)
+    requires width > 0 && width <= 2048 && height > 0 && height <= 1536
+{
+    // The driver's ratio_table: 4x3, and 1x1.
+    uint mw = 2048;
+    uint mh = 1536;
+    uint sx = 0;
+    uint ex = 2079;
+    uint tx = 2300;
+    if (width == height) {
+        mw = 1536;
+        sx = 256;
+        ex = 1823;
+        tx = 2044;
+    } else if (width * 3 != height * 4) {
+        return false;
+    }
+    uint w = (uint)width;
+    uint h = (uint)height;
+    bool binning = w <= mw / 2 && h <= mh / 2;
+    bool scale = !((w == mw && h == mh) || (w == mw / 2 && h == mh / 2));
+    if (!(Write16(i, 0x3800, sx) && Write16(i, 0x3802, 0)
+        && Write16(i, 0x3804, ex) && Write16(i, 0x3806, 1547)
+        && Write16(i, 0x3808, w) && Write16(i, 0x380A, h))) return false;
+    if (binning) {
+        if (!(Write16(i, 0x380C, tx) && Write16(i, 0x380E, 1564 / 2 + 1)
+            && Write16(i, 0x3810, 8) && Write16(i, 0x3812, 2))) return false;
+    } else {
+        if (!(Write16(i, 0x380C, tx) && Write16(i, 0x380E, 1564)
+            && Write16(i, 0x3810, 16) && Write16(i, 0x3812, 6))) return false;
+    }
+    if (!Bits(i, 0x5001, 0x20, scale)) return false;
+    // The driver's set_image_options, no flip and no mirror.
+    uint reg20 = binning ? (uint)0x01 : 0x40;
+    uint reg21 = (f == Format.Jpeg ? (uint)0x20 : 0) | (binning ? (uint)0x01 : 0);
+    if (!(Write(i, 0x3820, reg20) && Write(i, 0x3821, reg21)
+        && Write(i, 0x4514, binning ? (uint)0xAA : 0x88))) return false;
+    if (binning) {
+        if (!(Write(i, 0x4520, 0x0B) && Write(i, 0x3814, 0x31) && Write(i, 0x3815, 0x31))) return false;
+    } else {
+        if (!(Write(i, 0x4520, 0xB0) && Write(i, 0x3814, 0x11) && Write(i, 0x3815, 0x11))) return false;
+    }
+    if (f == Format.Jpeg) {
+        if (w == 2048 && h == 1536) return Pll(i, 24, 1, 3, 0, 8);     // 40 MHz SYSCLK, 10 MHz PCLK
+        return Pll(i, 30, 1, 3, 0, 10);                                 // 50 MHz SYSCLK, 10 MHz PCLK
+    }
+    // The driver orders its sizes; above HVGA (480x320) slowest, from QVGA
+    // (320x240) up the middle, smaller the fastest.
+    uint pixels = w * h;
+    if (pixels > 480 * 320) return Pll(i, 4, 1, 0, 2, 2);
+    if (pixels >= 320 * 240) return Pll(i, 8, 1, 0, 2, 4);
+    return Pll(i, 8, 1, 0, 0, 8);
+}
+
+// The pixels' format (the driver's set_pixformat).
+static bool Use(I2c i, Format f) {
+    if (f == Format.Jpeg) return Table(i, JpegRegs);
+    if (f == Format.Rgb565) return Table(i, Rgb565Regs);
+    if (f == Format.Gray) return Table(i, GrayRegs);
+    return Table(i, Yuv422Regs);
+}
+
+// JPEG's quality: 0 to 63, lower the better and the bigger.
+static bool Quality(I2c i, int q) {
+    return Write(i, 0x4407, (uint)q & 0x3F);
+}
+
+// The test pattern of colour bars instead of the picture, or back.
+static bool ColorBar(I2c i, bool on) {
+    return Bits(i, 0x503D, 0xC0, on);
+}
+
+// All of it, as ESP-IDF's esp_camera_init does it for the OV3660: reset,
+// the size, the format and, for JPEG, the quality.
+static bool Start(I2c i, Format f, int width, int height, int quality)
+    requires width > 0 && width <= 2048 && height > 0 && height <= 1536
+{
+    if (!Reset(i)) return false;
+    if (!Size(i, f, width, height)) return false;
+    if (!Use(i, f)) return false;
+    if (f == Format.Jpeg && !Quality(i, quality)) return false;
+    return true;
+}

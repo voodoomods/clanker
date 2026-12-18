@@ -1,0 +1,60 @@
+// A sine wave out of a pin: the H7's DAC, fed a new level ten thousand
+// times a second by the alarm's interrupt, makes a 100 Hz sine on PA4.
+//
+//     clanker build examples/mcu/stm32h7/dac-wave.clank --chip stm32h7 --elf dac-wave.elf
+//
+// check: run h7 "100 Hz on PA4"
+//
+// A DAC turns a number into a voltage: here 0 is 0 V and 4,095 is the
+// supply's 3.3 V. Watch PA4 on an oscilloscope, or put a small speaker
+// through a 1 kilohm resistor and hear it.
+//
+// The sine is a table of 100 levels, one period, made at the start with
+// the sine's own recurrence, since the library has no sin(). (The
+// hundred values could be written out instead, as a `const` table in
+// flash.) Each step turns a point (c, s) on a circle a hundredth of the
+// way round, in floats; rounding drifts it off the circle by far less
+// than one level in 100 steps.
+//
+// The handler only writes the next level. It is the reason the table is
+// made first: a handler is short, and its time is the same every time.
+
+const int Steps = 100;
+const uint Rate = 10000;            // levels a second: 100 Hz is 100 of them a period
+
+static uint[100] wave;
+static int at;
+
+[Interrupt(IrqAlarm)]
+void OnAlarm() {
+    if (!AlarmRang()) return;
+    // `at` is a static the compiler can't follow from one interrupt to the
+    // next, so it is brought into range here, in a local: then the index
+    // is proven, and no check is left in the handler.
+    int i = at;
+    if (i < 0 || i >= wave.Length) i = 0;
+    DacWrite(1, wave[i]);
+    at = i + 1;
+}
+
+static void MakeWave() {
+    float turn = 6.2831853f / (float)Steps;     // an int and a float only mix with a cast
+    float cosStep = 1.0f - turn * turn / 2.0f;      // cos and sin of a small angle,
+    float sinStep = turn - turn * turn * turn / 6.0f; // near enough at a hundredth of a turn
+    float c = 1.0f;
+    float s = 0.0f;
+    for (int i = 0; i < wave.Length; i++) {
+        wave[i] = (uint)(2047.5f + 2000.0f * s);
+        float c2 = c * cosStep - s * sinStep;
+        s = s * cosStep + c * sinStep;
+        c = c2;
+    }
+}
+
+void Main() {
+    MakeWave();
+    DacOn(1, true);                 // output 1 is PA4
+    AlarmEvery(1000000 / Rate);
+    Print("a sine at 100 Hz on PA4\n");
+    while (true) Wait();
+}

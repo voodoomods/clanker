@@ -1,0 +1,42 @@
+// Random bytes for keys and nonces: each 32 of them SHA-256 of 384 bits
+// from the chip's source (Chip.Entropy, 192 bits at a time), so a source
+// that gives somewhat less than a bit of entropy a bit still gives full
+// ones. Nothing is kept between calls: no state to guard, nothing a later
+// call's caller can learn of an earlier one's bytes. The Pico 2 W's source
+// is clanker/lib/chips/rp2350/random.clank.
+
+namespace Crypto;
+
+// count bytes into b[at] on. False if the chip's source failed: then
+// nothing in b is to be used.
+public static bool Random(ref byte[] b, int at, int count)
+    requires 0 <= at && 0 <= count && count <= b.Length - at
+{
+    byte[48] raw;
+    byte[32] h;
+    int done = 0;
+    bool ok = true;
+    while (done < count) {
+        if (!Chip.Entropy(ref raw, 0) || !Chip.Entropy(ref raw, 24)) {
+            ok = false;
+            break;
+        }
+        Sha256 s;
+        s.Begin();
+        s.Add(raw, 0, 48);
+        s.Finish(ref h);
+        int n = count - done < 32 ? count - done : 32;
+        int to = at + done;
+        int end = to + n;
+        if (n < 0 || n > 32 || n > b.Length || to < 0 || end > b.Length) break;     // never
+        for (int i = 0; i < n; i++) {
+            int k = to + i;
+            if (k < 0 || k >= b.Length) break;      // never
+            b[k] = h[i];
+        }
+        done += n;
+    }
+    for (int i = 0; i < 48; i++) raw[i] = 0;
+    for (int i = 0; i < 32; i++) h[i] = 0;
+    return ok;
+}

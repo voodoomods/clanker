@@ -1,0 +1,193 @@
+// TLS 1.3's key schedule (RFC 8446, section 7) with SHA-256: the secrets
+// of each stage of a connection, its traffic keys and IVs, the Finished
+// messages' MACs and KeyUpdate's next secret, on crypto.clank's HKDF. For
+// TLS_AES_128_GCM_SHA256 and TLS_CHACHA20_POLY1305_SHA256. Part of the
+// library net.clank describes.
+//
+//     Tls.Schedule s;
+//     s.Begin();                                  // no PSK: the early secret
+//     s.Handshake(shared, 32);                    // the (EC)DHE secret in
+//     s.Derive("c hs traffic", hash, ref clientHs);   // hash: the transcript's, 32 bytes
+//     s.Derive("s hs traffic", hash, ref serverHs);
+//     Tls.TrafficKeys(serverHs, ref key, 16, ref iv);  // 16 for AES-128, 32 for ChaCha20
+//     s.Master();
+//     s.Derive("c ap traffic", hash, ref clientAp);
+//
+//     Tls.FinishedMac(serverHs, hash, ref verify);    // a Finished's verify_data
+//     Tls.NextTraffic(ref clientAp);                  // KeyUpdate
+//
+// A label is given without its "tls13 " (added here), as RFC 8446 writes
+// them. Everything here handles secrets: none of it branches or indexes
+// on their bytes, and its time depends only on the lengths given.
+
+namespace Tls;
+
+// HKDF-Expand-Label (RFC 8446, 7.1): `count` bytes from secret[0 .. 32],
+// "tls13 " + label and context[0 .. contextCount], into okm[0 .. count].
+static void ExpandLabel(in byte[] secret, in byte[] label, in byte[] context, int contextCount, ref byte[] okm,
+                        int count)
+    requires secret.Length >= 32
+    requires label.Length <= 249
+    requires 0 <= contextCount && contextCount <= context.Length && contextCount <= 255
+    requires 0 <= count && count <= okm.Length && count <= 255
+{
+    ExpandLabelOf(secret, label, label.Length, context, contextCount, ref okm, count);
+}
+
+// The same, the label being label[0 .. labelCount]. HKDF-Expand with the
+// info (RFC 8446's HkdfLabel) given to the HMAC piece by piece, as it is
+// made: no buffer for it, no copy.
+static void ExpandLabelOf(in byte[] secret, in byte[] label, int labelCount, in byte[] context, int contextCount,
+                          ref byte[] okm, int count)
+    requires secret.Length >= 32
+    requires 0 <= labelCount && labelCount <= label.Length && labelCount <= 249
+    requires 0 <= contextCount && contextCount <= context.Length && contextCount <= 255
+    requires 0 <= count && count <= okm.Length && count <= 255
+{
+    Crypto.Hmac m;
+    m.Key(secret, 32);
+    byte[3] head;
+    head[0] = 0;
+    head[1] = (byte)count;
+    head[2] = (byte)(6 + labelCount);
+    byte[2] tail;                   // the context's length; then the block's number
+    tail[0] = (byte)contextCount;
+    byte[32] t;
+    int p = 0;
+    int i = 1;
+    while (p < count) {
+        m.Begin();
+        if (i > 1) m.Add(t, 0, 32);
+        m.Add(head, 0, 3);
+        m.Add("tls13 ", 0, 6);
+        m.Add(label, 0, labelCount);
+        m.Add(tail, 0, 1);
+        m.Add(context, 0, contextCount);
+        tail[1] = (byte)i;
+        m.Add(tail, 1, 1);
+        m.Finish(ref t);
+        int k = 0;
+        while (p < count && k < 32) {
+            okm[p] = t[k];
+            p++;
+            k++;
+        }
+        i++;
+    }
+}
+
+// Derive-Secret (RFC 8446, 7.1): ExpandLabel(secret, label, the transcript's
+// hash, 32), into out[0 .. 32].
+static void DeriveSecret(in byte[] secret, in byte[] label, in byte[] hash, ref byte[] out32)
+    requires secret.Length >= 32 && label.Length <= 249 && hash.Length >= 32 && out32.Length >= 32
+{
+    ExpandLabel(secret, label, hash, 32, ref out32, 32);
+}
+
+// The schedule's secret at its stage: the early secret after Begin, the
+// handshake secret after Handshake, the master secret after Master.
+struct Schedule {
+    byte[32] secret;
+
+    // The early secret, with no PSK: HKDF-Extract(0, 32 zeros).
+    public void Begin() {
+        byte[32] zero;
+        Crypto.HkdfExtract(zero, 32, zero, 32, ref secret);
+    }
+
+    // The early secret of a PSK, psk[0 .. count].
+    public void BeginWith(in byte[] psk, int count)
+        requires 0 <= count && count <= psk.Length
+    {
+        byte[32] zero;
+        Crypto.HkdfExtract(zero, 32, psk, count, ref secret);
+    }
+
+    // The handshake secret, from the (EC)DHE shared secret shared[0 .. count].
+    public void Handshake(in byte[] shared, int count)
+        requires 0 <= count && count <= shared.Length
+    {
+        byte[32] salt;
+        Derived(ref salt);
+        Crypto.HkdfExtract(salt, 32, shared, count, ref secret);
+    }
+
+    // The master secret.
+    public void Master() {
+        byte[32] salt;
+        Derived(ref salt);
+        byte[32] zero;
+        Crypto.HkdfExtract(salt, 32, zero, 32, ref secret);
+    }
+
+    // Derive-Secret of this stage's secret, label and the transcript's
+    // hash[0 .. 32], into out[0 .. 32]: "c hs traffic", "s hs traffic"
+    // after Handshake; "c ap traffic", "s ap traffic", "exp master" and
+    // "res master" after Master.
+    public void Derive(in byte[] label, in byte[] hash, ref byte[] out32)
+        requires label.Length <= 249 && hash.Length >= 32 && out32.Length >= 32
+    {
+        DeriveSecret(secret, label, hash, ref out32);
+    }
+
+    // This stage's secret, into out[0 .. 32] (for an exporter, or a test).
+    public void Copy(ref byte[] out32)
+        requires out32.Length >= 32
+    {
+        for (int i = 0; i < 32; i++) out32[i] = secret[i];
+    }
+
+    // Derive-Secret(secret, "derived", the empty transcript's hash): the
+    // salt of the next stage.
+    void Derived(ref byte[] salt)
+        requires salt.Length >= 32
+    {
+        byte[32] empty;
+        Crypto.Sha256 h;
+        h.Begin();
+        h.Finish(ref empty);
+        DeriveSecret(secret, "derived", empty, ref salt);
+    }
+}
+
+// A traffic secret's key (keyCount bytes: 16 for AES-128-GCM, 32 for
+// ChaCha20-Poly1305) and its IV (12 bytes).
+static void TrafficKeys(in byte[] trafficSecret, ref byte[] key, int keyCount, ref byte[] iv)
+    requires trafficSecret.Length >= 32 && 0 <= keyCount && keyCount <= key.Length && keyCount <= 32
+    requires iv.Length >= 12
+{
+    byte[1] none;
+    ExpandLabel(trafficSecret, "key", none, 0, ref key, keyCount);
+    ExpandLabel(trafficSecret, "iv", none, 0, ref iv, 12);
+}
+
+// A Finished message's verify_data (RFC 8446, 4.4.4): the HMAC of the
+// transcript's hash[0 .. 32] under the finished key of the sender's
+// handshake traffic secret, into verify[0 .. 32].
+static void FinishedMac(in byte[] handshakeSecret, in byte[] hash, ref byte[] verify)
+    requires handshakeSecret.Length >= 32 && hash.Length >= 32 && verify.Length >= 32
+{
+    byte[1] none;
+    byte[32] key;
+    ExpandLabel(handshakeSecret, "finished", none, 0, ref key, 32);
+    Crypto.Hmac256(key, 32, hash, 32, ref verify);
+}
+
+// KeyUpdate (RFC 8446, 7.2): the next application traffic secret, in place.
+static void NextTraffic(ref byte[] secret)
+    requires secret.Length >= 32
+{
+    byte[1] none;
+    byte[32] s;
+    for (int i = 0; i < 32; i++) s[i] = secret[i];
+    ExpandLabel(s, "traffic upd", none, 0, ref secret, 32);
+}
+
+// A record's nonce (RFC 8446, 5.3): the IV with the record's sequence
+// number XORed into its last 8 bytes, into nonce[0 .. 12].
+static void Nonce(in byte[] iv, ulong sequence, ref byte[] nonce)
+    requires iv.Length >= 12 && nonce.Length >= 12
+{
+    for (int i = 0; i < 4; i++) nonce[i] = iv[i];
+    for (int i = 0; i < 8; i++) nonce[4 + i] = (byte)(iv[4 + i] ^ (byte)(sequence >> (56 - 8 * i)));
+}

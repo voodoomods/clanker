@@ -1,0 +1,992 @@
+// Gpu: a program on a computer runs kernels on its graphics card.
+//
+// The kernels are clanker too, built for the card beforehand:
+//
+//     clanker gpu build saxpy.clank --gpu sm_75 -o saxpy.co      (and saxpy.json beside it)
+//
+// and the program has both files in it:
+//
+//     using Gpu;
+//
+//     const byte[] code = File("saxpy.co");
+//     const byte[] about = File("saxpy.json");
+//     static float[1024] x, y;
+//
+//     void Main() {
+//         Gpu.Open(0);
+//         int p = Gpu.Program(code, about);
+//         int bx = Gpu.Memory(4096), by = Gpu.Memory(4096);
+//         int list = Gpu.List();
+//         Gpu.Step(list, Gpu.Kernel(p, "Saxpy"), 1024, 1, 1);
+//         Gpu.Float("a", 2.0f); Gpu.Array("x", bx); Gpu.Array("y", by);
+//         Gpu.GiveFloats(bx, x, 1024);
+//         Gpu.TakeFloats(by, ref y, 1024);
+//         if (!Gpu.Run(list)) { Write(Gpu.why, 0, Gpu.whyN); Exit(1); }
+//     }
+//
+// Kernels run from a list: written down once, with what each is given by
+// its parameters' names, and run as often as wanted, in order, each seeing
+// what the one before it wrote. Go starts a list and returns at once, so
+// that the program can draw its window meanwhile; Ready says whether it has
+// ended, and Run is both with a wait between.
+//
+// What is given is looked at when the list is written: every parameter
+// there, an array a whole number of the kernel's elements, none twice if
+// the kernel writes it, a grid of whole groups. Any of these that is wrong,
+// and whatever the driver refuses, makes the library fail: from then on
+// every call says false or -1 and does nothing, and `why` holds the first
+// thing that was wrong. So a program may write a whole list and ask once.
+//
+// A check in a kernel that fails on the card is told the same way, with the
+// file, the line and the item.
+//
+// An NVIDIA card, through its driver's own library (nvcuda.dll or
+// libcuda.so.1; nothing else has to be installed), on Windows and Linux.
+
+namespace Gpu;
+
+using Native;
+
+const int MostMemories = 4096;
+const int MostSteps = 32768;
+const int MostKernels = 256;
+const int MostParams = 4096;
+const int MostLists = 64;
+const int MostPrograms = 8;
+const int BlockLongs = 32;              // a step's arguments: 256 bytes at most
+
+static byte[2048] why;                  // what went wrong first, as text
+static int whyN;
+static bool opened;
+
+static byte[200] name;                  // the card's, as its driver says it
+static int nameN;
+static int level;                       // its generation: 75 for sm_75, 120 for sm_120
+static long memory;                     // its bytes
+
+// ---- what went wrong ----
+
+static bool Good() { return whyN == 0; }
+
+static void Say(in byte[] s) {
+    for (int i = 0; i < s.Length && whyN < 2000; i++) {
+        why[whyN] = s[i];
+        whyN++;
+    }
+}
+
+static void SayPart(in byte[] s, int at, int n) {
+    for (int i = Max(at, 0); i < at + n && i < s.Length && whyN < 2000; i++) {
+        why[whyN] = s[i];
+        whyN++;
+    }
+}
+
+static void SayNumber(long v) {
+    byte[24] d;
+    int n = 0;
+    ulong left = v < 0 ? (ulong)(-v) : (ulong)v;
+    while (n < 20) {
+        d[n] = (byte)('0' + (int)(left % 10uL));
+        n++;
+        left = left / 10uL;
+        if (left == 0) break;
+    }
+    if (v < 0) Say("-");
+    for (int i = n - 1; i >= 0; i--) {
+        if (whyN < 2000) {
+            why[whyN] = d[i];
+            whyN++;
+        }
+    }
+}
+
+// Begins the message of a failure: false when there is one already, which stays.
+static bool Failing() { return whyN == 0; }
+
+static bool Fail(in byte[] s) {
+    if (Failing()) Say(s);
+    return false;
+}
+
+// ---- the driver's functions ----
+
+const int FInit = 0, FVersion = 1, FErrorName = 2, FErrorString = 3, FCount = 4, FGet = 5, FName = 6, FAttribute = 7,
+    FTotal = 8, FContext = 9, FContextEnd = 10, FStream = 11, FSync = 12, FEvent = 13, FRecord = 14, FQuery = 15,
+    FElapsed = 16, FAlloc = 17, FFree = 18, FRegister = 19, FCopy = 20, FFill = 21, FModule = 22, FFunction = 23,
+    FGlobal = 24, FFuncAttribute = 25, FLaunch = 26, FGraph = 27, FGraphAdd = 28, FGraphMake = 29, FGraphGo = 30,
+    FGraphSet = 31, FGraphExecEnd = 32, FGraphEnd = 33, FFreeMemory = 34;
+static long[35] f;
+static long driver;
+
+static int Call(int which, long a, long b, long c, long d, long e) {
+    if (which < 0 || which >= 35 || f[which] == 0) return -1;
+    return (int)LibCall(f[which], a, b, c, d, e, 0, 0, 0, 0, 0, 0, 0);
+}
+
+static long[4] out1;                    // where the driver puts what it gives back
+static int[4] outI;
+
+// Whether a call went well; if not, what it was for and what the driver says.
+static bool Went(int status, in byte[] doing) {
+    if (status == 0) return true;
+    if (!Failing()) return false;
+    Say(doing);
+    Say(": ");
+    if (status == -1) {
+        Say("the driver has no such function");
+        return false;
+    }
+    byte[200] text;
+    out1[0] = 0;
+    if (Call(FErrorName, (long)status, PlaceOfLongs(out1), 0, 0, 0) == 0) SayPart(text, 0, PeekText(out1[0], ref text, 0));
+    out1[0] = 0;
+    if (Call(FErrorString, (long)status, PlaceOfLongs(out1), 0, 0, 0) == 0 && out1[0] != 0) {
+        Say(", ");
+        SayPart(text, 0, PeekText(out1[0], ref text, 0));
+    }
+    Say(" (");
+    SayNumber((long)status);
+    Say(")");
+    return false;
+}
+
+// ---- the card ----
+
+static int device;
+static long context, stream, eventA, eventB, eventC;
+static int mostItems;                   // of a group
+static int[3] mostGroup, mostGroups;    // a group's items and a grid's groups, each way
+
+static int Attribute(int which) {
+    outI[0] = 0;
+    Went(Call(FAttribute, PlaceOfInts(outI), (long)which, (long)device, 0, 0), "ask the card");
+    return outI[0];
+}
+
+// The index-th card of this computer, from 0. False, and `why`, when there is none or no driver.
+static bool Open(int index) {
+    if (opened) return Good();
+    whyN = 0;
+    driver = LibOpen("nvcuda.dll\0");
+    wakesLate = driver == 0;
+    if (driver == 0) driver = LibOpen("libcuda.so.1\0");
+    if (driver == 0) return Fail("there is no NVIDIA graphics driver on this computer");
+    string names = "cuInit\0cuDriverGetVersion\0cuGetErrorName\0cuGetErrorString\0cuDeviceGetCount\0cuDeviceGet\0cuDeviceGetName\0cuDeviceGetAttribute\0cuDeviceTotalMem_v2\0cuCtxCreate_v2\0cuCtxDestroy_v2\0cuStreamCreate\0cuStreamSynchronize\0cuEventCreate\0cuEventRecord\0cuEventQuery\0cuEventElapsedTime\0cuMemAlloc_v2\0cuMemFree_v2\0cuMemHostRegister_v2\0cuMemcpyAsync\0cuMemsetD8Async\0cuModuleLoadDataEx\0cuModuleGetFunction\0cuModuleGetGlobal_v2\0cuFuncGetAttribute\0cuLaunchKernel\0cuGraphCreate\0cuGraphAddKernelNode\0cuGraphInstantiateWithFlags\0cuGraphLaunch\0cuGraphExecKernelNodeSetParams\0cuGraphExecDestroy\0cuGraphDestroy\0cuMemGetInfo_v2\0";      // in the order of the numbers above
+    int at = 0;
+    for (int i = 0; i < 35; i++) {
+        byte[40] one;
+        int n = 0;
+        while (at < names.Length && names[at] != 0) {
+            if (n < 39) {
+                one[n] = names[at];
+                n++;
+            }
+            at++;
+        }
+        at++;
+        f[i] = LibFind(driver, one);
+        if (f[i] == 0) {
+            Say("the graphics driver is too old: it has no ");
+            SayPart(one, 0, n);
+            return false;
+        }
+    }
+    if (!Went(Call(FInit, 0, 0, 0, 0, 0), "start the graphics driver")) return false;
+    if (!Went(Call(FCount, PlaceOfInts(outI), 0, 0, 0, 0), "count the graphics cards")) return false;
+    if (index < 0 || index >= outI[0]) {
+        Say("there is no graphics card ");
+        SayNumber((long)index);
+        Say(": the driver sees ");
+        SayNumber((long)outI[0]);
+        return false;
+    }
+    if (!Went(Call(FGet, PlaceOfInts(outI), (long)index, 0, 0, 0), "find the graphics card")) return false;
+    device = outI[0];
+    if (!Went(Call(FName, PlaceOf(name), 200, (long)device, 0, 0), "name the graphics card")) return false;
+    nameN = 0;
+    while (nameN < 200 && name[nameN] != 0) nameN++;
+    if (!Went(Call(FTotal, PlaceOfLongs(out1), (long)device, 0, 0, 0), "ask the card's memory")) return false;
+    memory = out1[0];
+    level = Attribute(75) * 10 + Attribute(76);
+    mostItems = Attribute(1);
+    for (int d = 0; d < 3; d++) {
+        mostGroup[d] = Attribute(2 + d);
+        mostGroups[d] = Attribute(5 + d);
+    }
+    // The context waits for the card asleep (CU_CTX_SCHED_BLOCKING_SYNC), and stays this thread's.
+    if (!Went(Call(FContext, PlaceOfLongs(out1), 4, (long)device, 0, 0), "open the graphics card")) return false;
+    context = out1[0];
+    if (!Went(Call(FStream, PlaceOfLongs(out1), 1, 0, 0, 0), "open the graphics card")) return false;
+    stream = out1[0];
+    eventA = Event();
+    eventB = Event();
+    eventC = Event();
+    opened = Good();
+    Pin(PlaceOfInts(left), 64);
+    return opened;
+}
+
+static long Event() {
+    out1[0] = 0;
+    Went(Call(FEvent, PlaceOfLongs(out1), 0, 0, 0, 0), "make an event");
+    return out1[0];
+}
+
+// Gives back all that the program has on the card. It may be opened again.
+static void Close() {
+    if (context != 0) Call(FContextEnd, context, 0, 0, 0, 0);
+    context = 0;
+    opened = false;
+    running = false;
+    memories = 0;
+    kernels = 0;
+    params = 0;
+    programs = 0;
+    steps = 0;
+    lists = 0;
+    nowStep = -1;
+    pinned = 0;
+    takes = 0;
+    textN = 0;
+    for (int i = 0; i < MostMemories; i++) memAt[i] = 0;
+    for (int i = 0; i < 64; i++) usual[i] = 0uL;
+}
+
+// The card's bytes that are free now.
+static long FreeMemory() {
+    out1[0] = 0;
+    if (!opened || Call(FFreeMemory, PlaceOfLongs(out1), PlaceOfLongs(out1) + 8L, 0, 0, 0) != 0) return 0;
+    return out1[0];
+}
+
+// ---- memory ----
+
+static long[4096] memAt, memSize;
+static int memories;
+
+// Memory on the card, all zeros: its number, or -1.
+static int Memory(long bytes) {
+    if (!opened || !Good()) return -1;
+    if (bytes <= 0 || memories >= MostMemories) {
+        Fail(bytes <= 0 ? "memory on the card: at least a byte" : "more than 4096 memories on the card");
+        return -1;
+    }
+    long size = (bytes + 15L) / 16L * 16L;
+    out1[0] = 0;
+    int status = Call(FAlloc, PlaceOfLongs(out1), size, 0, 0, 0);
+    if (status == 2) {
+        Say("the graphics card has not enough free memory: ");
+        SayNumber(size >> 20);
+        Say(" MB more were asked for, and ");
+        SayNumber(FreeMemory() >> 20);
+        Say(" MB are free of its ");
+        SayNumber(memory >> 20);
+        return -1;
+    }
+    if (!Went(status, "take memory on the card")) return -1;
+    int m = memories;
+    memories++;
+    memAt[m] = out1[0];
+    memSize[m] = bytes;
+    Went(Call(FFill, memAt[m], 0, size, stream, 0), "clear memory on the card");
+    return m;
+}
+
+static bool IsMemory(int m) { return m >= 0 && m < memories && m < MostMemories && memAt[m] != 0; }
+
+static long BytesOf(int m) { return IsMemory(m) ? memSize[m] : 0L; }
+
+static void Free(int m) {
+    if (!IsMemory(m) || running) return;
+    Call(FSync, stream, 0, 0, 0, 0);
+    Call(FFree, memAt[m], 0, 0, 0, 0);
+    memAt[m] = 0;
+}
+
+static bool Fits(int m, long at, long bytes) {
+    if (!opened || !Good()) return false;
+    if (IsMemory(m) && at >= 0 && bytes >= 0 && at <= memSize[m] && bytes <= memSize[m] - at) return true;
+    return Fail("a copy goes past the end of memory on the card");
+}
+
+// Memory of the program's that the card reads and writes itself is held in place (pinned). A copy from
+// there is quicker; and one to there goes on by itself, where Go would otherwise wait for it, and so for
+// the kernels. So a static array that TakeFloats fills, and a large one that GiveFloats reads, is given to
+// Hold once, when the card is open: all of it that will ever be used.
+static long[64] pinAt, pinSize;
+static int pinned;
+
+static void Pin(long at, long bytes) {
+    for (int i = 0; i < pinned && i < 64; i++) {
+        if (at >= pinAt[i] && at + bytes <= pinAt[i] + pinSize[i]) return;
+    }
+    // (One that can't be held is copied all the same, only not by itself.)
+    if (!opened || bytes < 1 || pinned >= 64 || Call(FRegister, at, bytes, 0, 0, 0) != 0) return;
+    pinAt[pinned] = at;
+    pinSize[pinned] = bytes;
+    pinned++;
+}
+
+static void Hold(in float[] a, int from, int n) {
+    if (from >= 0 && n > 0 && from <= a.Length && n <= a.Length - from) Pin(PlaceOfFloats(a) + (long)from * 4L, (long)n * 4L);
+}
+
+// count bytes of data[from ..] into memory m from its byte `at` on, now.
+static bool Put(int m, long at, in byte[] data, int from, int count) {
+    if (from < 0 || count < 0 || from > data.Length || count > data.Length - from) return Fail("a copy goes past the end of an array");
+    if (!Fits(m, at, (long)count)) return false;
+    if (count == 0) return true;
+    Pin(PlaceOf(data), (long)data.Length);
+    return Went(Call(FCopy, memAt[m] + at, PlaceOf(data) + (long)from, (long)count, stream, 0), "copy to the card")
+        && Went(Call(FSync, stream, 0, 0, 0, 0), "copy to the card");
+}
+
+static bool PutFloats(int m, long at, in float[] data, int count) {
+    if (count < 0 || count > data.Length) return Fail("a copy goes past the end of an array");
+    if (!Fits(m, at * 4L, (long)count * 4L)) return false;
+    return Went(Call(FCopy, memAt[m] + at * 4L, PlaceOfFloats(data), (long)count * 4L, stream, 0), "copy to the card")
+        && Went(Call(FSync, stream, 0, 0, 0, 0), "copy to the card");
+}
+
+static bool Get(int m, long at, ref byte[] data, int from, int count) {
+    if (from < 0 || count < 0 || from > data.Length || count > data.Length - from) return Fail("a copy goes past the end of an array");
+    if (!Fits(m, at, (long)count)) return false;
+    return Went(Call(FCopy, PlaceOf(data) + (long)from, memAt[m] + at, (long)count, stream, 0), "copy from the card")
+        && Went(Call(FSync, stream, 0, 0, 0, 0), "copy from the card");
+}
+
+// ---- programs and their kernels ----
+
+static byte[262144] text;               // the names of kernels and parameters, and the files checks are in
+static int textN;
+
+static int programs;
+static long[8] moduleOf;
+static long[8] stoppedAt;               // where on the card a failed check leaves its number and item
+static int[8] placesFrom, placesN;      // the program's checks' places, in placeLine and placeFile
+
+static int kernels;
+static int[256] kName, kNameN, kProgram, kX, kY, kParam, kParams, kMost;
+static long[256] kCode;
+
+static int params;
+static int[4096] pName, pNameN, pKind, pSize, pAt;
+static bool[4096] pArray, pReads;
+
+const int MostPlaces = 8192;
+static int places;
+static int[8192] placeLine, placeFile, placeFileN, placeWhy;
+
+static int KeepText(in byte[] s, int at, int n) {
+    int from = textN;
+    if (n < 0 || n > 262144 - textN || at < 0 || at > s.Length || n > s.Length - at) {
+        Fail("the kernels' names take more than 256 KB");
+        return 0;
+    }
+    for (int i = 0; i < n; i++) text[textN + i] = s[at + i];
+    textN += n;
+    return from;
+}
+
+static bool SameText(int at, int n, in byte[] s) {
+    int m = s.Length;
+    while (m > 0 && s[m - 1] == 0) m--;
+    if (n != m || at < 0 || n > 262144 - at) return false;
+    for (int i = 0; i < n; i++) {
+        if (text[at + i] != s[i]) return false;
+    }
+    return true;
+}
+
+// A member's number, or 0.
+static int NumberIn(in byte[] j, int at, int n, in byte[] member) {
+    int a = 0, b = 0, v = 0;
+    if (!Json.Find(j, at, n, member, out a, out b) || !Json.IntAt(j, a, b, out v)) return 0;
+    return v;
+}
+
+static bool TrueIn(in byte[] j, int at, int n, in byte[] member) {
+    int a = 0, b = 0;
+    bool v = false;
+    return Json.Find(j, at, n, member, out a, out b) && Json.BoolAt(j, a, b, out v) && v;
+}
+
+static byte[4194304] image;             // a program as the driver wants it, with a 0 at its end
+static byte[8192] log;                  // what the driver's compiler says of a program it can't take
+
+// A program of kernels as `clanker gpu build` made it: the .co file and the .json beside it. Its number, or -1.
+static int Program(in byte[] code, in byte[] about) {
+    if (!opened || !Good()) return -1;
+    int p = programs;
+    if (p >= MostPrograms) {
+        Fail("more than 8 programs on the card");
+        return -1;
+    }
+    int at = 0, n = 0;
+    int size = about.Length;
+    if (!Json.Find(about, 0, size, "gpu", out at, out n) || n < 4) {
+        Fail("this is not the description of a program of kernels");
+        return -1;
+    }
+    // "sm_120": code for a card runs on that generation and later ones
+    int made = 0;
+    for (int i = at + 4; i < at + n - 1 && i < size; i++) {
+        if (about[i] >= '0' && about[i] <= '9' && made < 10000) made = made * 10 + (int)(about[i] - '0');
+    }
+    if (made == 0 || made > level || about[at + 1] != 's') {
+        if (Failing()) {
+            Say("the kernels were built for ");
+            SayPart(about, at, n);
+            Say(", and this card is sm_");
+            SayNumber((long)level);
+        }
+        return -1;
+    }
+    // CU_JIT_ERROR_LOG_BUFFER and its size
+    int[2] options;
+    options[0] = 5;
+    options[1] = 6;
+    long[2] values;
+    values[0] = PlaceOf(log);
+    values[1] = 8192;
+    log[0] = 0;
+    out1[0] = 0;
+    if (code.Length >= 4194304) {
+        Fail("a program of kernels of more than 4 MB");
+        return -1;
+    }
+    for (int i = 0; i < code.Length; i++) image[i] = code[i];
+    image[code.Length] = 0;
+    int status = Call(FModule, PlaceOfLongs(out1), PlaceOf(image), 2, PlaceOfInts(options), PlaceOfLongs(values));
+    if (!Went(status, "the driver can't take the kernels")) {
+        int k = 0;
+        while (k < 8192 && log[k] != 0) k++;
+        if (k > 0) Say("\n");
+        SayPart(log, 0, k);
+        return -1;
+    }
+    moduleOf[p] = out1[0];
+    out1[0] = 0;
+    stoppedAt[p] = 0;
+    if (Call(FGlobal, PlaceOfLongs(out1), PlaceOfLongs(out1) + 8L, moduleOf[p], PlaceOf("clanker$stopped\0"), 0) == 0) {
+        stoppedAt[p] = out1[0];
+        Call(FFill, stoppedAt[p], 0, 16, stream, 0);
+    }
+    if (!ReadKernels(p, about) || !ReadPlaces(p, about)) return -1;
+    programs++;
+    return p;
+}
+
+static bool ReadKernels(int p, in byte[] j) {
+    int list = 0, listN = 0;
+    if (!Json.Find(j, 0, j.Length, "kernels", out list, out listN)) return Fail("the description lists no kernels");
+    for (int i = 0; ; i++) {
+        int at = 0, n = 0, a = 0, b = 0, v = 0;
+        if (!Json.Item(j, list, listN, i, out at, out n)) break;
+        int k = kernels;
+        if (k >= MostKernels) return Fail("more than 256 kernels");
+        if (!Json.Find(j, at, n, "name", out a, out b) || b < 3 || b > 100) return Fail("a kernel has no name in the description");
+        kName[k] = KeepText(j, a + 1, b - 2);
+        kNameN[k] = b - 2;
+        kProgram[k] = p;
+        kX[k] = 1;
+        kY[k] = 1;
+        if (Json.Find(j, at, n, "group", out a, out b)) {
+            int c = 0, d = 0;
+            if (Json.Item(j, a, b, 0, out c, out d) && Json.IntAt(j, c, d, out v)) kX[k] = Max(v, 1);
+            if (Json.Item(j, a, b, 1, out c, out d) && Json.IntAt(j, c, d, out v)) kY[k] = Max(v, 1);
+        }
+        kParam[k] = params;
+        int block = 0;
+        if (!Json.Find(j, at, n, "params", out a, out b)) return Fail("a kernel has no parameters in the description");
+        for (int q = 0; ; q++) {
+            int c = 0, d = 0, e = 0, g = 0;
+            if (!Json.Item(j, a, b, q, out c, out d)) break;
+            int r = params;
+            if (r >= MostParams) return Fail("more than 4096 parameters");
+            if (!Json.Find(j, c, d, "name", out e, out g) || g < 3) return Fail("a parameter has no name in the description");
+            pName[r] = KeepText(j, e + 1, g - 2);
+            pNameN[r] = g - 2;
+            pKind[r] = 0;
+            if (Json.Find(j, c, d, "type", out e, out g) && g > 2) pKind[r] = (int)j[e + 1];    // f: float, d: double, else whole
+            pSize[r] = Max(NumberIn(j, c, d, "size"), 1);
+            pArray[r] = TrueIn(j, c, d, "array");
+            pReads[r] = TrueIn(j, c, d, "readonly");
+            // Each is on its own size's boundary; an array is its place (8 bytes) and its length (4).
+            int own = pArray[r] ? 8 : pSize[r];
+            block = (block + own - 1) / own * own;
+            pAt[r] = block;
+            block += pArray[r] ? 12 : pSize[r];
+            if (block > BlockLongs * 8 || (!pArray[r] && pSize[r] > 8)) return Fail("a kernel's parameters take more than 256 bytes");
+            params++;
+        }
+        kParams[k] = params - kParam[k];
+        // A dot can't be in a name there: Space.Kernel is Space$Kernel.
+        byte[128] symbol;
+        for (int c = 0; c < 127; c++) {
+            byte ch = c < kNameN[k] ? text[Clamped(kName[k] + c, 262143)] : (byte)0;
+            symbol[c] = ch == '.' ? (byte)'$' : ch;
+        }
+        out1[0] = 0;
+        if (!Went(Call(FFunction, PlaceOfLongs(out1), moduleOf[p], PlaceOf(symbol), 0, 0), "find a kernel")) return false;
+        kCode[k] = out1[0];
+        outI[0] = 0;
+        Call(FFuncAttribute, PlaceOfInts(outI), 0, kCode[k], 0, 0);
+        kMost[k] = outI[0];
+        if (kX[k] > mostGroup[0] || kY[k] > mostGroup[1] || (long)kX[k] * (long)kY[k] > (long)kMost[k])
+            return Fail("a kernel's groups are larger than this card's");
+        kernels++;
+    }
+    return Good();
+}
+
+static int Clamped(int v, int most) { return v < 0 ? 0 : v > most ? most : v; }
+
+static bool ReadPlaces(int p, in byte[] j) {
+    placesFrom[p] = places;
+    placesN[p] = 0;
+    int list = 0, listN = 0;
+    if (!Json.Find(j, 0, j.Length, "places", out list, out listN)) return true;
+    for (int i = 0; places < MostPlaces; i++) {
+        int at = 0, n = 0, a = 0, b = 0, v = 0;
+        if (!Json.Item(j, list, listN, i, out at, out n)) break;
+        if (Json.Item(j, at, n, 0, out a, out b) && b >= 2) {
+            placeFile[places] = KeepText(j, a + 1, b - 2);
+            placeFileN[places] = b - 2;
+        }
+        if (Json.Item(j, at, n, 1, out a, out b) && Json.IntAt(j, a, b, out v)) placeLine[places] = v;
+        if (Json.Item(j, at, n, 2, out a, out b) && Json.IntAt(j, a, b, out v)) placeWhy[places] = v;
+        places++;
+        placesN[p]++;
+    }
+    return Good();
+}
+
+// The kernel of this name in a program ("Saxpy", or "Space.Saxpy"): its number, or -1.
+static int Kernel(int program, in byte[] called) {
+    if (!Good()) return -1;
+    for (int k = 0; k < kernels && k < MostKernels; k++) {
+        if (kProgram[k] == program && SameText(kName[k], kNameN[k], called)) return k;
+    }
+    Say("the program has no kernel ");
+    Say(called);
+    return -1;
+}
+
+// ---- lists ----
+
+static int steps;
+static int[MostSteps] sKernel, sNext, sX, sY, sZ;       // sX..: the grid in groups
+static bool[MostSteps] sBeside;
+static long[1048576] sBlock;            // 32 longs a step: its arguments, as the kernel reads them
+static long[MostSteps] sNode;
+
+static int lists;
+static int[64] lFirst, lLast, lSteps;
+static long[64] lGraph, lExec;
+static bool[64] lLoop;                  // the driver refused a graph: its kernels are launched one by one
+static int nowList = -1, nowStep = -1;  // the step that is being given its arguments
+static uint nowGiven;                   // which of its parameters it has, a bit each
+static int[32] nowMemory;               // and which memory its arrays are
+
+// A new list, empty: its number, or -1.
+static int List() {
+    if (!opened || !EndStep()) return -1;
+    if (lists >= MostLists) {
+        Fail("more than 64 lists of kernels");
+        return -1;
+    }
+    int l = lists;
+    lFirst[l] = -1;
+    lLast[l] = -1;
+    lSteps[l] = 0;
+    lGraph[l] = 0;
+    lExec[l] = 0;
+    lLoop[l] = false;
+    lists++;
+    return l;
+}
+
+// The next kernel of a list, for a grid of so many items each way. What it is given follows, one call
+// for each of its parameters: Int, Uint, Float, Array. Its number, or -1.
+static int Step(int list, int kernel, int x, int y, int z) {
+    if (!opened || !EndStep()) return -1;
+    if (list < 0 || list >= lists || list >= 64 || kernel < 0 || kernel >= kernels || kernel >= 256) {
+        Fail("a step of no list, or with no kernel");
+        return -1;
+    }
+    if (lGraph[list] != 0) {
+        Fail("a list that has run gets no more kernels");
+        return -1;
+    }
+    int s = steps;
+    if (s >= MostSteps) {
+        Fail("more than 32768 kernels in the lists");
+        return -1;
+    }
+    sKernel[s] = kernel;
+    sNext[s] = -1;
+    sBeside[s] = false;
+    if (!SetGrid(s, x, y, z)) return -1;
+    if (lFirst[list] < 0) lFirst[list] = s;
+    else {
+        int last = lLast[list];
+        if (last >= 0 && last < MostSteps) sNext[last] = s;
+    }
+    lLast[list] = s;
+    lSteps[list]++;
+    steps++;
+    nowList = list;
+    nowStep = s;
+    nowGiven = 0;
+    return s;
+}
+
+// The same for a kernel that none after it waits for: it may run at the same time as any of them, so
+// none of them may write what it reads, or touch what it writes.
+static int Beside(int list, int kernel, int x, int y, int z) {
+    int s = Step(list, kernel, x, y, z);
+    if (s >= 0 && s < MostSteps) sBeside[s] = true;
+    return s;
+}
+
+static bool SetGrid(int s, int x, int y, int z) {
+    if (s < 0 || s >= MostSteps) return false;
+    int k = sKernel[s];
+    if (k < 0 || k >= 256) return false;
+    int gx = kX[k] > 0 ? x / Max(kX[k], 1) : 0, gy = y / Max(kY[k], 1);
+    if (x < 1 || y < 1 || z < 1 || gx * kX[k] != x || gy * kY[k] != y || gx > mostGroups[0] || gy > mostGroups[1] || z > mostGroups[2]
+        || (long)x * (long)y > 2147483647L / (long)Max(z, 1)) {
+        if (Failing()) {
+            Say("a grid of ");
+            SayNumber((long)x);
+            Say(" x ");
+            SayNumber((long)y);
+            Say(" x ");
+            SayNumber((long)z);
+            Say(" items is not whole groups of ");
+            SayPart(text, kName[k], kNameN[k]);
+        }
+        return false;
+    }
+    sX[s] = gx;
+    sY[s] = gy;
+    sZ[s] = z;
+    return true;
+}
+
+// The parameter of this name of the kernel being written down: its number among them, or -1.
+static int Param(in byte[] called, bool array, int kind) {
+    if (!Good()) return -1;
+    int s = nowStep;
+    if (s < 0 || s >= MostSteps) {
+        Fail("an argument with no kernel to give it to");
+        return -1;
+    }
+    int k = sKernel[s] & 255;
+    int n = Min(kParams[k], 32);
+    for (int q = 0; q < n; q++) {
+        int r = Clamped(kParam[k] + q, MostParams - 1);
+        if (!SameText(pName[r], pNameN[r], called)) continue;
+        bool real = pKind[r] == 'f' || pKind[r] == 'd';
+        if (pArray[r] != array || (!array && real != (kind == 'f'))) break;
+        nowGiven |= 1u << q;
+        return q;
+    }
+    Say("the kernel ");
+    SayPart(text, kName[k], kNameN[k]);
+    Say(array ? " has no array " : " has no such number ");
+    Say(called);
+    return -1;
+}
+
+static void Place8(int s, int at, long v, int size) {
+    if (s < 0 || s >= MostSteps || at < 0 || at > 256 - size) return;
+    int i = s * 32 + (at >> 3);
+    int shift = (at & 7) * 8;
+    long mask = size >= 8 ? -1L : ((1L << (size * 8)) - 1L) << shift;
+    if (i >= 0 && i < 1048576) sBlock[i] = (sBlock[i] & ~mask) | ((size >= 8 ? v : v << shift) & mask);
+}
+
+static int ParamAt(int s, int q) { return Clamped(kParam[sKernel[Clamped(s, MostSteps - 1)] & 255] + q, MostParams - 1); }
+
+static void Int(in byte[] called, int v) {
+    int q = Param(called, false, 'i');
+    if (q >= 0) Place8(nowStep, pAt[ParamAt(nowStep, q)], (long)v, pSize[ParamAt(nowStep, q)]);
+}
+
+static void Long(in byte[] called, long v) {
+    int q = Param(called, false, 'i');
+    if (q >= 0) Place8(nowStep, pAt[ParamAt(nowStep, q)], v, pSize[ParamAt(nowStep, q)]);
+}
+
+static void Float(in byte[] called, float v) {
+    int q = Param(called, false, 'f');
+    if (q < 0) return;
+    int r = ParamAt(nowStep, q);
+    if (pSize[r] == 4) Place8(nowStep, pAt[r], (long)Bits(v), 4);
+    else Place8(nowStep, pAt[r], (long)Bits((double)v), 8);
+}
+
+// An array is all of a memory, as many of the kernel's elements as it holds.
+static void Array(in byte[] called, int m) {
+    int q = Param(called, true, 0);
+    if (q < 0 || q >= 32) return;
+    if (!IsMemory(m)) {
+        Say("no memory on the card for ");
+        Say(called);
+        return;
+    }
+    int r = ParamAt(nowStep, q);
+    int each = Max(pSize[r], 1);
+    long n = memSize[m] / (long)each;
+    if (n * (long)each != memSize[m] || n > 2147483647L) {
+        Say("the memory is no whole number of the elements of ");
+        Say(called);
+        return;
+    }
+    Place8(nowStep, pAt[r], memAt[m], 8);
+    Place8(nowStep, pAt[r] + 8, n, 4);
+    nowMemory[q] = m;
+}
+
+// The step that was being written down is whole: every parameter given, no memory twice if it is written.
+static bool EndStep() {
+    if (!Good()) return false;
+    int s = nowStep;
+    if (s < 0 || s >= MostSteps) return true;
+    nowStep = -1;
+    int k = sKernel[s] & 255;
+    int n = Min(kParams[k], 32);
+    for (int q = 0; q < n; q++) {
+        int r = Clamped(kParam[k] + q, MostParams - 1);
+        if ((nowGiven & 1u << q) == 0) {
+            Say("the kernel ");
+            SayPart(text, kName[k], kNameN[k]);
+            Say(" is not given its ");
+            SayPart(text, pName[r], pNameN[r]);
+            return false;
+        }
+        if (!pArray[r]) continue;
+        for (int o = 0; o < q; o++) {
+            int t = Clamped(kParam[k] + o, MostParams - 1);
+            if (pArray[t] && nowMemory[o] == nowMemory[q] && !(pReads[t] && pReads[r])) {
+                Say("the kernel ");
+                SayPart(text, kName[k], kNameN[k]);
+                Say(" writes an array that it is given twice");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// A step's other grid, from the list's next run on.
+static bool Grid(int list, int s, int x, int y, int z) {
+    if (!opened || !EndStep() || running || list < 0 || list >= 64 || !SetGrid(s, x, y, z)) return false;
+    if (lExec[list] == 0) return true;
+    NodeOf(s);
+    return Went(Call(FGraphSet, lExec[list], sNode[Clamped(s, MostSteps - 1)], PlaceOfLongs(node), 0, 0), "change a kernel's grid");
+}
+
+static long[7] node;                    // CUDA_KERNEL_NODE_PARAMS: the code, the grid and the group, the arguments
+static long[5] extra;
+static long[1] extraSize;
+static long[1] before;
+
+static void NodeOf(int s) {
+    s = Clamped(s, MostSteps - 1);
+    int k = sKernel[s] & 255;
+    extraSize[0] = 0;
+    for (int q = 0; q < kParams[k]; q++) {
+        int r = Clamped(kParam[k] + q, MostParams - 1);
+        extraSize[0] = (long)(pAt[r] + (pArray[r] ? 12 : pSize[r]));
+    }
+    extra[0] = 1;                       // the block's place, its size, the end
+    extra[1] = PlaceOfLongs(sBlock) + (long)s * 256L;
+    extra[2] = 2;
+    extra[3] = PlaceOfLongs(extraSize);
+    extra[4] = 0;
+    node[0] = kCode[k];
+    node[1] = (long)sX[s] | (long)sY[s] << 32;
+    node[2] = (long)sZ[s] | (long)kX[k] << 32;
+    node[3] = (long)kY[k] | 1L << 32;
+    node[4] = 0;
+    node[5] = 0;
+    node[6] = PlaceOfLongs(extra);
+}
+
+// A list's kernels as one graph, which the driver starts with one call: the computer's part no longer
+// grows with their number. Where it refuses, they are launched one by one.
+static bool MakeGraph(int l) {
+    out1[0] = 0;
+    int status = Call(FGraph, PlaceOfLongs(out1), 0, 0, 0, 0);
+    lGraph[l] = out1[0];
+    bool any = false;
+    int s = lFirst[l];
+    while (s >= 0 && s < MostSteps && status == 0) {
+        NodeOf(s);
+        out1[0] = 0;
+        status = Call(FGraphAdd, PlaceOfLongs(out1), lGraph[l], any ? PlaceOfLongs(before) : 0L, any ? 1L : 0L, PlaceOfLongs(node));
+        sNode[s] = out1[0];
+        if (!sBeside[s]) {
+            before[0] = out1[0];
+            any = true;
+        }
+        s = sNext[s];
+    }
+    if (status == 0) {
+        out1[0] = 0;
+        status = Call(FGraphMake, PlaceOfLongs(out1), lGraph[l], 0, 0, 0);
+        lExec[l] = out1[0];
+    }
+    if (status == 0) return true;
+    if (lGraph[l] != 0) Call(FGraphEnd, lGraph[l], 0, 0, 0, 0);
+    lGraph[l] = 1;                      // (so that it still gets no more kernels)
+    lExec[l] = 0;
+    lLoop[l] = true;
+    return true;
+}
+
+// ---- running ----
+
+static bool running;
+static int runs;                        // the list that does
+static ulong startedAt;
+static ulong[64] usual;                 // the microseconds each list took the last time
+static bool wakesLate;                  // Linux: a program that the driver wakes goes on half a millisecond after
+static float seconds;                   // what the card took for the list that ended last
+
+// What goes to the card before the next list and comes from it after: kept in order, done with it.
+static int takes;
+static long[16] takeTo, takeFrom, takeN;
+static int[16] left;                    // what failed checks left, 4 ints a program at most 4
+
+static bool Give(int m, long from, long bytes) {
+    if (running) return Fail("a copy while the card is at work");
+    if (!Fits(m, 0, bytes)) return false;
+    return Went(Call(FCopy, memAt[m], from, bytes, stream, 0), "copy to the card");
+}
+
+// The first n numbers of an array into memory m before the next list runs. The array must be a static
+// one, and keep what it holds until that list has ended.
+static bool GiveFloats(int m, in float[] a, int n) {
+    return n >= 0 && n <= a.Length ? Give(m, PlaceOfFloats(a), (long)n * 4L) : Fail("a copy goes past the end of an array");
+}
+
+// The same from a[from] on.
+static bool GiveFloatsFrom(int m, in float[] a, int from, int n) {
+    if (n < 0 || from < 0 || from > a.Length || n > a.Length - from) return Fail("a copy goes past the end of an array");
+    return Give(m, PlaceOfFloats(a) + (long)from * 4L, (long)n * 4L);
+}
+
+static bool GiveInts(int m, in int[] a, int n) {
+    return n >= 0 && n <= a.Length ? Give(m, PlaceOfInts(a), (long)n * 4L) : Fail("a copy goes past the end of an array");
+}
+
+// The first n numbers of memory m into a static array, when the next list has run: there once it has ended.
+static bool TakeFloats(int m, ref float[] a, int n) {
+    if (n < 0 || n > a.Length) return Fail("a copy goes past the end of an array");
+    if (running) return Fail("a copy while the card is at work");
+    if (!Fits(m, 0, (long)n * 4L)) return false;
+    if (takes >= 16) return Fail("more than 16 arrays from one list");
+    takeTo[takes] = PlaceOfFloats(a);
+    takeFrom[takes] = memAt[m];
+    takeN[takes] = (long)n * 4L;
+    takes++;
+    return true;
+}
+
+// Starts a list, and comes back at once. Ready says when it has ended.
+static bool Go(int list) {
+    if (!opened || !EndStep()) return false;
+    if (running) return Fail("a list was started while another ran");
+    if (list < 0 || list >= lists || list >= 64 || lSteps[list] == 0) return Fail("there is no such list of kernels");
+    if (lGraph[list] == 0) MakeGraph(list);
+    if (!Went(Call(FRecord, eventA, stream, 0, 0, 0), "start the kernels")) return false;
+    if (!lLoop[list]) {
+        if (!Went(Call(FGraphGo, lExec[list], stream, 0, 0, 0), "start the kernels")) return false;
+    } else {
+        int s = lFirst[list];
+        while (s >= 0 && s < MostSteps) {
+            NodeOf(s);
+            int k = sKernel[s] & 255;
+            int status = (int)LibCall(f[FLaunch], kCode[k], (long)sX[s], (long)sY[s], (long)sZ[s], (long)kX[k], (long)kY[k], 1, 0, stream, 0,
+                                      PlaceOfLongs(extra), 0);
+            if (!Went(status, "start a kernel")) return false;
+            s = sNext[s];
+        }
+    }
+    Call(FRecord, eventB, stream, 0, 0, 0);
+    for (int i = 0; i < takes && i < 16; i++) {
+        if (!Went(Call(FCopy, takeTo[i], takeFrom[i], takeN[i], stream, 0), "copy from the card")) return false;
+    }
+    takes = 0;
+    for (int p = 0; p < programs && p < 4; p++) {
+        if (stoppedAt[p] != 0) Call(FCopy, PlaceOfInts(left) + (long)p * 16L, stoppedAt[p], 16, stream, 0);
+    }
+    if (!Went(Call(FRecord, eventC, stream, 0, 0, 0), "start the kernels")) return false;
+    running = true;
+    runs = list;
+    startedAt = Uptime();
+    return true;
+}
+
+// Whether the card is done. False and no longer `running`: it failed, and `why` says how.
+static bool Ready() {
+    if (!running) return Good();
+    int status = Call(FQuery, eventC, 0, 0, 0, 0);
+    if (status == 600) {                // not yet
+        if (Uptime() - startedAt > 30000000uL) {
+            running = false;
+            Fail("the kernels have not ended after 30 seconds");
+        }
+        return false;
+    }
+    running = false;
+    if (runs >= 0 && runs < 64) usual[runs] = Uptime() - startedAt;
+    if (!Went(status, "the kernels failed")) return false;
+    float[1] ms;
+    ms[0] = 0.0f;
+    if (Call(FElapsed, PlaceOfFloats(ms), eventA, eventB, 0, 0) == 0) seconds = ms[0] * 0.001f;
+    for (int p = 0; p < programs && p < 4; p++) {
+        int n = left[p * 4];
+        if (stoppedAt[p] == 0 || n == 0) continue;
+        int at = placesFrom[p] + n - 1;
+        Say("a check failed on the card: ");
+        if (n > 0 && n <= placesN[p] && at >= 0 && at < MostPlaces) {
+            SayPart(text, placeFile[at], placeFileN[at]);
+            Say(":");
+            SayNumber((long)placeLine[at]);
+            Say(placeWhy[at] == 1 ? ", an index outside its array" : placeWhy[at] == 2 ? ", a division by zero"
+                : ", what a function asks for does not hold");
+        }
+        Say(", at item ");
+        SayNumber((long)left[p * 4 + 1]);
+        Say(", ");
+        SayNumber((long)left[p * 4 + 2]);
+        Say(", ");
+        SayNumber((long)left[p * 4 + 3]);
+        return false;
+    }
+    return true;
+}
+
+// Waits until the list that runs has ended: whether it went well. The program sleeps meanwhile, and the
+// driver wakes it. Where that is late, it sleeps for nearly as long as the list took the last time, and
+// then looks again and again for a while, which for the 12 ms of a token is the last 2.
+static bool Wait() {
+    if (running && wakesLate && runs >= 0 && runs < 64 && usual[runs] > 0uL) {
+        ulong took = usual[runs], early = 1000uL + took / 16uL;
+        if (took > early + 1000uL) DelayMs((uint)(Min(took - early, 10000000uL) / 1000uL));
+        while (running && Uptime() - startedAt < took + early) {
+            if (Ready()) return true;
+        }
+    }
+    if (running) Call(FSync, stream, 0, 0, 0, 0);
+    while (running && !Ready()) { }
+    return Good();
+}
+
+static bool Run(int list) { return Go(list) && Wait(); }

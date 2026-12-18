@@ -1,0 +1,621 @@
+// The layers of an int8 network, as ESP-DL's models are built from them,
+// with ESP-DL's arithmetic on the ESP32-S3 to the bit (checked against
+// ESP-DL layer by layer):
+//
+//     a sum of products, the bias already at its exponent;
+//     shifted right by s, rounded half up (s = 0: as it is);
+//     saturated to a signed byte; then ReLU, if the layer has it.
+//
+// A tensor is height x width x channels, the channels of a pixel next to
+// each other (NHWC), from the start of its array. The weights are laid out
+// for these loops:
+//     Conv:      outputs sixteen at a time, [K/16][kh][kw][C][16], then
+//                the rest one at a time, [K%16][kh][kw][C]
+//     Depthwise: [kh][kw][C]
+// The sums are 32 bits (ESP-DL's on the S3 are 20 bits a lane, saturating;
+// the same result when its sums don't reach that, as they don't in the
+// models checked).
+//
+// Sixteen outputs (or channels) are summed at once in a plain loop over an
+// int[16]: `acc[j] += a * b[j]` for j from 0 to 15, a and b bytes. On the
+// ESP32-S3 the compiler puts that loop in the vector unit's sixteen sums
+// (QACC), exactly: the sums never overflow. Elsewhere it is an ordinary loop.
+
+namespace Ai;
+
+// acc shifted right by s and rounded half up, to a signed byte.
+static sbyte Requant(int acc, int s)
+    requires 0 <= s && s < 31
+{
+    if (s > 0) acc = (acc + (1 << (s - 1))) >> s;
+    return SatSByte(acc);
+}
+
+// ---- Sixteen sums of 20 bits ----
+//
+// Sixteen sums that each hold -524,288 to 524,287 and stop there, in an
+// int[16]: loaded from packed words, added to sixteen products at a time,
+// and stored as sixteen bytes. These functions say what that means, in
+// plain code, and it is what runs on most chips. On the ESP32-S3 the
+// vector unit has exactly this (QACC), and the compiler keeps the sums
+// there from SumsLoad to SumsStore when nothing else touches the array:
+// the same values, on every input.
+//
+// The words are the sums packed, sixteen words for sixteen sums: 0-7 in
+// words 0-4 and 8-15 in words 8-12, each 20 bits from bit 20 * (its number
+// mod 8); words 5-7 and 13-15 aren't read. (On a 16-byte boundary that is
+// the layout QACC loads in four instructions.) The model's build packs
+// them, for the layers whose sums it has shown can't reach 20 bits.
+
+static int Sat20(int v) {
+    if (v > 524287) return 524287;
+    if (v < -524288) return -524288;
+    return v;
+}
+
+// acc = the sixteen sums packed in image[at .. at + 16).
+static void SumsLoad(ref int[] acc, in int[] image, int at)
+    requires acc.Length >= 16 && 0 <= at && at <= image.Length && at + 16 <= image.Length
+{
+    uint[16] words;
+    for (int n = 0; n < 16; n++) words[n] = (uint)image[at + n];
+    for (int l = 0; l < 16; l++) {
+        int bit = 20 * (l & 7);
+        int half = l < 8 ? 0 : 8;
+        int word = bit >> 5;
+        int shift = bit & 31;
+        uint v = words[half + word] >> shift;
+        if (shift > 12 && word < 4) v |= words[half + word + 1] << (32 - shift);
+        acc[l] = (int)(v << 12) >> 12;
+    }
+}
+
+// acc[j] += x[xi] * w[wa + j], for the sixteen.
+static void SumsAddScaled(ref int[] acc, in sbyte[] x, int xi, in sbyte[] w, int wa)
+    requires acc.Length >= 16 && 0 <= xi && xi < x.Length
+    requires 0 <= wa && wa <= w.Length && wa + 16 <= w.Length
+{
+    int v = x[xi];
+    for (int j = 0; j < 16; j++) acc[j] = Sat20(acc[j] + v * w[wa + j]);
+}
+
+// SumsAddScaled for x[xi], x[xi + 1], ... in turn, each with the next
+// sixteen of w from w[wa]: n times, or as many as w has sixteens for.
+static void SumsAddScaledRun(ref int[] acc, in sbyte[] x, int xi, in sbyte[] w, int wa, int n)
+    requires acc.Length >= 16 && 0 <= n && n <= x.Length && 0 <= xi && xi <= x.Length && xi + n <= x.Length
+    requires 0 <= wa && wa <= w.Length
+{
+    int at = wa;
+    for (int i = 0; i < n && at <= w.Length && at + 16 <= w.Length; i++) {
+        SumsAddScaled(ref acc, x, xi + i, w, at);
+        at += 16;
+    }
+}
+
+// acc[j] += x[xa + j] * w[wa + j], for the sixteen.
+static void SumsAddProducts(ref int[] acc, in sbyte[] x, int xa, in sbyte[] w, int wa)
+    requires acc.Length >= 16 && 0 <= xa && xa <= x.Length && xa + 16 <= x.Length
+    requires 0 <= wa && wa <= w.Length && wa + 16 <= w.Length
+{
+    for (int j = 0; j < 16; j++) acc[j] = Sat20(acc[j] + x[xa + j] * w[wa + j]);
+}
+
+// SumsAddProducts n times: x's sixteen from x[xa], then xStep further on
+// each time; w's from w[wa], then its next sixteen each time. All n of
+// them, or none if x or w hasn't room for them all.
+static void SumsAddProductsRun(ref int[] acc, in sbyte[] x, int xa, int xStep, in sbyte[] w, int wa, int n)
+    requires acc.Length >= 16 && 0 <= n && n <= 4096 && 0 <= xStep && xStep <= 65536
+    requires 0 <= xa && xa <= x.Length && 0 <= wa && wa <= w.Length
+{
+    if (n < 1) return;
+    uint xEnd = (uint)xa + (uint)(n - 1) * (uint)xStep + 16;
+    uint wEnd = (uint)wa + (uint)n * 16;
+    if (xEnd > (uint)x.Length || wEnd > (uint)w.Length) return;
+    int xat = xa;
+    int wat = wa;
+    for (int i = 0; i < n && 0 <= xat && xat <= x.Length && xat + 16 <= x.Length && wat <= w.Length && wat + 16 <= w.Length; i++) {
+        SumsAddProducts(ref acc, x, xat, w, wat);
+        xat += xStep;
+        wat += 16;
+    }
+}
+
+// SumsAddProductsRun `rows` times: each row's x from xRow further on than
+// the last one's, and its w from wRow further on. All of it, or none if x
+// or w hasn't room for it all. (A kernel's window on a picture: rows
+// apart by the picture's width, and a row of the kernel's weights.)
+static void SumsAddProductsRows(ref int[] acc, in sbyte[] x, int xa, int xStep, int xRow,
+                                in sbyte[] w, int wa, int wRow, int n, int rows)
+    requires acc.Length >= 16 && 0 <= n && n <= 4096 && 0 <= xStep && xStep <= 65536
+    requires 0 <= rows && rows <= 64 && 0 <= xRow && xRow <= 16777216 && 0 <= wRow && wRow <= 65536
+    requires 0 <= xa && xa <= x.Length && 0 <= wa && wa <= w.Length
+{
+    if (n < 1 || rows < 1) return;
+    uint xEnd = (uint)xa + (uint)(rows - 1) * (uint)xRow + (uint)(n - 1) * (uint)xStep + 16;
+    uint wEnd = (uint)wa + (uint)(rows - 1) * (uint)wRow + (uint)n * 16;
+    if (xEnd > (uint)x.Length || wEnd > (uint)w.Length) return;
+    int xat = xa;
+    int wat = wa;
+    for (int r = 0; r < rows && 0 <= xat && xat <= x.Length && 0 <= wat && wat <= w.Length; r++) {
+        SumsAddProductsRun(ref acc, x, xat, xStep, w, wat, n);
+        xat += xRow;
+        wat += wRow;
+    }
+}
+
+// The sums shifted right by s (and left so), each to a signed byte in
+// y[yi .. yi + 16), a negative one to 0 if relu. No rounding: whoever
+// wants it adds half to what SumsLoad loads.
+static void SumsStore(ref int[] acc, ref sbyte[] y, int yi, int s, bool relu)
+    requires acc.Length >= 16 && 0 <= yi && yi <= y.Length && yi + 16 <= y.Length
+    requires 0 <= s && s < 20
+{
+    for (int j = 0; j < 16; j++) {
+        acc[j] = acc[j] >> s;
+        sbyte v = SatSByte(acc[j]);
+        if (relu && v < 0) v = 0;
+        y[yi + j] = v;
+    }
+}
+
+// An ordinary convolution, any kernel, stride and padding (top and left:
+// the rest follows from the sizes). y = x * w + b, w from p[wAt ..] to
+// p[wEnd] (wEnd = wAt + K*kh*kw*C) as above, x's h*w*c bytes are
+// x[0 .. xn), y's oh*ow*k are y[0 .. yn).
+//
+// The loops go by offsets whose ends they have compared (xi + run <= xn),
+// which is what lets the compiler prove the inner loops' indexes; the few
+// tests outside them can't fail for the sizes of a layer that fits together.
+static void Conv(in sbyte[] x, int xn, int h, int w, int c,
+                 ref sbyte[] y, int yn, int oh, int ow, int k,
+                 int kh, int kw, int sh, int sw, int top, int left,
+                 in sbyte[] p, int wAt, int wEnd, in int[] b, int bAt, int s, bool relu)
+    requires 0 <= xn && xn <= x.Length && 0 <= yn && yn <= y.Length
+    requires 0 <= wAt && wAt <= wEnd && wEnd <= p.Length
+    requires 0 <= bAt && bAt <= b.Length && 0 < k && k <= b.Length && bAt + k <= b.Length
+    requires 0 <= s && s < 31
+{
+    int rowW = kw * c;
+    int filter = kh * rowW;
+    int k16 = k / 16 * 16;
+    int yi = 0;
+    for (int oy = 0; oy < oh; oy++) {
+        int y0 = oy * sh - top;
+        int ky0 = y0 < 0 ? -y0 : 0;
+        int ky1 = y0 + kh > h ? h - y0 : kh;
+        for (int ox = 0; ox < ow; ox++) {
+            int x0 = ox * sw - left;
+            // the window's columns inside the picture
+            int kx0 = x0 < 0 ? -x0 : 0;
+            int kx1 = x0 + kw > w ? w - x0 : kw;
+            int run = (kx1 - kx0) * c;
+            int wo = wAt;
+            int o = 0;
+            // Sixteen outputs at once.
+            for (; o < k16; o += 16) {
+                int bo = bAt + o;
+                if (bo < 0 || bo > b.Length || bo + 16 > b.Length) return;
+                int[16] acc;
+                for (int j = 0; j < 16; j++) acc[j] = b[bo + j];
+                for (int ky = ky0; ky < ky1; ky++) {
+                    int xi = ((y0 + ky) * w + x0 + kx0) * c;
+                    int wi = wo + (ky * rowW + kx0 * c) * 16;
+                    int wStop = wi + run * 16;
+                    if (xi < 0 || xi > xn || run < 0 || run > xn || xi + run > xn) return;
+                    if (wi < 0 || wi > wEnd || wStop < wi || wStop > wEnd) return;
+                    int at = wi;
+                    for (int i = 0; i < run && at <= wStop && at + 16 <= wStop; i++) {
+                        int v = x[xi + i];
+                        for (int j = 0; j < 16; j++) acc[j] += v * p[at + j];
+                        at += 16;
+                    }
+                }
+                if (yi < 0 || yi > yn || yi + 16 > yn) return;
+                for (int j = 0; j < 16; j++) {
+                    sbyte v = Requant(acc[j], s);
+                    if (relu && v < 0) v = 0;
+                    y[yi + j] = v;
+                }
+                yi += 16;
+                wo += filter * 16;
+            }
+            // The rest one at a time.
+            for (; o < k; o++) {
+                int acc = b[bAt + o];
+                for (int ky = ky0; ky < ky1; ky++) {
+                    int xi = ((y0 + ky) * w + x0 + kx0) * c;
+                    int wi = wo + ky * rowW + kx0 * c;
+                    if (xi < 0 || xi > xn || run < 0 || run > xn || xi + run > xn) return;
+                    if (wi < 0 || wi > wEnd || run > wEnd || wi + run > wEnd) return;
+                    for (int i = 0; i < run; i++) acc += x[xi + i] * p[wi + i];
+                }
+                sbyte v = Requant(acc, s);
+                if (relu && v < 0) v = 0;
+                if (yi < 0 || yi >= yn) return;
+                y[yi] = v;
+                yi++;
+                wo += filter;
+            }
+        }
+    }
+}
+
+// A 1x1 convolution, stride 1, no padding: x's pixels (xn bytes, c a
+// pixel) each a sum over its c channels for each of the k outputs. w as
+// [K/16][C][16], then [K%16][C], p[wAt .. wEnd).
+static void Pointwise(in sbyte[] x, int xn, int c, ref sbyte[] y, int k,
+                      in sbyte[] p, int wAt, int wEnd, in int[] b, int bAt, int s, bool relu)
+    requires 0 < c && c <= xn && xn <= x.Length
+    requires 0 <= wAt && wAt <= wEnd && wEnd <= p.Length && c <= wEnd
+    requires 0 <= bAt && bAt <= b.Length && 0 < k && k <= b.Length && bAt + k <= b.Length
+    requires 0 <= s && s < 31
+{
+    int k16 = k / 16 * 16;
+    int yi = 0;
+    for (int xi = 0; xi <= xn && xi + c <= xn; xi += c) {
+        int wi = wAt;
+        int o = 0;
+        // Sixteen outputs at once.
+        for (; o < k16; o += 16) {
+            int bo = bAt + o;
+            int wStop = wi + c * 16;
+            if (bo < 0 || bo > b.Length || bo + 16 > b.Length) return;
+            if (wi < 0 || wStop < wi || wStop > wEnd) return;
+            int[16] acc;
+            for (int j = 0; j < 16; j++) acc[j] = b[bo + j];
+            int at = wi;
+            for (int i = 0; i < c && at <= wStop && at + 16 <= wStop; i++) {
+                int v = x[xi + i];
+                for (int j = 0; j < 16; j++) acc[j] += v * p[at + j];
+                at += 16;
+            }
+            if (yi < 0 || yi > y.Length || yi + 16 > y.Length) return;
+            for (int j = 0; j < 16; j++) {
+                sbyte v = Requant(acc[j], s);
+                if (relu && v < 0) v = 0;
+                y[yi + j] = v;
+            }
+            yi += 16;
+            wi = wStop;
+        }
+        // The rest one at a time.
+        for (; o < k; o++) {
+            if (wi < 0 || wi > wEnd || wi + c > wEnd || yi < 0 || yi >= y.Length) return;
+            int acc = b[bAt + o];
+            for (int i = 0; i < c; i++) acc += x[xi + i] * p[wi + i];
+            sbyte v = Requant(acc, s);
+            if (relu && v < 0) v = 0;
+            y[yi] = v;
+            yi++;
+            wi += c;
+        }
+    }
+}
+
+// A depthwise convolution: each channel by its own kernel. w as
+// [kh][kw][C], p[wAt .. wEnd). Sixteen channels at once; the rest one at
+// a time, their sums in sums.
+static int[2048] sums;
+
+static void Depthwise(in sbyte[] x, int xn, int h, int w, int c,
+                      ref sbyte[] y, int yn, int oh, int ow,
+                      int kh, int kw, int sh, int sw, int top, int left,
+                      in sbyte[] p, int wAt, int wEnd, in int[] b, int bAt, int s, bool relu)
+    requires 0 < c && c <= 2048 && c <= xn && xn <= x.Length && c <= yn && yn <= y.Length
+    requires 0 <= wAt && wAt <= wEnd && wEnd <= p.Length && c <= wEnd
+    requires 0 <= bAt && bAt <= b.Length && c <= b.Length && bAt + c <= b.Length
+    requires 0 <= s && s < 31
+{
+    int c16 = c / 16 * 16;
+    int yi = 0;
+    for (int oy = 0; oy < oh; oy++) {
+        int y0 = oy * sh - top;
+        int ky0 = y0 < 0 ? -y0 : 0;
+        int ky1 = y0 + kh > h ? h - y0 : kh;
+        for (int ox = 0; ox < ow; ox++) {
+            int x0 = ox * sw - left;
+            int kx0 = x0 < 0 ? -x0 : 0;
+            int kx1 = x0 + kw > w ? w - x0 : kw;
+            // Sixteen channels at once.
+            for (int g = 0; g < c16; g += 16) {
+                int bg = bAt + g;
+                if (bg < 0 || bg > b.Length || bg + 16 > b.Length) return;
+                int[16] acc;
+                for (int j = 0; j < 16; j++) acc[j] = b[bg + j];
+                for (int ky = ky0; ky < ky1; ky++) {
+                    for (int kx = kx0; kx < kx1; kx++) {
+                        int xa = ((y0 + ky) * w + x0 + kx) * c + g;
+                        int wa = wAt + (ky * kw + kx) * c + g;
+                        if (xa < 0 || xa > xn || xa + 16 > xn || wa < 0 || wa > wEnd || wa + 16 > wEnd) return;
+                        for (int j = 0; j < 16; j++) acc[j] += x[xa + j] * p[wa + j];
+                    }
+                }
+                int ya = yi + g;
+                if (ya < 0 || ya > yn || ya + 16 > yn) return;
+                for (int j = 0; j < 16; j++) {
+                    sbyte v = Requant(acc[j], s);
+                    if (relu && v < 0) v = 0;
+                    y[ya + j] = v;
+                }
+            }
+            if (c16 == c) {
+                yi += c;
+                continue;
+            }
+            // The rest one at a time.
+            for (int ch = c16; ch < c; ch++) sums[ch] = b[bAt + ch];
+            for (int ky = ky0; ky < ky1; ky++) {
+                for (int kx = kx0; kx < kx1; kx++) {
+                    int xi = ((y0 + ky) * w + x0 + kx) * c;
+                    int wi = wAt + (ky * kw + kx) * c;
+                    if (xi < 0 || xi > xn || xi + c > xn || wi < 0 || wi > wEnd || wi + c > wEnd) return;
+                    for (int ch = c16; ch < c; ch++) sums[ch] += x[xi + ch] * p[wi + ch];
+                }
+            }
+            if (yi < 0 || yi > yn || yi + c > yn) return;
+            for (int ch = c16; ch < c; ch++) {
+                sbyte v = Requant(sums[ch], s);
+                if (relu && v < 0) v = 0;
+                y[yi + ch] = v;
+            }
+            yi += c;
+        }
+    }
+}
+
+// ---- The same three layers on sixteen sums of 20 bits ----
+//
+// For a layer whose sums can't reach 20 bits whatever its input: the bias,
+// half of the last place, and 128 times the sum of a filter's weights
+// without their signs, is under 524,288. The result is then the one above
+// to the bit. Each sixteen outputs' biases, with the half already added, are
+// packed as SumsLoad takes them (image, sixteen ints a group).
+//
+// Outputs (or channels) go in groups of sixteen. A count that isn't a
+// multiple of sixteen ends with a group of its last sixteen, which works
+// some of them out twice: the same values, stored twice. Under sixteen
+// there is no such group: the layers above take those.
+
+// Pointwise, k >= 16. w as [groups][C][16], p[wAt .. wEnd).
+static void PointwiseSums(in sbyte[] x, int xn, int c, ref sbyte[] y, int k,
+                          in sbyte[] p, int wAt, int wEnd, in int[] image, int iAt, int s, bool relu)
+    requires 0 < c && c <= xn && xn <= x.Length && 16 <= k && k <= y.Length
+    requires 0 <= wAt && wAt <= wEnd && wEnd <= p.Length
+    requires 0 <= iAt && iAt <= image.Length
+    requires 0 <= s && s < 20
+{
+    int groups = (k + 15) / 16;
+    int yi = 0;
+    for (int xi = 0; xi <= xn && xi + c <= xn; xi += c) {
+        if (yi < 0 || yi > y.Length || yi + k > y.Length) return;
+        int wi = wAt;
+        for (int g = 0; g < groups; g++) {
+            int o = g * 16;
+            if (o > k - 16) o = k - 16;
+            int ia = iAt + g * 16;
+            int wStop = wi + c * 16;
+            if (ia < 0 || ia > image.Length || ia + 16 > image.Length) return;
+            if (wi < 0 || wStop < wi || wStop > wEnd) return;
+            int[16] acc;
+            SumsLoad(ref acc, image, ia);
+            SumsAddScaledRun(ref acc, x, xi, p, wi, c);
+            SumsStore(ref acc, ref y, yi + o, s, relu);
+            wi = wStop;
+        }
+        yi += k;
+    }
+}
+
+// Conv, k >= 16. w as [groups][kh][kw][C][16], p[wAt .. wEnd).
+static void ConvSums(in sbyte[] x, int xn, int h, int w, int c,
+                     ref sbyte[] y, int yn, int oh, int ow, int k,
+                     int kh, int kw, int sh, int sw, int top, int left,
+                     in sbyte[] p, int wAt, int wEnd, in int[] image, int iAt, int s, bool relu)
+    requires 0 <= xn && xn <= x.Length && 0 <= yn && yn <= y.Length && 16 <= k
+    requires 0 <= wAt && wAt <= wEnd && wEnd <= p.Length
+    requires 0 <= iAt && iAt <= image.Length
+    requires 0 <= s && s < 20
+{
+    int rowW = kw * c;
+    int filter = kh * rowW;
+    int groups = (k + 15) / 16;
+    int yi = 0;
+    for (int oy = 0; oy < oh; oy++) {
+        int y0 = oy * sh - top;
+        int ky0 = y0 < 0 ? -y0 : 0;
+        int ky1 = y0 + kh > h ? h - y0 : kh;
+        for (int ox = 0; ox < ow; ox++) {
+            int x0 = ox * sw - left;
+            int kx0 = x0 < 0 ? -x0 : 0;
+            int kx1 = x0 + kw > w ? w - x0 : kw;
+            int run = (kx1 - kx0) * c;
+            if (yi < 0 || yi > yn || yi + k > yn) return;
+            int wo = wAt;
+            for (int g = 0; g < groups; g++) {
+                int o = g * 16;
+                if (o > k - 16) o = k - 16;
+                int ya = yi + o;
+                int ia = iAt + g * 16;
+                if (ia < 0 || ia > image.Length || ia + 16 > image.Length) return;
+                int[16] acc;
+                SumsLoad(ref acc, image, ia);
+                for (int ky = ky0; ky < ky1; ky++) {
+                    int xi = ((y0 + ky) * w + x0 + kx0) * c;
+                    int wi = wo + (ky * rowW + kx0 * c) * 16;
+                    int wStop = wi + run * 16;
+                    if (xi < 0 || xi > xn || run < 0 || run > xn || xi + run > xn) return;
+                    if (wi < 0 || wi > wEnd || wStop < wi || wStop > wEnd) return;
+                    SumsAddScaledRun(ref acc, x, xi, p, wi, run);
+                }
+                if (ya < 0 || ya > y.Length || ya + 16 > y.Length) return;
+                SumsStore(ref acc, ref y, ya, s, relu);
+                wo += filter * 16;
+            }
+            yi += k;
+        }
+    }
+}
+
+// Depthwise, c >= 16. w as [groups][kh][kw][16], p[wAt .. wEnd): each
+// group's sixteen channels together, so the part of the kernel that is on
+// the picture is rows of runs.
+static void DepthwiseSums(in sbyte[] x, int xn, int h, int w, int c,
+                          ref sbyte[] y, int yn, int oh, int ow,
+                          int kh, int kw, int sh, int sw, int top, int left,
+                          in sbyte[] p, int wAt, int wEnd, in int[] image, int iAt, int s, bool relu)
+    requires 16 <= c && c <= 65536 && c <= xn && xn <= x.Length && c <= yn && yn <= y.Length
+    requires 0 <= wAt && wAt <= wEnd && wEnd <= p.Length
+    requires 0 <= iAt && iAt <= image.Length
+    requires 0 <= s && s < 20
+{
+    int groups = (c + 15) / 16;
+    int filter = kh * kw * 16;
+    int xRow = w * c;
+    int wRow = kw * 16;
+    if (xRow < 0 || xRow > 16777216 || wRow < 0 || wRow > 65536) return;
+    int yi = 0;
+    for (int oy = 0; oy < oh; oy++) {
+        int y0 = oy * sh - top;
+        int ky0 = y0 < 0 ? -y0 : 0;
+        int ky1 = y0 + kh > h ? h - y0 : kh;
+        int rows = ky1 - ky0;
+        if (rows < 0 || rows > 64) return;
+        for (int ox = 0; ox < ow; ox++) {
+            int x0 = ox * sw - left;
+            int kx0 = x0 < 0 ? -x0 : 0;
+            int kx1 = x0 + kw > w ? w - x0 : kw;
+            int steps = kx1 - kx0;
+            if (steps < 0 || steps > 4096) return;
+            if (yi < 0 || yi > yn || yi + c > yn) return;
+            int xo = ((y0 + ky0) * w + x0 + kx0) * c;
+            int wk = (ky0 * kw + kx0) * 16;
+            int wo = wAt;
+            for (int n = 0; n < groups; n++) {
+                int g = n * 16;
+                if (g > c - 16) g = c - 16;
+                int ya = yi + g;
+                int ia = iAt + n * 16;
+                if (ia < 0 || ia > image.Length || ia + 16 > image.Length) return;
+                int[16] acc;
+                SumsLoad(ref acc, image, ia);
+                int xa = xo + g;
+                int wa = wo + wk;
+                if (xa < 0 || xa > xn || wa < 0 || wa > wEnd) return;
+                SumsAddProductsRows(ref acc, x, xa, c, xRow, p, wa, wRow, steps, rows);
+                if (ya < 0 || ya > y.Length || ya + 16 > y.Length) return;
+                SumsStore(ref acc, ref y, ya, s, relu);
+                wo += filter;
+            }
+            yi += c;
+        }
+    }
+}
+
+// y = a * b, b one value a channel: a's an bytes, c channels a pixel.
+static void MulChannels(in sbyte[] a, int an, in sbyte[] b, ref sbyte[] y, int c, int s)
+    requires 0 < c && c <= an && an <= a.Length && an <= y.Length && c <= b.Length
+    requires 0 <= s && s < 31
+{
+    for (int at = 0; at <= an && at + c <= an; at += c) {
+        for (int ch = 0; ch < c; ch++) y[at + ch] = Requant(a[at + ch] * b[ch], s);
+    }
+}
+
+// y = a * b, element by element.
+static void MulSame(in sbyte[] a, in sbyte[] b, ref sbyte[] y, int n, int s)
+    requires 0 < n && n <= a.Length && n <= b.Length && n <= y.Length
+    requires 0 <= s && s < 31
+{
+    for (int i = 0; i < n; i++) y[i] = Requant(a[i] * b[i], s);
+}
+
+// Each channel's mean over x's pixels (xn bytes, c a pixel): the sum
+// times scale (2^input * 1/pixels * 2^-output, which the caller works out
+// in float as ESP-DL does), rounded half up in float.
+static void GlobalAverage(in sbyte[] x, int xn, int c, ref sbyte[] y, float scale)
+    requires 0 < c && c <= xn && xn <= x.Length && c <= y.Length
+{
+    for (int ch = 0; ch < c; ch++) {
+        int sum = 0;
+        for (int xi = ch; xi < xn; xi += c) sum += x[xi];
+        float v = (float)sum * scale + 0.5f;
+        int r = (int)v;
+        if ((float)r > v) r--;              // floor
+        y[ch] = SatSByte(r);
+    }
+}
+
+// y = table[x + 128]: the table, 256 bytes, at p[at ..].
+static void Lookup(in sbyte[] x, ref sbyte[] y, int n, in sbyte[] p, int at)
+    requires 0 < n && n <= x.Length && n <= y.Length
+    requires 0 <= at && at <= p.Length && at + 256 <= p.Length
+{
+    for (int i = 0; i < n; i++) {
+        int v = x[i] + 128;
+        y[i] = p[at + v];
+    }
+}
+
+// Nearest-neighbour resizing by whole factors (fy, fx), as ESP-DL's
+// "asymmetric, floor": output (oy, ox) is input (oy / fy, ox / fx). x is
+// h x w x c (xn bytes), y (h*fy) x (w*fx) x c (yn bytes).
+static void Resize(in sbyte[] x, int xn, int h, int w, int c, ref sbyte[] y, int yn, int fy, int fx)
+    requires 0 < c && c <= xn && xn <= x.Length && c <= yn && yn <= y.Length
+    requires 0 < fy && 0 < fx
+{
+    int ow = w * fx;
+    int yi = 0;
+    for (int oy = 0; oy < h * fy; oy++) {
+        int iy = oy / fy;
+        for (int ox = 0; ox < ow; ox++) {
+            int xi = (iy * w + ox / fx) * c;
+            if (xi < 0 || xi > xn || xi + c > xn || yi < 0 || yi > yn || yi + c > yn) return;
+            for (int ch = 0; ch < c; ch++) y[yi + ch] = x[xi + ch];
+            yi += c;
+        }
+    }
+}
+
+// Concatenating channels: x's c channels a pixel (xn bytes) go to y's
+// channels [at, at + c) of its total a pixel (yn bytes).
+static void CopyChannels(in sbyte[] x, int xn, int c, ref sbyte[] y, int yn, int total, int at)
+    requires 0 < c && c <= xn && xn <= x.Length && c <= yn && yn <= y.Length
+    requires 0 <= at && 0 < total
+{
+    int yi = at;
+    for (int xi = 0; xi <= xn && xi + c <= xn; xi += c) {
+        if (yi < 0 || yi > yn || yi + c > yn) return;
+        for (int ch = 0; ch < c; ch++) y[yi + ch] = x[xi + ch];
+        yi += total;
+    }
+}
+
+// PReLU: below 0, x * alpha (alpha one a channel, at p[at ..]) shifted by
+// neg; above 0, x shifted by pos (or times 2^-pos when it is below 0); 0
+// stays 0. x's xn bytes, c channels a pixel.
+static void PRelu(in sbyte[] x, int xn, ref sbyte[] y, int c, in sbyte[] p, int at, int neg, int pos)
+    requires 0 < c && c <= xn && xn <= x.Length && xn <= y.Length
+    requires 0 <= at && at <= p.Length && c <= p.Length && at + c <= p.Length
+    requires 0 <= neg && neg < 31 && -24 < pos && pos < 31
+{
+    for (int xi = 0; xi <= xn && xi + c <= xn; xi += c) {
+        for (int ch = 0; ch < c; ch++) {
+            int v = x[xi + ch];
+            if (v < 0) v = Requant(v * p[at + ch], neg);
+            else if (v > 0) v = pos >= 0 ? Requant(v, pos) : SatSByte(v << -pos);
+            y[xi + ch] = (sbyte)v;
+        }
+    }
+}
+
+// FNV-1a over a tensor's first n bytes, for checking a layer's output
+// against ESP-DL's.
+static uint Fnv(in sbyte[] t, int n)
+    requires 0 <= n && n <= t.Length
+{
+    uint h = 2166136261;
+    for (int i = 0; i < n; i++) {
+        h = (h ^ (uint)(byte)t[i]) * 16777619;
+    }
+    return h;
+}

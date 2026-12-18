@@ -1,0 +1,45 @@
+; The functions of user32.dll a Gui program calls (clanker/lib/cpu/gui/windows_gui.ll):
+; lld-link makes the import library from this list.
+LIBRARY user32.dll
+EXPORTS
+    SetProcessDpiAwarenessContext
+    RegisterClassExW
+    CreateWindowExW
+    DefWindowProcW
+    PeekMessageW
+    TranslateMessage
+    DispatchMessageW
+    MsgWaitForMultipleObjectsEx
+    GetDC
+    ReleaseDC
+    ShowWindow
+    SetWindowTextW
+    DestroyWindow
+    LoadCursorW
+    SetCursor
+    GetClientRect
+    AdjustWindowRectExForDpi
+    GetDpiForWindow
+    SetWindowPos
+    SetTimer
+    KillTimer
+    MessageBoxW
+    OpenClipboard
+    CloseClipboard
+    EmptyClipboard
+    SetClipboardData
+    GetClipboardData
+    TrackMouseEvent
+    GetKeyState
+    SetCapture
+    ReleaseCapture
+    ScreenToClient
+    ValidateRect
+    PrintWindow
+    GetSystemMetrics
+    MonitorFromWindow
+    GetMonitorInfoW
+    PostMessageW
+    UpdateLayeredWindow
+    SetWindowRgn
+    UpdateLayeredWindowIndirect

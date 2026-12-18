@@ -1,0 +1,139 @@
+// clanker's runtime for a processor with no multiply and no divide
+// instruction (RV32E without M: the CH32V003): the routines LLVM's code
+// generator calls for `*`, `/` and `%` that it could not turn into shifts.
+// A multiplication or a division by a constant mostly is one, and costs
+// nothing here.
+//
+// They are small before they are fast: the chip they are for has 16 KB.
+// A multiplication goes round once for each bit of its first number up to
+// the highest one set; a division 32 times, less the leading zeros the two
+// numbers share. Dividing by zero gives 0, as on the ARM chips (the
+// compiler checks a division it can't prove before it gets here).
+//
+// Each routine is in a section of its own (the compiler does that for a
+// name that starts with __), so a firmware carries only the ones it calls.
+// tests/ch32v003.py checks them on the chip's model against Python's
+// arithmetic.
+
+namespace Runtime;
+
+[Export("__mulsi3")]
+public static uint Multiply(uint a, uint b) {
+    uint r = 0;
+    while (a != 0) {
+        if ((a & 1) != 0) r += b;
+        a >>= 1;
+        b <<= 1;
+    }
+    return r;
+}
+
+[Export("__muldi3")]
+public static ulong Multiply64(ulong a, ulong b) {
+    ulong r = 0;
+    while (a != 0) {
+        if ((a & 1) != 0) r += b;
+        a >>= 1;
+        b <<= 1;
+    }
+    return r;
+}
+
+// n / d, and what is left over. The divisor is moved up under the number's
+// highest bit first, so small numbers take few rounds.
+[Export("__clanker_udivmod")]
+public static uint DivideWithRest(uint n, uint d, out uint rest) {
+    rest = n;
+    if (d == 0) return 0;
+    uint q = 0;
+    uint bit = 1;
+    while (d < n && (d & 0x80000000) == 0) {
+        d <<= 1;
+        bit <<= 1;
+    }
+    while (bit != 0) {
+        if (n >= d) {
+            n -= d;
+            q |= bit;
+        }
+        d >>= 1;
+        bit >>= 1;
+    }
+    rest = n;
+    return q;
+}
+
+[Export("__udivsi3")]
+public static uint Divide(uint n, uint d) {
+    uint rest;
+    return DivideWithRest(n, d, out rest);
+}
+
+[Export("__umodsi3")]
+public static uint Rest(uint n, uint d) {
+    uint rest;
+    uint q = DivideWithRest(n, d, out rest);
+    return rest;
+}
+
+// Signed: the quotient is toward zero and the rest has the sign of the
+// number divided, as the language has it. The least number by -1 wraps.
+[Export("__divsi3")]
+public static int DivideSigned(int n, int d) {
+    uint rest;
+    uint q = DivideWithRest(n < 0 ? (uint)0 - (uint)n : (uint)n, d < 0 ? (uint)0 - (uint)d : (uint)d, out rest);
+    return (n < 0) != (d < 0) ? (int)((uint)0 - q) : (int)q;
+}
+
+[Export("__modsi3")]
+public static int RestSigned(int n, int d) {
+    uint rest;
+    uint q = DivideWithRest(n < 0 ? (uint)0 - (uint)n : (uint)n, d < 0 ? (uint)0 - (uint)d : (uint)d, out rest);
+    return n < 0 ? (int)((uint)0 - rest) : (int)rest;
+}
+
+// A 64-bit number shifted by a count that isn't a constant, which LLVM
+// calls a routine for when it builds for size. In halves: a 64-bit shift
+// written out here would be a call of the routine itself.
+[Export("__ashldi3")]
+public static ulong ShiftLeft64(ulong v, int n) {
+    uint lo = (uint)v;
+    uint hi = (uint)(v >> 32);
+    if (n >= 32) {
+        hi = lo << (n - 32 & 31);
+        lo = 0;
+    } else if (n > 0) {
+        hi = hi << n | lo >> (32 - n);
+        lo <<= n;
+    }
+    return (ulong)hi << 32 | lo;
+}
+
+[Export("__lshrdi3")]
+public static ulong ShiftRight64(ulong v, int n) {
+    uint lo = (uint)v;
+    uint hi = (uint)(v >> 32);
+    if (n >= 32) {
+        lo = hi >> (n - 32 & 31);
+        hi = 0;
+    } else if (n > 0) {
+        lo = lo >> n | hi << (32 - n);
+        hi >>= n;
+    }
+    return (ulong)hi << 32 | lo;
+}
+
+// The same for a signed number: the sign fills from the top.
+[Export("__ashrdi3")]
+public static long ShiftRight64Signed(long v, int n) {
+    uint lo = (uint)v;
+    int hi = (int)(v >> 32);
+    if (n >= 32) {
+        lo = (uint)(hi >> (n - 32 & 31));
+        hi >>= 31;
+    } else if (n > 0) {
+        lo = lo >> n | (uint)hi << (32 - n);
+        hi >>= n;
+    }
+    return (long)hi << 32 | lo;
+}

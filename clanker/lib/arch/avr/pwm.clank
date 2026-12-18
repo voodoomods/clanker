@@ -1,0 +1,131 @@
+// PWM on an ATmega: a pin high for a part of each period, by one of the
+// chip's counters.
+//
+//     PwmOn(Led, 1000);           // 1,000 periods a second
+//     PwmDuty(Led, 16384);        // high a quarter of each
+//
+// The pins that can are the chip's choice, named in its pins.clank:
+//
+//   - PwmPinA and PwmPinB, on the 8-bit counter 0 (PB7 and PD0 on the
+//     ATmega32U4, an Arduino Leonardo's pins 11 and 3; PD6 and PD5 on the
+//     ATmega328P, an Uno's 6 and 5). A period is 256 steps, and its
+//     frequency one of five: the chip's clock by 256 and by 1, 8, 64, 256
+//     or 1,024 (at 16 MHz: 62,500, 7,812, 976, 244 and 61 a second).
+//     PwmOn takes the fastest that is not above what it is asked for, and
+//     the two pins have the one frequency: the counter's.
+//   - PwmPinWide, on a 16-bit counter, where the chip has one to spare
+//     (counter 3 of the ATmega32U4: PC6, a Leonardo's pin 5). Any
+//     frequency from 1 a second up, with as many steps as fit in a period:
+//     65,536 at the low ones, 16,000 at 1,000 a second (PwmSteps).
+//
+// Counter 1 is the clock's (time.clank) and makes no PWM, so a Leonardo's
+// pins 9 and 10 and an Uno's have none; nor have the pins of the
+// ATmega32U4's counter 4 or the ATmega328P's counter 2 yet.
+//
+// The registers are the datasheet's (ATmega16U4/32U4, chapters 13 and 14;
+// ATmega328P, chapters 15 and 16).
+
+namespace Chip;
+
+registers PWM0 at 0x44 {
+    byte MODE at 0;         // bits 7:6 pin A, 5:4 pin B: 2 high until the count reaches its level; 1:0 = 3 counts to 255
+    byte CLOCK at 1;        // bits 2:0: 0 stopped, 1 to 5 the clock by 1, 8, 64, 256, 1,024
+    byte COUNT at 2;
+    byte LEVELA at 3;
+    byte LEVELB at 4;
+}
+
+registers PWM3 at 0x90 {
+    byte MODE at 0;         // bits 7:6 pin A as above; 1:0 with CLOCK's 4:3 = 14: counts to TOP
+    byte CLOCK at 1;        // bits 2:0 as above
+    ushort COUNT at 4;
+    ushort TOP at 6;
+    ushort LEVEL at 8;
+}
+
+const uint PwmSlowest = 1;
+const uint PwmFastest = 1000000;
+
+// PWM on the pin, at that many periods a second or the nearest below that
+// its counter has (PwmHz), low all the time until PwmLevel or PwmDuty
+// says otherwise.
+static void PwmOn(int pin, uint hz)
+    requires pin >= 0 && (pin == PwmPinA || pin == PwmPinB || pin == PwmPinWide)
+    requires PwmSlowest <= hz && hz <= PwmFastest
+{
+    PinOut(pin);
+    if (pin == PwmPinWide) {
+        // The clock divided no more than it must be: the most steps.
+        byte clock = 1;
+        uint ticks = ClockHz / hz;              // of the undivided clock, a period
+        if (ticks > 65536) { clock = 2; ticks = ClockHz / 8 / hz; }
+        if (ticks > 65536) { clock = 3; ticks = ClockHz / 64 / hz; }
+        if (ticks > 65536) { clock = 4; ticks = ClockHz / 256 / hz; }
+        if (ticks > 65536) { clock = 5; ticks = ClockHz / 1024 / hz; }
+        if (ticks > 65536) ticks = 65536;
+        PWM3.CLOCK = 0;
+        PWM3.MODE = 0x02;
+        PWM3.TOP = (ushort)(ticks - 1);
+        PWM3.COUNT = 0;
+        PWM3.CLOCK = (byte)(0x18 | clock);
+        return;
+    }
+    byte clock = (byte)(hz >= ClockHz / 256 ? 1 : hz >= ClockHz / 2048 ? 2 : hz >= ClockHz / 16384 ? 3
+                        : hz >= ClockHz / 65536 ? 4 : 5);
+    atomic { PWM0.MODE = (byte)(PWM0.MODE & 0xF0 | 0x03); }
+    PWM0.CLOCK = clock;
+}
+
+// The periods a second the pin's counter makes.
+static uint PwmHz(int pin)
+    requires pin >= 0 && (pin == PwmPinA || pin == PwmPinB || pin == PwmPinWide)
+{
+    int clock = (pin == PwmPinWide ? PWM3.CLOCK : PWM0.CLOCK) & 7;
+    uint ticks = ClockHz >> (clock == 1 ? 0 : clock == 2 ? 3 : clock == 3 ? 6 : clock == 4 ? 8 : 10);
+    return pin == PwmPinWide ? ticks / ((uint)PWM3.TOP + 1) : ticks / 256;
+}
+
+// The steps in a period: the levels PwmLevel takes are 0 to this.
+static uint PwmSteps(int pin)
+    requires pin >= 0 && (pin == PwmPinA || pin == PwmPinB || pin == PwmPinWide)
+{
+    return pin == PwmPinWide ? (uint)PWM3.TOP + 1 : 256;
+}
+
+// For how many steps of each period the pin is high: 0 is never, PwmSteps
+// always. (The counter can't make "never" itself: the pin is then let go
+// of the counter and driven low.)
+static void PwmLevel(int pin, uint level)
+    requires pin >= 0 && (pin == PwmPinA || pin == PwmPinB || pin == PwmPinWide)
+    requires level <= 65536
+{
+    if (pin == PwmPinWide) {
+        if (level != 0) PWM3.LEVEL = (ushort)(level - 1);
+        PWM3.MODE = (byte)(level != 0 ? 0x82 : 0x02);
+        return;
+    }
+    byte on = (byte)(pin == PwmPinA ? 0x80 : 0x20);
+    if (level != 0) {
+        if (pin == PwmPinA) PWM0.LEVELA = (byte)(level - 1);
+        else PWM0.LEVELB = (byte)(level - 1);
+    }
+    atomic { PWM0.MODE = (byte)(level != 0 ? PWM0.MODE | on : PWM0.MODE & ~on); }
+}
+
+// The part of each period the pin is high, in 65,535ths: 0 is never,
+// 65,535 always.
+static void PwmDuty(int pin, uint duty)
+    requires pin >= 0 && (pin == PwmPinA || pin == PwmPinB || pin == PwmPinWide)
+    requires duty <= 65535
+{
+    uint steps = PwmSteps(pin);
+    PwmLevel(pin, (uint)(((ulong)duty * steps + 32767) / 65535));
+}
+
+// The pin is an input again. Its counter goes on, for its neighbour.
+static void PwmOff(int pin)
+    requires pin >= 0 && (pin == PwmPinA || pin == PwmPinB || pin == PwmPinWide)
+{
+    PwmLevel(pin, 0);
+    PinIn(pin, Pull.None);
+}

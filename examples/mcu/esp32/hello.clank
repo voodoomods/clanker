@@ -1,0 +1,31 @@
+// Hello: the board says what it is, and how long it has been on, once a
+// second.
+//
+//     clanker build examples/mcu/esp32/hello.clank --board freenove-esp32-wrover --elf hello.elf
+//     clanker build examples/mcu/esp32/hello.clank --board nodemcu-32s --elf hello.elf
+//
+// The console is on before Main starts: UART 0, which the board's USB
+// bridge brings to its socket, at 115,200 baud. Open the board's port at
+// that speed in any serial terminal to read it. The build writes
+// hello.bin next to the ELF; on the ESP32 it goes at 0x1000 in flash,
+// where ESP-IDF's boot loader would be:
+//
+//     esptool --chip esp32 --port COM8 write-flash 0x1000 hello.bin
+//
+// Before Main the library has turned the chip's watchdogs off and its
+// clock up from the crystal's 40 MHz to 240 MHz. ClockOk says whether
+// that worked. The program runs on the first of the chip's two
+// processors; the second is held in reset.
+//
+// `$"..."` puts values in a text, and Uptime is microseconds since the
+// start, in 64 bits.
+
+void Main() {
+    Print("hello from an ESP32\n");
+    if (ClockOk()) Print($"its clock is {ClockHz / 1000000} MHz\n");
+    else Print("its clock is still the crystal's\n");
+    while (true) {
+        DelayMs(1000);
+        Print($"on for {Uptime() / 1000000} s\n");
+    }
+}

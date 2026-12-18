@@ -1,0 +1,263 @@
+// Sculpted pieces: a shape of any outline, filled with the skin's metal,
+// raised (Body) or sunk (Bay), with a bevel that follows the outline and a
+// soft shadow. A skinned window made of such pieces (ShapeFree) is that
+// shape on the desktop.
+//
+//     Outline();
+//     OutlineMove(20, 10);
+//     OutlineCurve(200, -10, 380, 10);     // a curve through the control point
+//     OutlineLine(380, 180);
+//     OutlineLine(20, 180);
+//     Body(6);                             // raised 6 points
+//
+// Points are window points from the window's top left corner. An outline
+// holds 1024 steps; past that, steps are dropped (the outline closes where
+// it got to). The bevel comes from the outline's own coverage: a pixel is lit
+// as much as the piece is above and to the left of it and not below and to
+// the right, so it follows curves, corners and holes alike.
+
+using GuiIn;
+using Gui;
+
+namespace Gui {
+
+// A new outline.
+static void Outline() {
+    slN = 0;
+}
+
+static void OutlineMove(int x, int y) { OutlineStep(0, x, y, 0, 0); }
+static void OutlineLine(int x, int y) { OutlineStep(1, x, y, 0, 0); }
+
+// A curve to (x, y), pulled towards (cx, cy).
+static void OutlineCurve(int cx, int cy, int x, int y) { OutlineStep(2, x, y, cx, cy); }
+
+// An arc of the circle round (cx, cy), radius r, from angle a0 to a1 in
+// degrees (0 to the right, 90 down: clockwise on the screen when a1 > a0),
+// joined to the outline by a straight line from where it was. Drawn as
+// curves fine enough for any scale.
+static void OutlineArc(int cx, int cy, int r, int a0, int a1) {
+    OutlineStep(4, cx, cy, Max(0, r), Clamp(a0, -3600, 3600));
+    if (slN > 0 && slK[slN - 1] == 4) slA1[slN - 1] = Clamp(a1, -3600, 3600);
+}
+
+// A circle of radius r round (cx, cy), a contour of its own.
+static void OutlineCircle(int cx, int cy, int r) { OutlineStep(3, cx, cy, Max(0, r), 0); }
+
+// The outline as a raised piece of the skin's metal, depth points high.
+static void Body(int depth) { Sculpt(depth, false); }
+
+// The outline as a piece sunk into what is around it, depth points deep.
+static void Bay(int depth) { Sculpt(depth, true); }
+
+}
+
+namespace GuiIn {
+
+const int MaxSteps = 1024;
+static int[1024] slK;
+static int[1024] slX;
+static int[1024] slY;
+static int[1024] slCX;
+static int[1024] slCY;
+static int[1024] slA1;
+static int slN;
+static byte[1048576] slMask;            // a piece's coverage, w x h of at most this
+
+static void OutlineStep(int k, int x, int y, int cx, int cy) {
+    if (slN >= MaxSteps) return;
+    slK[slN] = k;
+    slX[slN] = Clamp(x, -MaxSide, MaxSide);
+    slY[slN] = Clamp(y, -MaxSide, MaxSide);
+    slCX[slN] = Clamp(cx, -MaxSide, MaxSide);
+    slCY[slN] = Clamp(cy, -MaxSide, MaxSide);
+    slN++;
+}
+
+// The outline added to the path, moved by (ox, oy) pixels.
+static void OutlinePath(int ox, int oy) {
+    PathStart();
+    bool open = false;
+    for (int i = 0; i < slN; i++) {
+        int x = Pt256(slX[i]) + ox * 256;
+        int y = Pt256(slY[i]) + oy * 256;
+        int k = slK[i];
+        if (k == 3) {
+            if (open) PathClose();
+            open = false;
+            CirclePath(x, y, Pt256(slCX[i]), 1);
+        } else if (k == 0 || !open) {
+            if (open) PathClose();
+            MoveTo(x, y);
+            open = true;
+        } else if (k == 4) {
+            ArcPath(x, y, Pt256(slCX[i]), slCY[i], slA1[i], open);
+            open = true;
+        } else if (k == 1) {
+            LineTo(x, y);
+        } else {
+            QuadTo(Pt256(slCX[i]) + ox * 256, Pt256(slCY[i]) + oy * 256, x, y);
+        }
+    }
+    if (open) PathClose();
+}
+
+static void Sculpt(int depth, bool sunken) {
+    if (slN == 0) return;
+    // the box round the outline, in pixels
+    int bx0 = MaxSide;
+    int by0 = MaxSide;
+    int bx1 = -MaxSide;
+    int by1 = -MaxSide;
+    for (int i = 0; i < slN; i++) {
+        int r = slK[i] == 3 || slK[i] == 4 ? slCX[i] : 0;
+        bx0 = Min(bx0, Pt(slX[i] - r));
+        by0 = Min(by0, Pt(slY[i] - r));
+        bx1 = Max(bx1, Pt(slX[i] + r) + 1);
+        by1 = Max(by1, Pt(slY[i] + r) + 1);
+        if (slK[i] == 2) {
+            bx0 = Min(bx0, Pt(slCX[i]));
+            by0 = Min(by0, Pt(slCY[i]));
+            bx1 = Max(bx1, Pt(slCX[i]) + 1);
+            by1 = Max(by1, Pt(slCY[i]) + 1);
+        }
+    }
+    if (bx1 <= bx0 || by1 <= by0) return;
+    int w = bx1 - bx0;
+    int h = by1 - by0;
+    int d = Clamp(Pt(Clamp(depth, 0, 40)), 1, 40);
+    int m = sunken ? 2 : d + Pt(6);
+    ItemStart(bx0, by0, w, h);
+    if (!paint) return;
+    uint key = 0x5C01u + (sunken ? 1u : 0u);
+    key = Key2(key, d);
+    for (int i = 0; i < slN; i++) {
+        key = Key2(key, slK[i]);
+        key = Key2(key, slX[i]);
+        key = Key2(key, slY[i]);
+        key = Key2(key, slCX[i]);
+        key = Key2(key, slCY[i]);
+        if (slK[i] == 4) key = Key2(key, slA1[i]);
+    }
+    if (!FaceBegin(key, bx0, by0, w, h, m)) return;
+    int ox = fx - bx0;
+    int oy = fy - by0;
+    if (fPart < 0 || tW * tH > slMask.Length) {
+        // no room to store it: the piece flat
+        OutlinePath(ox, oy);
+        Metal(fx, fy, w, h, look.face, look.faceLow, 23);
+        FillPath();
+        FaceEnd();
+        return;
+    }
+    int pw = tW;
+    int ph = tH;
+    // the coverage
+    OutlinePath(ox, oy);
+    Solid(0xFFFFFFFFu);
+    FillPath();
+    for (int i = 0; i < pw * ph; i++) {
+        slMask[i] = (byte)(mem[tBase + i] >> 24);
+        mem[tBase + i] = 0;
+    }
+    // the shadow below a raised piece: its coverage moved down and right, softened
+    if (!sunken) {
+        int sx = Pt(2);
+        int sy = Pt(3);
+        int soft = Max(1, Pt(4));
+        for (int y = 0; y < ph; y++) {
+            for (int x = 0; x < pw; x++) {
+                int sum = 0;
+                for (int k = -soft; k <= soft; k += Max(1, soft / 2)) {
+                    sum += MaskAt(x - sx + k, y - sy + k, pw, ph);
+                    sum += MaskAt(x - sx - k, y - sy + k, pw, ph);
+                }
+                int taps = 2 * (2 * soft / Max(1, soft / 2) + 1);
+                int a = sum / Max(1, taps) * 90 / 255;
+                if (a > 0) mem[tBase + y * pw + x] = (uint)a << 24;
+            }
+        }
+    }
+    // the metal, a little lighter than a panel's, lit by the slope of the coverage
+    Metal(fx, fy, w, h, Shade(look.face, sunken ? -10 : 14), look.faceLow, 23);
+    for (int y = 0; y < ph; y++) {
+        for (int x = 0; x < pw; x++) {
+            int c = slMask[y * pw + x];
+            if (c == 0) continue;
+            int e = 0;
+            int norm = 0;
+            for (int k = 1; k <= d; k++) {
+                int wgt = d + 1 - k;
+                e += (MaskAt(x + k, y + k, pw, ph) - MaskAt(x - k, y - k, pw, ph)) * wgt;
+                norm += wgt;
+            }
+            e = e / Max(1, norm);                    // -255 to 255: lit where the piece rises from above and left
+            if (sunken) e = -e;
+            // the rim: where the piece ends inside a few pixels, a little more
+            int rim = 255 - MaskAt(x - 1, y - 1, pw, ph);
+            uint col = PaintAt(x, y);
+            if (e > 0) col = Lerp(col, look.hi, Min(255, e * look.hiA / 130 + rim * look.hiA / 500));
+            else if (e < 0) col = Lerp(col, look.lo, Min(255, -e * look.loA / 160));
+            int i = tBase + y * pw + x;
+            mem[i] = Over(mem[i], Premultiplied(col, c));
+        }
+    }
+    FaceEnd();
+}
+
+// sin of t (65536 a turn), in 1/65536: the table's steps joined by straight
+// lines, within 1/10000 of the truth.
+static long SinFine(int t) {
+    t = t & 65535;
+    int i = t >> 8;
+    int f = t & 255;
+    long a = Sin(i);
+    long b = Sin(i + 1);
+    return a + (b - a) * (long)f / 256L;
+}
+
+// The arc as curves, each at most 1/32 of a turn (a quadratic's error there
+// is under 1/10000 of the radius); the pen goes to its start by a line, or
+// starts there when nothing is open. Sub units.
+static void ArcPath(int cx, int cy, int r, int a0, int a1, bool open) {
+    long t0 = (long)a0 * 65536L / 360L;
+    long t1 = (long)a1 * 65536L / 360L;
+    long span = t1 - t0;
+    int n = (int)Max64((Abs64(span) + 2047L) / 2048L, 1L);
+    long rr = r;
+    int sx = cx + (int)(rr * SinFine((int)(t0 + 16384L)) / 65536L);
+    int sy = cy + (int)(rr * SinFine((int)t0) / 65536L);
+    if (open) LineTo(sx, sy);
+    else MoveTo(sx, sy);
+    for (int i = 1; i <= n; i++) {
+        long a = t0 + span * (long)(i - 1) / (long)n;
+        long b = t0 + span * (long)i / (long)n;
+        int m = (int)((a + b) / 2L);
+        // the control point: where the ends' tangents meet, r / cos(half) out
+        long c = SinFine((int)((b - a) / 2L) + 16384);
+        long rc = rr * 65536L / Max64(c, 1L);
+        int qx = cx + (int)(rc * SinFine(m + 16384) / 65536L);
+        int qy = cy + (int)(rc * SinFine(m) / 65536L);
+        int ex = cx + (int)(rr * SinFine((int)b + 16384) / 65536L);
+        int ey = cy + (int)(rr * SinFine((int)b) / 65536L);
+        QuadTo(qx, qy, ex, ey);
+    }
+}
+
+static long Abs64(long a) { return a < 0 ? -a : a; }
+
+static int MaskAt(int x, int y, int w, int h) {
+    if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+    return slMask[y * w + x];
+}
+
+// Opaque colour c at a of 255, premultiplied.
+static uint Premultiplied(uint c, int a) {
+    if (a >= 255) return c | 0xFF000000u;
+    uint r = (uint)Div255((int)((c >> 16) & 255) * a);
+    uint g = (uint)Div255((int)((c >> 8) & 255) * a);
+    uint b = (uint)Div255((int)(c & 255) * a);
+    return ((uint)a << 24) | (r << 16) | (g << 8) | b;
+}
+
+}

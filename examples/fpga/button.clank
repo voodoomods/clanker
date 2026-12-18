@@ -1,0 +1,23 @@
+// A button that turns an LED on and off: each press changes it. A button
+// bounces, so it counts as pressed or let go only once the pin has read
+// the other way for a millisecond on end.
+//
+//     clanker fpga build examples/fpga/button.clank --board BOARD.toml
+const uint Settle = Clock / 1000;
+
+public static bool led;
+
+static bool held;       // the button, settled
+static uint other;      // clocks on end the pin has read the other way
+
+void Tick(bool key) {
+    if (key == held) {
+        other = 0;
+        return;
+    }
+    other++;
+    if (other < Settle) return;
+    other = 0;
+    held = key;
+    if (held) led = !led;
+}

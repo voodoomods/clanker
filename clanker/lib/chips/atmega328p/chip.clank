@@ -1,0 +1,142 @@
+// Microchip's ATmega328P, the chip of the Arduino Uno and Nano: an 8-bit
+// AVR with 32 KB of flash and 2 KB of RAM. This file is the chip's start:
+// its console, its interrupts, and how a program ends.
+//
+// The registers and their bits are the datasheet's (DS40002061). Tried in
+// simavr, an emulator of the chip, and not on a board yet.
+//
+// The clock is the board's: an Arduino Uno or Nano has a 16 MHz crystal,
+// and the chip's fuses, set when the board was made, choose it. Nothing
+// here sets a clock up. A board with another crystal needs another
+// ClockHz, which is not a setting yet.
+//
+// The console is USART0's sender on PD1 (an Arduino's pin 1, "TX"), at
+// 115200 baud, 8 bits, no parity: on an Arduino that is the USB port.
+//
+// On this chip a program's texts and tables are in RAM, with its
+// variables: the processor can't read flash as memory. 2 KB is all there
+// is, and the stack is in it too.
+
+namespace Chip;
+
+using Console;
+global using Chip;          // a program names what is here without `Chip.`
+
+const uint ClockHz = 16000000;      // an Arduino Uno's and Nano's crystal
+const int IrqMost = 26;             // the chip's interrupts are 1 to 25, the vectors of the datasheet's table
+
+const int IrqPins = 1;              // what PinWatch asks for: the handler of every watched pin
+const int IrqPin2 = 1;              // INT0: PD2's changes, in a program that sets the registers itself
+const int IrqPin3 = 2;              // INT1: PD3's
+const int IrqTimer1Compare = 11;    // TIMER1_COMPA: what TickEvery asks for
+const int IrqAlarm = 12;            // TIMER1_COMPB: what AlarmIn and AlarmEvery ask for
+const int IrqTimer1Overflow = 13;
+const int IrqUart = 18;             // USART_RX: what UartListen asks for
+const int IrqUsartReceived = 18;
+
+registers SLEEP at 0x53 {
+    byte SMCR at 0;                 // bit 0: `sleep` sleeps; bits 3:1 how deep, 0 the lightest (devices go on)
+}
+
+registers USART0 at 0xC0 {
+    byte UCSR0A at 0;               // bit 5 room for a byte, bit 6 all sent, bit 1 the baud rate doubled
+    byte UCSR0B at 1;               // bit 3 the sender, bit 4 the receiver
+    byte UCSR0C at 2;               // 6: 8 bits, no parity, one stop bit
+    byte UBRR0L at 4;               // the clock divided by 8 times the baud rate (doubled), less 1
+    byte UBRR0H at 5;
+    byte UDR0 at 6;
+}
+
+// The compiler's own on this chip.
+extern void Wait();             // sleeps until an interrupt
+extern void InterruptsOff();    // none is taken until InterruptsOn; they stay pending
+extern void InterruptsOn();
+extern int Cores();
+extern bool Handled();          // whether the program has an interrupt handler: the compiler knows
+// Goes round `turns` times (0 is 65536), four cycles a turn: a wait counted
+// in instructions. Exact only where nothing interrupts it.
+extern void Spin(ushort turns);
+// Said by a function that asks the chip for an interrupt: a program that
+// calls it must have a handler for that interrupt, or it is not compiled.
+extern void NeedsHandler(int irq);
+// Whether the program reaches a function that asks for this interrupt.
+extern bool Asked(int irq);
+
+// USART0's sender, at 115200 baud from 16 MHz: 16 MHz / (8 * 17) is
+// 117647, 2.1% fast, which is what an Arduino's own Serial.begin(115200)
+// sets and what its USB side expects.
+//
+// The last write is the one that sets what is on: the sender alone,
+// whatever a boot loader left. The sender is not turned off first: the
+// chip wouldn't mind, but simavr then never says there is room for a byte.
+static void ConsoleOn() {
+    USART0.UCSR0A = 2;
+    USART0.UBRR0H = 0;
+    USART0.UBRR0L = (byte)((ClockHz / 4 / 115200 - 1) / 2);
+    USART0.UCSR0C = 6;
+    USART0.UCSR0B = 8;
+}
+
+// Writes count bytes of s, from s[start] on, and waits for room for each.
+static void Write(in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length
+    requires start + count <= s.Length
+{
+    // The counter is 16 bits, which is what an address is here: an `int`
+    // is four registers on this processor.
+    for (ushort i = 0; i < count; i++) {
+        while ((USART0.UCSR0A & 0x20) == 0) { }
+        USART0.UDR0 = s[start + i];
+    }
+}
+
+// What the startup code calls before Main. The chip's interrupts are off
+// until here: a boot loader leaves them so. They go on if the program has
+// a handler. In one with none they stay off: an interrupt a device asks
+// for is then never taken, so none can arrive with nowhere to go, and the
+// firmware doesn't carry Fault and its text. (A program that calls
+// InterruptsOn itself gets both.)
+static void Boot() {
+    SLEEP.SMCR = 1;
+    ConsoleOn();
+    TimeOn();
+    if (Handled()) InterruptsOn();
+}
+
+// The end of a program that has nothing left to do, and what the startup
+// code calls when Main returns: the chip sleeps, its interrupts go on
+// being handled, and the sender goes on sending what it was given.
+static void Finish() {
+    while (true) Wait();
+}
+
+// The line number in what a failed check prints (Console.StopAt). Through
+// PrintInt: a 64-bit division is a long routine on this processor, and a
+// program that prints no `long` should not carry it for this.
+static void StopLine(int line) { PrintInt(line); }
+
+// PrintInt and PrintUInt keep their own 32-bit routine (Console), for the
+// same reason.
+const bool DecimalsByLong = false;
+
+// For the chips with two cores (print.clank's StopAt asks): there is no
+// other core here.
+static void OtherStill() { }
+
+// Where Fault ends: the program stops where it is. Asleep with its
+// interrupts off, nothing wakes the processor; the sender goes on sending
+// what it was given, and the pins stay as they are.
+static void Halt() {
+    InterruptsOff();
+    while (true) Wait();
+}
+
+// Where an interrupt goes that the program let through and has no handler
+// for. The chip doesn't say which one it was: every vector without a
+// handler leads here. (An AVR has no exceptions: a wrong address or a
+// division by zero is not something the processor notices.)
+static void Fault() {
+    Print("\nfault: an interrupt with no handler\n");     // short: a text is RAM here
+    Halt();
+}

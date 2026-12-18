@@ -1,0 +1,27 @@
+// A frequency meter: a pulse counter counts a pin's rises for a tenth of a
+// second at a time. To have something to measure, PWM drives the same pin
+// at 1,234 Hz, and the counter hears it through the chip's matrix of
+// pins: no wire.
+//
+//     clanker build examples/mcu/esp32-s3/frequency.clank --chip esp32s3 --elf frequency.elf
+//
+// To measure something else, take out the PwmOn line and wire the signal
+// (3.3 V at most) to GPIO 5.
+//
+// A counter here has 15 bits: past 32,766 it starts again from 0. A tenth
+// of a second keeps it under that up to 327 kHz.
+
+const int Pin = 5;
+const int Counter = 0;
+
+void Main() {
+    PwmOn(0, Pin, 1234);
+    PwmDuty(0, 32768);
+    CounterOn(Counter, Pin, Edge.Rising);
+    while (true) {
+        CounterClear(Counter);
+        DelayMs(100);
+        uint rises = CounterRead(Counter);
+        Print($"{rises * 10} Hz\n");
+    }
+}

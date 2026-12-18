@@ -1,0 +1,153 @@
+// LED strips (WS2812 and the like: one wire, 800,000 bits a second) on the
+// ESP32-S3: its RMT, a device that sends a list of "high for this long,
+// low for this long" out of a pin.
+//
+// A strip takes three bytes a LED, green, red, blue for most; StripSet
+// puts a colour where the strip wants it. A bit is 1.25 microseconds: high
+// for 0.4 of them for a 0, for 0.8 for a 1. A channel's memory holds 48
+// bits and goes round, and StripShow writes the next 24 while the other 24
+// go out, so it has 30 microseconds each time: an interrupt handler
+// shorter than that does not disturb a frame.
+//
+// One strip at a time, on any pin, on channel 0 to 3. The registers, their
+// bits and the order are ESP-IDF's (soc/rmt_reg.h, hal/rmt_ll.h,
+// esp_driver_rmt/src/rmt_tx.c).
+
+namespace Chip;
+
+registers RMT at 0x60016000 {
+    uint[4] TX_CONF0 at 0x20;   // a sending channel: bit 0 starts it; 1, 2 its memory from the start; 4 the
+                                // memory goes round; 6 the pin is driven when idle; 15:8 the clock divided by
+                                // this; 19:16 blocks of memory; 24 what was written here takes effect
+    uint[8] RX_CONF at 0x30;    // a listening channel's two registers, one after the other
+    uint[4] TX_STATUS at 0x50;
+    uint[4] RX_STATUS at 0x60;  // 9:0 where in the whole memory it writes next
+    uint INT_RAW at 0x70;       // a channel n: bit n its frame ended; 8 + n it sent half its memory;
+    uint INT_ENA at 0x78;       // 16 + n a listening channel heard the end
+    uint INT_CLR at 0x7C;       // written 1, taken back
+    uint[4] TX_LIM at 0xA0;     // after how many items "sent half" is said
+    uint[4] RX_LIM at 0xB0;
+    uint SYS_CONF at 0xC0;      // bit 0 the memory is written directly; 11:4 the clock divided by this + 1;
+                                // 25:24 which clock: 1 the bus's 80 MHz; 26 it runs
+    uint REF_CNT_RST at 0xC8;   // written 1, a channel's divider starts afresh
+}
+
+// The RMT's memory: 48 items a channel, the sending channels' first. An
+// item is high for 14:0 ticks (bit 15 the level) and then 30:16 ticks at
+// the level in bit 31; an item of no ticks ends a frame.
+registers RMT_RAM at 0x60016800 {
+    uint[384] ITEM at 0x000;
+}
+
+const int RmtChannels = 4;          // the sending ones
+
+static int stripChannel;
+static bool stripStopped;       // the item that ends the frame is written
+static uint stripEnded;         // when the last frame's last bit was out
+
+// The RMT's clock on and the device out of reset, once; its ticks are the
+// bus's, 12.5 nanoseconds.
+static void RmtOn() {
+    atomic {
+        if (!SYSTEM.PERIP_CLK_EN0.RMT_CLK_EN) {
+            SYSTEM.PERIP_CLK_EN0.RMT_CLK_EN = true;
+            SYSTEM.PERIP_RST_EN0.RMT_RST = true;
+            SYSTEM.PERIP_RST_EN0.RMT_RST = false;
+            RMT.SYS_CONF = 0x85040001;
+            RMT.INT_ENA = 0;
+        }
+    }
+}
+
+// The strip's data wire is this pin, low from now on; channel is 0 to 3.
+static void StripOn(int channel, int pin)
+    requires 0 <= channel && channel < RmtChannels
+    requires 0 <= pin && pin < Pins
+{
+    RmtOn();
+    stripChannel = channel;
+    RMT.REF_CNT_RST = (uint)1 << channel;
+    RMT.TX_CONF0[channel] = 0x10150;            // a tick is the clock's, one block, it goes round, idle is low
+    RMT.TX_CONF0[channel] |= 6;
+    RMT.TX_LIM[channel] = 24;
+    RMT.TX_CONF0[channel] |= 0x1000000;
+    PinThroughMatrix(pin);
+    GPIO.FUNC_OUT_SEL_CFG[pin].Write(OUT_SEL: (uint)(81 + channel), OEN_SEL: true);
+    if (pin < 32) GPIO.ENABLE_W1TS = (uint)1 << pin;
+    else GPIO.ENABLE1_W1TS = (uint)1 << (pin - 32);
+    stripEnded = Micros();
+}
+
+// A LED's colour, where the usual strip wants it.
+static void StripSet(ref byte[] colours, int led, byte red, byte green, byte blue)
+    requires 0 <= led && led < colours.Length
+{
+    int at = led * 3;
+    colours[at + 2] = blue;         // the last of the three first: its test is the others' too
+    colours[at] = green;
+    colours[at + 1] = red;
+}
+
+// The next items of the channel's memory from the frame's next bits, a
+// byte's highest bit first; after the frame's last, the item that ends it.
+// Says which bit is next after.
+static uint StripFill(in byte[] colours, uint bits, uint next, int from, int count)
+    requires 0 <= from && from <= 48
+    requires 0 <= count && count <= 48 - from
+{
+    int c = stripChannel;
+    if (c < 0 || c >= RmtChannels) return next;    // never: StripOn asked for one of the four; the loop needs no test
+    int at = c * 48 + from;
+    for (int i = at; i < at + count; i++) {
+        if (next < bits) {
+            uint b = colours[(int)(next >> 3)];
+            // High for 32 ticks and low for 68, or high for 64 and low for 36.
+            RMT_RAM.ITEM[i] = (b << (int)(next & 7) & 0x80) != 0 ? (uint)0x248040 : 0x448020;
+            next++;
+        } else {
+            RMT_RAM.ITEM[i] = 0;
+            stripStopped = true;
+            break;
+        }
+    }
+    return next;
+}
+
+// Sends the first bytes of an array, and returns when the last bit is out
+// and the wire low. It waits first, if the frame before ended less than
+// 300 microseconds ago: a strip takes a frame only after that.
+static void StripShowPart(in byte[] colours, uint count)
+    requires count <= (uint)colours.Length
+{
+    int c = stripChannel;
+    uint bits = count * 8;
+    uint ended = (uint)1 << c;
+    uint half = (uint)0x100 << c;
+    if (count == 0) return;
+    while (Micros() - stripEnded < 300) { }
+    stripStopped = false;
+    RMT.TX_CONF0[c] |= 6;
+    uint next = StripFill(colours, bits, 0, 0, 48);
+    RMT.INT_CLR = (uint)0x1111 << c;
+    RMT.TX_CONF0[c] |= 0x1000000;
+    RMT.TX_CONF0[c] |= 1;
+    // The channel says each time it has sent 24 items: those are written
+    // anew, the first 24 and the last 24 in turn.
+    int from = 0;
+    for (;;) {
+        uint raw = RMT.INT_RAW;
+        if ((raw & ended) != 0) break;
+        if ((raw & half) != 0) {
+            RMT.INT_CLR = half;
+            if (!stripStopped) next = StripFill(colours, bits, next, from, 24);
+            from = 24 - from;
+        }
+    }
+    RMT.INT_CLR = ended | half;
+    stripEnded = Micros();
+}
+
+// Sends an array: three bytes a LED.
+static void StripShow(in byte[] colours) {
+    StripShowPart(colours, (uint)colours.Length);
+}

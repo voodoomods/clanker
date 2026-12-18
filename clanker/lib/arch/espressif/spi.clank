@@ -1,0 +1,170 @@
+// SPI2 and SPI3 of the Espressif chips, the ESP32-S3's and the ESP32-P4's,
+// as the side that gives the clock: their registers are the same. (The
+// chips' other SPIs are the flash's.) What differs is in each chip's
+// spi.clank: the clocks and the reset (SpiClocks, SpiOff), the SPI's own
+// clock (SpiClockHz), and the pins (SpiPins).
+//
+// Eight bits at a time, the most significant first. The device's select
+// line is a pin of the program's (PinOut, PinLow, PinHigh). The clock is
+// SpiClockHz, or that divided by 2 to 1,024. Up to 64 bytes go out in one
+// piece with no pause between them. The registers, their bits and the
+// order of the steps are ESP-IDF 6.1's (soc/spi_reg.h, hal/spi_ll.h,
+// spi_hal.c, spi_hal_iram.c), the same for both chips.
+
+namespace Chip;
+
+registers Spi {
+    uint CMD at 0x00 {
+        bool UPDATE at 23;      // written 1: the settings reach the part that runs on the SPI clock; 0 when done
+        bool USR at 24;         // written 1: go; 0 when done
+    }
+    uint CTRL at 0x08;
+    uint CLOCK at 0x0C {
+        uint CLKCNT_L at 5:0;   // as CLKCNT_N
+        uint CLKCNT_H at 11:6;  // half of CLKCNT_N: where the clock falls
+        uint CLKCNT_N at 17:12; // the second divider, less 1
+        uint CLKDIV_PRE at 21:18;       // the first divider, less 1
+        bool CLK_EQU_SYSCLK at 31;      // undivided
+    }
+    uint USER at 0x10 {
+        bool DOUTDIN at 0;      // out and in at once
+        bool CK_OUT_EDGE at 9;  // with CK_IDLE_EDGE, the mode
+        bool USR_MOSI at 27;    // bytes go out
+        bool USR_MISO at 28;    // bytes come in
+    }
+    uint MS_DLEN at 0x1C;       // how many bits, less 1
+    uint MISC at 0x20 {
+        uint CS_DIS at 5:0;     // its own select lines: 1 is unused
+        bool CK_IDLE_EDGE at 29;        // the clock rests high
+    }
+    uint DMA_CONF at 0x30 {
+        bool DMA_RX_ENA at 27;  // a DMA channel takes what comes in
+        bool DMA_TX_ENA at 28;  // one gives what goes out
+        bool RX_AFIFO_RST at 29;
+        bool BUF_AFIFO_RST at 30;
+        bool DMA_AFIFO_RST at 31;
+    }
+    uint DMA_INT_CLR at 0x38;
+    uint DMA_INT_RAW at 0x3C;   // bit 12: the bits asked for have all gone
+    uint[16] W at 0x98;         // the bytes: the first is the low byte of W[0]
+    uint SLAVE at 0xE0;
+    uint CLK_GATE at 0xE8 {     // the S3's: the P4 gives its SPIs their clocks in HP_SYS_CLKRST
+        bool CLK_EN at 0;
+        bool MST_CLK_ACTIVE at 1;
+        bool MST_CLK_SEL at 2;  // 80 MHz, not the crystal's 40
+    }
+}
+
+// On, at the fastest clock that is not over hz (SpiHz says which), in
+// mode 0: the clock rests low and a bit is read on its first edge.
+static void SpiOn(Spi s, uint hz)
+    requires hz > 0
+{
+    SpiClocks(s);
+    s.SLAVE = 0;
+    s.USER.Write(DOUTDIN: true, USR_MOSI: true, USR_MISO: true);
+    s.DMA_CONF = 0;
+    s.CTRL = 0;
+    s.MISC.Write(CS_DIS: 0x3F);
+    if (hz >= SpiClockHz) {
+        s.CLOCK.Write(CLK_EQU_SYSCLK: true);
+    } else {
+        // The pair of dividers that comes nearest from below: the second is
+        // 2 to 64, the first 1 to 16.
+        uint best = 0;
+        uint bestFirst = 16;
+        uint bestSecond = 64;
+        for (uint second = 2; second <= 64; second++) {
+            uint first = (uint)(((ulong)SpiClockHz + (ulong)second * hz - 1) / ((ulong)second * hz));
+            if (first > 16) continue;
+            uint got = SpiClockHz / (first * second);
+            if (got >= best) {
+                best = got;
+                bestFirst = first;
+                bestSecond = second;
+            }
+        }
+        s.CLOCK.Write(CLKCNT_L: bestSecond - 1, CLKCNT_H: bestSecond / 2 - 1, CLKCNT_N: bestSecond - 1,
+                      CLKDIV_PRE: bestFirst - 1);
+    }
+    s.MS_DLEN = 7;
+    s.CMD.UPDATE = true;
+    while (s.CMD.UPDATE) { }
+}
+
+// The clock it has.
+static uint SpiHz(Spi s) {
+    if (s.CLOCK.CLK_EQU_SYSCLK) return SpiClockHz;
+    return SpiClockHz / ((s.CLOCK.CLKDIV_PRE + 1) * (s.CLOCK.CLKCNT_N + 1));
+}
+
+// The mode, 0 to 3: 2 and 3 rest the clock high, 1 and 3 read a bit on its
+// second edge.
+static void SpiMode(Spi s, int mode) {
+    s.USER.CK_OUT_EDGE = mode == 1 || mode == 2;
+    s.MISC.CK_IDLE_EDGE = mode >= 2;
+    s.CMD.UPDATE = true;
+    while (s.CMD.UPDATE) { }
+}
+
+// Sends the bits in W and waits for the last.
+static void SpiGo(Spi s, uint bits) {
+    s.MS_DLEN = bits - 1;
+    s.DMA_CONF.BUF_AFIFO_RST = true;
+    s.DMA_CONF.BUF_AFIFO_RST = false;
+    s.DMA_CONF.RX_AFIFO_RST = true;
+    s.DMA_CONF.RX_AFIFO_RST = false;
+    s.CMD.UPDATE = true;
+    while (s.CMD.UPDATE) { }
+    s.CMD.USR = true;
+    while (s.CMD.USR) { }
+}
+
+// One byte out, and the one that came in meanwhile.
+static byte SpiByte(Spi s, byte b) {
+    s.W[0] = b;
+    SpiGo(s, 8);
+    return (byte)s.W[0];
+}
+
+// Sends the first array while filling the second with what comes in: as
+// many bytes as the shorter has, 64 at a time with no pause inside.
+static void SpiSwap(Spi s, in byte[] send, ref byte[] take) {
+    int n = send.Length < take.Length ? send.Length : take.Length;
+    int at = 0;
+    while (at < n) {
+        int part = n - at < 64 ? n - at : 64;
+        for (int i = 0; i < part; i += 4) {
+            uint word = 0;
+            for (int k = 0; k < 4 && i + k < part; k++) word |= (uint)send[at + i + k] << k * 8;
+            s.W[i >> 2] = word;
+        }
+        SpiGo(s, (uint)part * 8);
+        for (int i = 0; i < part; i += 4) {
+            uint word = s.W[i >> 2];
+            for (int k = 0; k < 4 && i + k < part; k++) take[at + i + k] = (byte)(word >> k * 8);
+        }
+        at += part;
+    }
+}
+
+// Sends every byte, 64 at a time with no pause inside; what comes in
+// meanwhile is dropped.
+static void SpiSend(Spi s, in byte[] bytes) {
+    int at = 0;
+    while (at < bytes.Length) {
+        int part = bytes.Length - at < 64 ? bytes.Length - at : 64;
+        for (int i = 0; i < part; i += 4) {
+            uint word = 0;
+            for (int k = 0; k < 4 && i + k < part; k++) word |= (uint)bytes[at + i + k] << k * 8;
+            s.W[i >> 2] = word;
+        }
+        SpiGo(s, (uint)part * 8);
+        at += part;
+    }
+}
+
+// Fills the array with what comes in while as many zeros go out.
+static void SpiTake(Spi s, ref byte[] into) {
+    for (int i = 0; i < into.Length; i++) into[i] = SpiByte(s, 0);
+}

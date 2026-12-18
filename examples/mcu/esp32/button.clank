@@ -1,0 +1,73 @@
+// The BOOT button: the LED is lit while it is held, and each press is
+// counted on the console with how long it lasted.
+//
+//     clanker build examples/mcu/esp32/button.clank --board freenove-esp32-wrover --elf button.elf
+//     clanker build examples/mcu/esp32/button.clank --board nodemcu-32s --elf button.elf
+//
+// `Button` is the board's name for BOOT, GPIO 0, which joins the pin to
+// ground while pressed. The pin is held up by the chip's pull-up, falls
+// when the button goes down and rises when it is let go. PinWatch asks
+// for the pins' interrupt on both changes, and in the handler PinEdge
+// says which it was. (Hold BOOT while the board starts and the chip waits
+// for a new firmware instead: press it once the program is running.)
+//
+// A button's contacts bounce: one press closes and opens them several
+// times in a millisecond or two, and so does letting go. Each bounce is a
+// fall and a rise of its own. The handler counts a press only when the
+// pin stayed down for 30 milliseconds, so a bounce is a press too short
+// to count.
+//
+// Main sleeps until the handler has left it something. The look and the
+// sleep are in one `atomic` block, so a change that comes between the
+// two ends the sleep and is not missed.
+
+const uint Bounce = 30000;          // microseconds
+
+static bool down;                   // the button is held
+static uint downAt;                 // when it went down, by the microsecond clock
+static uint heldFor;                // how long the last press lasted, in microseconds
+static uint presses;
+
+[Interrupt(IrqPins)]
+void OnButton() {
+    uint now = Micros();
+    switch (PinEdge(Button)) {
+        case Edge.Falling:
+            down = true;
+            downAt = now;
+        case Edge.Rising:
+            if (down && now - downAt >= Bounce) {
+                heldFor = now - downAt;
+                presses++;
+            }
+            down = false;
+        default:                    // another pin's change, or none
+    }
+}
+
+static void Light(bool on) {
+    PinSet(Led, on != LedLitLow);
+}
+
+void Main() {
+    PinOut(Led);
+    Light(false);
+    PinIn(Button, Pull.Up);
+    PinWatch(Button, Edge.Both);
+    Print("hold BOOT, then let go\n");
+    bool lit = false;
+    uint shown = 0;
+    while (true) {
+        atomic {
+            while (down == lit && presses == shown) Wait();
+        }
+        if (down != lit) {
+            lit = down;
+            Light(lit);
+        }
+        if (presses != shown) {
+            shown = presses;
+            Print($"press {shown}: held {heldFor / 1000} ms\n");
+        }
+    }
+}

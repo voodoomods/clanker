@@ -1,0 +1,256 @@
+// The ESP8266's pins: GPIO 0 to 16.
+//
+// GPIO 0 to 15 are alike: each can drive, read, be pulled up, and ask for
+// an interrupt when it changes. GPIO 16 is in the chip's low-power part:
+// it drives and reads, can be pulled down and not up, and has no
+// interrupt.
+//
+// Not every pin is free on a module. GPIO 6 to 11 are the flash chip's
+// (on most modules 9 and 10 too): leave them alone. GPIO 1 and 3 are the
+// console. GPIO 0, 2 and 15 say how the chip starts: a board holds 0 and
+// 2 up and 15 down, and what is wired to them must let it.
+//
+// The registers and their offsets are the ones Espressif's SDK uses
+// (gpio_register.h, pin_mux_register.h, eagle_soc.h).
+
+namespace Chip;
+
+enum Pull : byte { None, Up, Down }
+
+// Which change of a pin asks for the interrupt (PinWatch).
+enum Edge : byte { None = 0, Rising = 1, Falling = 2, Both = 3 }
+
+const int Pins = 17;                // GPIO0 to GPIO16
+const int PinLowPower = 16;         // the one in the low-power part
+
+registers GPIO at 0x60000300 {
+    uint OUT at 0x00;           // what each pin drives
+    uint OUT_SET at 0x04;       // a 1 makes that pin's bit 1
+    uint OUT_CLR at 0x08;       // a 1 makes it 0
+    uint ENABLE at 0x0C;        // which pins drive
+    uint ENABLE_SET at 0x10;
+    uint ENABLE_CLR at 0x14;
+    uint IN at 0x18;            // what each pin reads
+    uint STATUS at 0x1C;        // which pins ask for the interrupt
+    uint STATUS_SET at 0x20;
+    uint STATUS_CLR at 0x24;    // a 1 takes that pin's request back
+    uint[16] PIN at 0x28 {
+        bool OPEN_DRAIN at 2;   // the pin only pulls low
+        uint INT_TYPE at 9:7;   // 0 none, 1 rising, 2 falling, 3 both
+    }
+}
+
+// A word for each pin: what it is wired to inside the chip, and its pull.
+// They are in the chip's own order, not the pins': MuxOf.
+registers IO_MUX at 0x60000800 {
+    uint CONF at 0x00;
+    uint[16] PIN at 0x04 {
+        uint FUNCTION_LOW at 5:4;       // the function's two low bits
+        bool PULL_UP at 7;
+        bool FUNCTION_HIGH at 8;        // and its third
+    }
+}
+
+const byte[16] MuxOf = { 12, 5, 13, 4, 14, 15, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3 };
+
+// GPIO 16's own registers, in the low-power part.
+registers RTC_GPIO at 0x60000700 {
+    uint OUT at 0x68;           // bit 0: what it drives
+    uint ENABLE at 0x74;        // bit 0: it drives
+    uint IN at 0x8C;            // bit 0: what it reads
+    uint CONF at 0x90;          // bit 0: 0 for a pin of the program's
+    uint PAD at 0xA0 {
+        uint FUNCTION_LOW at 1:0;       // 1: a pin of the program's
+        bool PULL_DOWN at 3;
+        bool FUNCTION_HIGH at 6;
+    }
+}
+
+// The function that makes each of GPIO 0 to 15 a pin of the program's.
+static uint PinFunction(int pin) {
+    if (pin == 0 || pin == 2 || pin == 4 || pin == 5) return 0;
+    return 3;
+}
+
+// The pin's wiring and pull, changed in one step (GPIO 0 to 15).
+static void PinMux(int pin, uint function, Pull pull)
+    requires 0 <= pin && pin < PinLowPower
+    requires function < 8
+    requires pull != Pull.Down
+{
+    atomic {
+        IO_MUX.PIN[MuxOf[pin]].Update(FUNCTION_LOW: function & 3, FUNCTION_HIGH: function >= 4,
+                                      PULL_UP: pull == Pull.Up);
+    }
+}
+
+// The pin drives what PinHigh, PinLow, PinSet and PinToggle say: low until
+// one of them says otherwise.
+static void PinOut(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (pin == PinLowPower) {
+        atomic {
+            RTC_GPIO.PAD.Update(FUNCTION_LOW: 1, FUNCTION_HIGH: false, PULL_DOWN: false);
+            RTC_GPIO.CONF &= ~(uint)1;
+            RTC_GPIO.ENABLE |= 1;
+        }
+        return;
+    }
+    PinMux(pin, PinFunction(pin), Pull.None);
+    GPIO.ENABLE_SET = (uint)1 << pin;
+}
+
+// The pin is read, and held up if nothing drives it (GPIO 16: held down;
+// the chip has no other pull for either).
+static void PinIn(int pin, Pull pull)
+    requires 0 <= pin && pin < Pins
+    requires pull != Pull.Down || pin == PinLowPower
+    requires pull != Pull.Up || pin != PinLowPower
+{
+    if (pin == PinLowPower) {
+        atomic {
+            RTC_GPIO.PAD.Update(FUNCTION_LOW: 1, FUNCTION_HIGH: false, PULL_DOWN: pull == Pull.Down);
+            RTC_GPIO.CONF &= ~(uint)1;
+            RTC_GPIO.ENABLE &= ~(uint)1;
+        }
+        return;
+    }
+    GPIO.ENABLE_CLR = (uint)1 << pin;
+    PinMux(pin, PinFunction(pin), pull == Pull.Up ? Pull.Up : Pull.None);
+}
+
+// The pull alone, whatever the pin is: an input, or a device's.
+static void PinPull(int pin, Pull pull)
+    requires 0 <= pin && pin < Pins
+    requires pull != Pull.Down || pin == PinLowPower
+    requires pull != Pull.Up || pin != PinLowPower
+{
+    atomic {
+        if (pin == PinLowPower) RTC_GPIO.PAD.PULL_DOWN = pull == Pull.Down;
+        else IO_MUX.PIN[MuxOf[pin]].PULL_UP = pull == Pull.Up;
+    }
+}
+
+// The pin only pulls low: its high is let go, for a pull or another chip
+// to raise (or not: several chips can share such a wire).
+static void PinOpenDrain(int pin, bool on)
+    requires 0 <= pin && pin < PinLowPower
+{
+    atomic {
+        GPIO.PIN[pin].OPEN_DRAIN = on;
+    }
+}
+
+// The pin belongs to the device wired to it: which is a number from 0 to
+// 4 that the chip's data sheet gives for each pin.
+static void PinTo(int pin, uint function)
+    requires 0 <= pin && pin < PinLowPower
+    requires function < 8
+{
+    atomic {
+        IO_MUX.PIN[MuxOf[pin]].Update(FUNCTION_LOW: function & 3, FUNCTION_HIGH: function >= 4);
+    }
+}
+
+static void PinHigh(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (pin == PinLowPower) {
+        atomic { RTC_GPIO.OUT |= 1; }
+        return;
+    }
+    GPIO.OUT_SET = (uint)1 << pin;
+}
+
+static void PinLow(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (pin == PinLowPower) {
+        atomic { RTC_GPIO.OUT &= ~(uint)1; }
+        return;
+    }
+    GPIO.OUT_CLR = (uint)1 << pin;
+}
+
+static void PinSet(int pin, bool high)
+    requires 0 <= pin && pin < Pins
+{
+    if (high) PinHigh(pin);
+    else PinLow(pin);
+}
+
+// The other level. The chip has no register that does it: this reads what
+// the pin drives and writes the opposite, each write changing this pin
+// alone.
+static void PinToggle(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    uint drives = pin == PinLowPower ? RTC_GPIO.OUT & 1 : GPIO.OUT >> pin & 1;
+    if (drives != 0) PinLow(pin);
+    else PinHigh(pin);
+}
+
+// What the pin reads: an output reads what it drives.
+static bool PinRead(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (pin == PinLowPower) return (RTC_GPIO.IN & 1) != 0;
+    return (GPIO.IN >> pin & 1) != 0;
+}
+
+// From now on those changes of the pin ask for the interrupt IrqPins,
+// which all the pins share. The handler calls PinChanged for each pin it
+// watches. (GPIO 16 has no interrupt.)
+static void PinWatch(int pin, Edge edge)
+    requires 0 <= pin && pin < PinLowPower
+    requires edge != Edge.None
+{
+    atomic {
+        GPIO.PIN[pin].INT_TYPE = (uint)edge;
+        GPIO.STATUS_CLR = (uint)1 << pin;       // a change from before now doesn't count
+    }
+    InterruptOn(IrqPins);
+}
+
+static void PinUnwatch(int pin)
+    requires 0 <= pin && pin < PinLowPower
+{
+    atomic {
+        GPIO.PIN[pin].INT_TYPE = 0;
+        GPIO.STATUS_CLR = (uint)1 << pin;
+    }
+}
+
+// For the handler: whether this pin's change is what asked. It takes the
+// request back, so the next change asks again.
+static bool PinChanged(int pin)
+    requires 0 <= pin && pin < PinLowPower
+{
+    uint bit = (uint)1 << pin;
+    if ((GPIO.STATUS & bit) == 0) return false;
+    GPIO.STATUS_CLR = bit;
+    return true;
+}
+
+// For the handler: which change of this pin asked, Edge.None when none
+// did. Like PinChanged it takes the request back. The chip keeps one
+// request for a pin, not which change made it: a pin watched for one kind
+// of change gives that kind, and a pin watched for both gives the one
+// that fits what the pin reads now. Two changes before the handler ran
+// are one request.
+//
+//     switch (PinEdge(Button)) {
+//         case Edge.Falling: pressed++;
+//         case Edge.Rising: released++;
+//         default:
+//     }
+static Edge PinEdge(int pin)
+    requires 0 <= pin && pin < PinLowPower
+{
+    if (!PinChanged(pin)) return Edge.None;
+    uint kind = GPIO.PIN[pin].INT_TYPE;
+    if (kind == 1) return Edge.Rising;
+    if (kind == 2) return Edge.Falling;
+    return PinRead(pin) ? Edge.Rising : Edge.Falling;
+}

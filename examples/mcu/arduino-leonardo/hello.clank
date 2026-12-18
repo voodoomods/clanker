@@ -1,0 +1,29 @@
+// Hello over the Leonardo's own USB: the board says what it is, and
+// counts to five.
+//
+//     clanker build examples/mcu/arduino-leonardo/hello.clank --board arduino-leonardo --set console_wait=open --elf hello.elf
+//
+// The Leonardo has no USB chip of its own beside the processor: the
+// ATmega32U4 is the USB device, and a clanker program on it is a serial
+// port to the computer. The library answers the computer's questions in
+// two interrupt handlers of its own, whatever Main is doing.
+//
+// Nothing is sent until a program on the computer has the port open:
+// what is printed before that is dropped, as it is when the board runs
+// from a charger. This program prints once, as it starts, so it is built
+// with `--set console_wait=open`: the firmware then waits for the port to
+// be opened before Main runs. Open the port the board shows up as, at
+// any speed but 1,200 baud: 1,200 is how the computer asks for the boot
+// loader.
+//
+// `$"..."` puts values in a text; the compiler turns it into one Print
+// call for each piece. On this chip texts in quotes are kept in RAM,
+// where the 2.5 KB of variables and stack are too.
+
+void Main() {
+    Print("hello from an ATmega32U4\n");
+    Print($"its clock is {ClockHz / 1000000} MHz\n");
+    for (byte i = 1; i <= 5; i++) {
+        Print($"{i}\n");
+    }
+}

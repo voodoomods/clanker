@@ -1,0 +1,1159 @@
+// A language model's arithmetic, for any GPU clanker writes code for.
+//
+// One token's way through a layer is eleven kernels, run one after another
+// from a list the engine records once (engine.py). What they pass on:
+//
+//   h       the stream every layer adds to: [token][embd]
+//   x       the input of a matrix, in blocks of 32 numbers, and `sums` with
+//           each block's sum; or `ints`, the same in whole numbers: see Pack
+//   parts   what a matrix gives: [token][slice][rows]. A matrix is cut into
+//           slices of its columns, so that there is work for the whole GPU;
+//           whoever reads the result adds the slices up (Whole)
+//
+// How a matrix lies in memory is the point of this file. A GPU runs 32 items
+// side by side, and is fast when they read 32 neighbouring numbers. So 32
+// rows are laid side by side, a strip: item r of a group does row r of its
+// strip, with its 32 weights of a block side by side, and the 32 of them read
+// whole cache lines, each weight of the model once. All 32 want the same numbers
+// of x, which is one read for all.
+// Four strips go together. A prompt's tokens go through many at a time, and then
+// each weight is taken apart once and used for 32 of them, or 64: see "a prompt"
+// below, and tensor.clank.
+//
+// The sizes are written so that the compiler can see that no index leaves its
+// array: a loop's end is the least of what it should do and what is there.
+// Where that is proven nothing is checked while the GPU runs.
+
+namespace Llm;
+
+// ---- matrices ----------------------------------------------------------
+
+// What the slices of a matrix add up to, for one row: `parts` has `tall`
+// rows of numbers, and the slices of this token are those from `from` on.
+// Where there are more than three they are a multiple of four, and four are
+// read at once: a GPU waits as long for four numbers as for one.
+float Whole(in float[] parts, int tall, int rows, int from, int slices, int row)
+    requires rows >= 1 && row >= 0 && row < rows && tall >= 1 && (long)tall * rows <= parts.Length {
+    int at = Max(from, 0);
+    int n = Min(slices, tall - at);
+    float sum = 0.0f;
+    if (n < 4) {
+        for (int s = 0; s < n; s++) {
+            int y = at + s;
+            sum += parts[y * rows + row];
+        }
+        return sum;
+    }
+    int end = n - 3;
+    for (int s = 0; s < end; s += 4) {
+        int y = at + s;
+        int y1 = y + 1, y2 = y + 2, y3 = y + 3;
+        float a = parts[y * rows + row], b = parts[y1 * rows + row];
+        float c = parts[y2 * rows + row], d = parts[y3 * rows + row];
+        sum += (a + b) + (c + d);
+    }
+    return sum;
+}
+
+// 4 bits a weight. 32 weights of a row are a block: four words, and a scale.
+// A word has eight neighbours: weight c in bits 4c to 4c + 3, 0 to 15, which
+// means itself less 8. The 8 is taken off all at once: the sum of weight * x,
+// less 8 times the sum of x, which x's maker has left in sums.
+//
+// wide: blocks in a row. blocks: those of all the fours of strips. tall, rows: of parts.
+[Kernel(32, 1)]
+void Mat4(int wide, int slices, int blocks, int xblocks, int rows, in uint[] words, in ushort[] scales,
+          in float[] x, in float[] sums, ref float[] parts)
+    requires wide >= 1 && slices >= 1 && blocks >= 1 && xblocks >= 1
+        && (long)blocks * 512 <= words.Length && (long)blocks * 128 <= scales.Length
+        && (long)xblocks * 32 <= x.Length && xblocks <= sums.Length {
+    int each = (wide + slices - 1) / slices, r = LocalX(), s = GroupX() & 3;
+    int q0 = Max(GroupY() * each, 0);
+    int b0 = Max(GroupX() / 4 * wide + q0, 0);
+    int n = Min(Min(Min(each, wide - q0), blocks - b0), xblocks - q0);
+    float sum = 0.0f;
+    for (int i = 0; i < n; i++) {
+        int block = b0 + i, q = q0 + i;
+        float part = -8.0f * sums[q];
+        uint[4] word;
+        for (int w = 0; w < 4; w++) word[w] = words[block * 512 + (s * 128 + (r * 4 + w))];
+        for (int w = 0; w < 4; w++)
+            for (int c = 0; c < 8; c++) part += x[q * 32 + (w * 8 + c)] * (float)((word[w] >> (c * 4)) & 15);
+        sum += part * FromHalf(scales[block * 128 + (s * 32 + r)]);
+    }
+    parts[GroupY() * rows + ItemX()] = sum;
+}
+
+// The same with the input in whole numbers (Pack), for a GPU with an instruction
+// for four products of bytes and their sum (Dot4): a quarter of the arithmetic.
+// It is the energy that counts. One token's matrices wait for the GPU's memory,
+// and a laptop's GPU that spends its watts on arithmetic has its memory slowed.
+// A block's sum is exact: 32 * 15 * 16,256 is far inside an int.
+//
+// An item does a row of each of the four strips, for the same reason: the numbers
+// of x it loads are four times the bytes of a row's weights, and do for four rows.
+// (An AMD GPU is faster with a row an item: more of them wait for memory at once.)
+[Kernel(32, 1)]
+void Mat4Dots(int wide, int slices, int blocks, int xblocks, int rows, in uint[] words, in ushort[] scales,
+              in uint[] ints, in float[] sums, ref float[] parts)
+    requires wide >= 1 && slices >= 1 && blocks >= 1 && xblocks >= 1
+        && (long)blocks * 512 <= words.Length && (long)blocks * 128 <= scales.Length
+        && (long)xblocks * 16 <= ints.Length && (long)xblocks * 2 <= sums.Length {
+    int each = (wide + slices - 1) / slices, r = LocalX();
+    int q0 = Max(GroupY() * each, 0);
+    int b0 = Max(GroupX() * wide + q0, 0);
+    int n = Min(Min(Min(each, wide - q0), blocks - b0), xblocks - q0);
+    float[4] sum;
+    for (int i = 0; i < n; i++) {
+        int block = b0 + i, q = q0 + i;
+        uint[16] word;
+        for (int j = 0; j < 4; j++)
+            for (int w = 0; w < 4; w++) word[j * 4 + w] = words[block * 512 + (j * 128 + (r * 4 + w))];
+        uint[16] v;
+        for (int k = 0; k < 16; k++) v[k] = ints[q * 16 + k];
+        float unit = sums[q * 2];
+        int less = (int)sums[q * 2 + 1] * 8;
+        for (int j = 0; j < 4; j++) {
+            int low = 0, high = 0;
+            for (int w = 0; w < 4; w++) {
+                uint a = word[j * 4 + w] & 0x0F0F0F0F, b = word[j * 4 + w] >> 4 & 0x0F0F0F0F;
+                low = Dot4(v[w * 2 + 1], b, Dot4(v[w * 2], a, low));
+                high = Dot4(v[w * 2 + 9], b, Dot4(v[w * 2 + 8], a, high));
+            }
+            sum[j] += (float)(high * 128 + low - less) * unit * FromHalf(scales[block * 128 + (j * 32 + r)]);
+        }
+    }
+    for (int j = 0; j < 4; j++) parts[GroupY() * rows + (GroupX() * 128 + j * 32 + r)] = sum[j];
+}
+
+// 8 bits a weight: eight words a block, a byte for each weight, 128 more than it is.
+[Kernel(32, 1)]
+void Mat8(int wide, int slices, int blocks, int xblocks, int rows, in uint[] words, in ushort[] scales,
+          in float[] x, in float[] sums, ref float[] parts)
+    requires wide >= 1 && slices >= 1 && blocks >= 1 && xblocks >= 1
+        && (long)blocks * 1024 <= words.Length && (long)blocks * 128 <= scales.Length
+        && (long)xblocks * 32 <= x.Length && xblocks <= sums.Length {
+    int each = (wide + slices - 1) / slices, r = LocalX(), s = GroupX() & 3;
+    int q0 = Max(GroupY() * each, 0);
+    int b0 = Max(GroupX() / 4 * wide + q0, 0);
+    int n = Min(Min(Min(each, wide - q0), blocks - b0), xblocks - q0);
+    float sum = 0.0f;
+    for (int i = 0; i < n; i++) {
+        int block = b0 + i, q = q0 + i;
+        float part = -128.0f * sums[q];
+        uint[8] word;
+        for (int w = 0; w < 8; w++) word[w] = words[block * 1024 + (s * 256 + (r * 8 + w))];
+        for (int w = 0; w < 8; w++)
+            for (int c = 0; c < 4; c++) part += x[q * 32 + (w * 4 + c)] * (float)((word[w] >> (c * 8)) & 255);
+        sum += part * FromHalf(scales[block * 128 + (s * 32 + r)]);
+    }
+    parts[GroupY() * rows + ItemX()] = sum;
+}
+
+[Kernel(32, 1)]
+void Mat8Dots(int wide, int slices, int blocks, int xblocks, int rows, in uint[] words, in ushort[] scales,
+              in uint[] ints, in float[] sums, ref float[] parts)
+    requires wide >= 1 && slices >= 1 && blocks >= 1 && xblocks >= 1
+        && (long)blocks * 1024 <= words.Length && (long)blocks * 128 <= scales.Length
+        && (long)xblocks * 16 <= ints.Length && (long)xblocks * 2 <= sums.Length {
+    int each = (wide + slices - 1) / slices, r = LocalX();
+    int q0 = Max(GroupY() * each, 0);
+    int b0 = Max(GroupX() * wide + q0, 0);
+    int n = Min(Min(Min(each, wide - q0), blocks - b0), xblocks - q0);
+    float[4] sum;
+    for (int i = 0; i < n; i++) {
+        int block = b0 + i, q = q0 + i;
+        uint[32] word;
+        for (int j = 0; j < 4; j++)
+            for (int w = 0; w < 8; w++) word[j * 8 + w] = words[block * 1024 + (j * 256 + (r * 8 + w))];
+        uint[16] v;
+        for (int k = 0; k < 16; k++) v[k] = ints[q * 16 + k];
+        float unit = sums[q * 2];
+        int less = (int)sums[q * 2 + 1] * 128;
+        for (int j = 0; j < 4; j++) {
+            int low = 0, high = 0;
+            for (int w = 0; w < 8; w++) {
+                low = Dot4(v[w], word[j * 8 + w], low);
+                high = Dot4(v[w + 8], word[j * 8 + w], high);
+            }
+            sum[j] += (float)(high * 128 + low - less) * unit * FromHalf(scales[block * 128 + (j * 32 + r)]);
+        }
+    }
+    for (int j = 0; j < 4; j++) parts[GroupY() * rows + (GroupX() * 128 + j * 32 + r)] = sum[j];
+}
+
+// Reads a matrix's first words and does nothing with them. It is run beside
+// attention, which leaves a GPU's memory idle: what it has read is in the GPU's
+// cache when the matrix's turn comes. (A read nobody uses would not be there
+// at all. No weights are 0xFFFFFFFF in each word it goes through.)
+[Kernel(32)]
+void Ahead(int upto, in uint[] words, ref uint[] none) requires words.Length >= 4096 && none.Length >= 1 {
+    int groups = ItemsX() / 32, i = LocalX() * 8;
+    uint all = 0xFFFFFFFF;
+    for (int at = GroupX() * 4096; at < upto; at += groups * 4096) {
+        int q = Max(Min(at, words.Length - 4096), 0);
+        for (int k = 0; k < 16; k++) all &= words[q + k * 256 + i];
+    }
+    if (all == 0xFFFFFFFF) none[0] = all;
+}
+
+// ---- sums over a group --------------------------------------------------
+
+[Group] static float[256] lane;
+[Group] static float[1024] wide4;      // eight sums of 128 items
+[Group] static float[8192] wide8;      // and of 1,024
+
+// The sum of every item's v, for all the items of a group of 256.
+float SumAll(float v) {
+    int i = LocalX() & 255;
+    lane[i] = v;
+    Barrier();
+    for (int step = 64; step > 0; step >>= 2) {
+        if (i < step) lane[i] += lane[(i + step) & 255] + lane[(i + step * 2) & 255] + lane[(i + step * 3) & 255];
+        Barrier();
+    }
+    float all = lane[0];
+    Barrier();      // the next to use lane may not write before every item has read this
+    return all;
+}
+
+float MaxAll(float v) {
+    int i = LocalX() & 255;
+    lane[i] = v;
+    Barrier();
+    for (int step = 64; step > 0; step >>= 2) {
+        if (i < step) {
+            float most = lane[i];
+            for (int k = 1; k < 4; k++) {
+                float other = lane[(i + step * k) & 255];
+                most = other > most ? other : most;
+            }
+            lane[i] = most;
+        }
+        Barrier();
+    }
+    float all = lane[0];
+    Barrier();
+    return all;
+}
+
+// The largest of eight numbers, whatever their signs.
+float Largest(in float[8] v) {
+    float most = 0.0f;
+    for (int k = 0; k < 8; k++) {
+        float size = v[k] < 0.0f ? -v[k] : v[k];
+        most = size > most ? size : most;
+    }
+    return most;
+}
+
+// A block of a matrix's input in whole numbers: each is up to 16,256 (127 * 128)
+// times the block's unit, and is kept as high * 128 + low, two bytes with signs.
+// Word w of a row has eight weights, and they meet eight of these numbers:
+// ints[block * 16 + w * 2] and the word after it have their low bytes, those
+// eight words on the high ones, in the order of the weights. Those of a 4-bit
+// matrix (bits: 4) are taken apart as the even four and the odd, and an 8-bit
+// one's lie as they are.
+// Gives the eight's sum. down: 1 / the unit.
+int Pack(in float[8] v, float down, int block, int w, int bits, ref uint[] ints) requires block >= 0 && w >= 0 && w < 4 {
+    uint[2] low, high;
+    int sum = 0;
+    for (int j = 0; j < 4; j++) {
+        for (int half = 0; half < 2; half++) {
+            float x = bits == 8 ? v[half * 4 + j] : v[j * 2 + half];
+            int n = (int)Floor(x * down + 0.5f), up = n + 64 >> 7;
+            sum += n;
+            low[half] |= (uint)(n - up * 128 & 255) << (j * 8);
+            high[half] |= (uint)(up & 255) << (j * 8);
+        }
+    }
+    int at = Min(block, ints.Length / 16 - 1) * 16 + w * 2;
+    if (at >= 0) {
+        ints[at] = low[0];
+        ints[at + 1] = low[1];
+        ints[at + 8] = high[0];
+        ints[at + 9] = high[1];
+    }
+    return sum;
+}
+
+// Leaves number e of a token's input for the next matrix, and its block's sum.
+// Every item of a group calls it, each with the number after its neighbour's.
+// dots: 0 for floats; 4 or 8, the next matrix's bits, for whole numbers.
+void Leave(float v, int e, int cols, int dots, ref float[] x, ref uint[] ints, ref float[] sums) requires e >= 0 {
+    int i = LocalX(), w = i & 31, first = i & 224;
+    if (i < 256) lane[i & 255] = v;
+    Barrier();
+    if (w < 4 && e < cols) {
+        float[32] all;
+        for (int k = 0; k < 32; k++) all[k] = lane[first + k & 255];
+        if (dots == 0) {
+            float sum = 0.0f;
+            for (int k = 0; k < 8; k++) sum += (all[k] + all[k + 8]) + (all[k + 16] + all[k + 24]);
+            if (w == 0) sums[e / 32] = sum;
+        } else {
+            float most = 0.0f;
+            for (int k = 0; k < 32; k++) {
+                float size = all[k] < 0.0f ? -all[k] : all[k];
+                most = size > most ? size : most;
+            }
+            float down = most > 0.0f ? 16256.0f / most : 0.0f;
+            float[8] mine;
+            for (int k = 0; k < 8; k++)
+                mine[k] = w < 2 ? (w == 0 ? all[k] : all[k + 8]) : (w == 2 ? all[k + 16] : all[k + 24]);
+            Pack(mine, down, e / 32, w, dots, ref ints);
+            if (w == 0) {
+                float sum = 0.0f;
+                for (int k = 0; k < 32; k++) sum += Floor(all[k] * down + 0.5f);
+                int at = e / 32 * 2;
+                sums[at] = most * (1.0f / 16256.0f);
+                sums[at + 1] = sum;
+            }
+        }
+    }
+    if (dots == 0 && e < cols) x[e] = v;
+    Barrier();
+}
+
+// ---- the stream ---------------------------------------------------------
+
+// Adds what the last matrix gave to the stream (slices 0: there was none), and
+// gives the next one the stream with every token's mean square brought to 1.
+// An item does eight neighbours at a time, four items a block of 32.
+[Kernel(256, 1)]
+void Norm(int embd, int slices, int tall, int rows, int dots, float eps, in float[] parts, in float[] weight,
+          ref float[] h, ref float[] x, ref uint[] ints, ref float[] sums)
+    requires embd >= 1 && embd <= 65536 && embd <= weight.Length && embd <= rows && tall >= 1
+        && (long)tall * rows <= parts.Length && (long)ItemsY() * embd <= h.Length {
+    int token = GroupY(), i = LocalX();
+    int from = Max(token * slices, 0), n = Min(slices, tall - from);
+    float square = 0.0f;
+    float[8] held;          // an item's first eight, for the second loop
+    for (int e = i * 8; e < embd - 7; e += 2048) {
+        float[8] v;
+        for (int k = 0; k < 8; k++) {
+            int at = e + k;
+            v[k] = h[token * embd + at];
+        }
+        if (n < 4) {
+            for (int s = 0; s < n; s++) {
+                int y = from + s;
+                for (int k = 0; k < 8; k++) {
+                    int at = e + k;
+                    v[k] += parts[y * rows + at];
+                }
+            }
+        } else {                // a multiple of four: four at once, as in Whole
+            int end = n - 3;
+            for (int s = 0; s < end; s += 4) {
+                int y = from + s;
+                int y1 = y + 1, y2 = y + 2, y3 = y + 3;
+                float[32] p;
+                for (int k = 0; k < 8; k++) {
+                    int at = e + k;
+                    p[k] = parts[y * rows + at];
+                    p[8 + k] = parts[y1 * rows + at];
+                    p[16 + k] = parts[y2 * rows + at];
+                    p[24 + k] = parts[y3 * rows + at];
+                }
+                for (int k = 0; k < 8; k++) v[k] += (p[k] + p[8 + k]) + (p[16 + k] + p[24 + k]);
+            }
+        }
+        for (int k = 0; k < 8; k++) {
+            int at = e + k;
+            h[token * embd + at] = v[k];
+            square += v[k] * v[k];
+        }
+        if (e < 2048) for (int k = 0; k < 8; k++) held[k] = v[k];
+    }
+    float scale = InverseSqrt(SumAll(square) / (float)embd + eps);
+    for (int from8 = 0; from8 < embd; from8 += 2048) {
+        int e = from8 + i * 8;
+        float sum = 0.0f;
+        float[8] v;
+        if (e < embd - 7) {
+            for (int k = 0; k < 8; k++) {
+                int at = e + k;
+                v[k] = (from8 == 0 ? held[k] : h[token * embd + at]) * scale * weight[at];
+                if (dots == 0) x[at] = v[k];
+                sum += v[k];
+            }
+        }
+        float most = 0.0f;
+        if (dots != 0) {
+            lane[i] = Largest(v);
+            Barrier();
+            most = Max(Max(lane[i & 252], lane[i & 252 | 1]), Max(lane[i & 252 | 2], lane[i & 252 | 3]));
+            Barrier();
+            if (e < embd - 7) sum = (float)Pack(v, most > 0.0f ? 16256.0f / most : 0.0f, e / 32, i & 3, dots, ref ints);
+        }
+        lane[i] = sum;
+        Barrier();
+        if ((i & 3) == 0 && e < embd - 7) {
+            sum = (lane[i] + lane[(i + 1) & 255]) + (lane[(i + 2) & 255] + lane[(i + 3) & 255]);
+            int at = e / 32;
+            if (dots == 0) sums[at] = sum;
+            else {
+                sums[at * 2] = most * (1.0f / 16256.0f);
+                sums[at * 2 + 1] = sum;
+            }
+        }
+        Barrier();
+    }
+}
+
+// Whole for two rows of one token at once: a GPU waits as long for both as for one.
+void Both(in float[] parts, int tall, int rows, int from, int slices, int row, int other, ref float[2] sum)
+    requires rows >= 1 && row >= 0 && row < rows && other >= 0 && other < rows && tall >= 1
+        && (long)tall * rows <= parts.Length {
+    int at = Max(from, 0);
+    int n = Min(slices, tall - at);
+    if (n < 4) {
+        for (int s = 0; s < n; s++) {
+            int y = at + s;
+            sum[0] += parts[y * rows + row];
+            sum[1] += parts[y * rows + other];
+        }
+        return;
+    }
+    int end = n - 3;
+    for (int s = 0; s < end; s += 4) {
+        int y = at + s;
+        int y1 = y + 1, y2 = y + 2, y3 = y + 3;
+        float a = parts[y * rows + row], b = parts[y1 * rows + row];
+        float c = parts[y2 * rows + row], d = parts[y3 * rows + row];
+        float e = parts[y * rows + other], f = parts[y1 * rows + other];
+        float g = parts[y2 * rows + other], h = parts[y3 * rows + other];
+        sum[0] += (a + b) + (c + d);
+        sum[1] += (e + f) + (g + h);
+    }
+}
+
+// The gate of the feed-forward part: what its two matrices gave, which lie one
+// under the other as one, as silu(first) * second.
+[Kernel(32, 1)]
+void Gate(int ff, int slices, int tall, int rows, int dots, in float[] parts, ref float[] x, ref uint[] ints,
+          ref float[] sums)
+    requires ff >= 1 && ff <= 1 << 20 && ItemsX() <= ff && ff * 2 <= rows && tall >= 1
+        && (long)tall * rows <= parts.Length {
+    int token = GroupY(), e = ItemX();
+    float[2] gate;
+    Both(parts, tall, rows, token * slices, slices, e, ff + e, ref gate);
+    Leave(gate[0] / (1.0f + Exp(-gate[0])) * gate[1], e, ff, dots, ref x, ref ints, ref sums);
+}
+
+// ---- attention ----------------------------------------------------------
+
+// Turns each pair of a query's or a key's numbers by its token's place
+// (turns has the cosines and sines). A pair is two neighbours, or a number
+// and the one half a head further on: two families of models do it differently.
+float Turned(in float[] parts, in float[] bias, in float[] turns, int tall, int rows, int from, int slices,
+             int first, int d, int size, int place, bool neighbours)
+    requires size >= 2 && rows >= 1 && tall >= 1 && (long)tall * rows <= parts.Length {
+    int half = size / 2;
+    int pair = neighbours ? d >> 1 : d % half;
+    bool second = neighbours ? (d & 1) == 1 : d >= half;
+    int at = first + (neighbours ? d & ~1 : pair), other = at + (neighbours ? 1 : half);
+    float[2] two;
+    Both(parts, tall, rows, from, slices, at, other, ref two);
+    float a = two[0] + bias[at], b = two[1] + bias[other];
+    float c = turns[(place * half + pair) * 2], s = turns[(place * half + pair) * 2 + 1];
+    return second ? a * s + b * c : a * c - b * s;
+}
+
+// Takes the queries, keys and values out of what their matrix gave (one
+// matrix: queries' rows, then keys', then values'). The queries go on; keys and
+// values are kept, as halves, for this token and every later one. state[0] is
+// the place of the first token of this run.
+//
+// Two halves are read as one word, so what goes together lies in pairs. Keys:
+// [head][strip of 32 places][pair of numbers][32 places][2], for Score goes over
+// the places side by side. Values: [head][pair of places][number][2], for Blend
+// goes over the numbers. Queries: [token][head][number].
+[Kernel(32, 1)]
+void Keep(int heads, int few, int size, int ctx, int slices, int tall, int rows, int neighbours, in int[] state,
+          in float[] parts, in float[] bias, in float[] turns, ref ushort[] queries, ref ushort[] keys,
+          ref ushort[] values)
+    requires size >= 2 && rows >= 1 && tall >= 1 && (long)tall * rows <= parts.Length && state.Length >= 1 {
+    int token = GroupY(), row = ItemX(), place = state[0] + token, from = token * slices;
+    int all = heads * size, some = few * size;
+    if (row >= all + some * 2 || place >= ctx) return;
+    int d = row % size;
+    if (row < all) {
+        queries[token * all + row] = (ushort)ToHalf(Turned(parts, bias, turns, tall, rows, from, slices, row - d, d,
+                                                           size, place, neighbours != 0));
+        return;
+    }
+    if (row < all + some) {
+        int head = (row - all) / size;
+        float k = Turned(parts, bias, turns, tall, rows, from, slices, row - d, d, size, place, neighbours != 0);
+        keys[((head * (ctx / 32) + place / 32) * (size / 2) + d / 2) * 64 + place % 32 * 2 + d % 2] = (ushort)ToHalf(k);
+        return;
+    }
+    int head = (row - all - some) / size;
+    values[((head * (ctx / 2) + place / 2) * size + d) * 2 + place % 2] =
+        (ushort)ToHalf(Whole(parts, tall, rows, from, slices, row) + bias[row]);
+}
+
+// How well each query goes with each key so far: scores[token][head][place].
+[Kernel(32, 1, 1)]
+void Score(int heads, int few, int size, int ctx, int keyrows, in int[] state, in uint[] queries, in uint[] keys,
+           ref float[] scores)
+    requires few >= 1 && heads >= few && keyrows >= 1 && (long)keyrows * 32 <= keys.Length && state.Length >= 1 {
+    int token = GroupZ(), head = GroupY(), strip = GroupX(), r = LocalX();
+    if (strip * 32 > state[0] + token) return;
+    int two = size / 2, k0 = Max((head / Max(heads / few, 1) * (ctx / 32) + strip) * two, 0);
+    int q0 = Max((token * heads + head) * two, 0);
+    int n = Min(Min(two, keyrows - k0), queries.Length - q0);
+    if (n < 4) return;
+    int end = n - 3;
+    float sum = 0.0f;
+    for (int d = 0; d < end; d += 4) {
+        uint[4] q;
+        uint[4] k;
+        int kd = k0 + d, qd = q0 + d;
+        for (int j = 0; j < 4; j++) q[j] = queries[qd + j];
+        for (int j = 0; j < 4; j++) k[j] = keys[(kd + j) * 32 + r];
+        for (int j = 0; j < 4; j++)
+            sum += FromHalf(q[j]) * FromHalf(k[j]) + FromHalf(q[j] >> 16) * FromHalf(k[j] >> 16);
+    }
+    scores[(token * heads + head) * ctx + strip * 32 + r] = sum * InverseSqrt((float)size);
+}
+
+// The same for four queries' heads that share their keys, as they do in most
+// models: each key is read once for the four. Deep into a long text the
+// cache is larger than the GPU's own caches, and reading it is what takes the time.
+// An item does a quarter of a key's numbers for two places, 32 apart, so that the queries' numbers it has loaded
+// do for both, and four items' are added up: with few places the GPU has nothing else to do while a load is on its
+// way.
+[Kernel(128, 1, 1)]
+void Score4(int heads, int few, int size, int ctx, int keyrows, in int[] state, in uint[] queries, in uint[] keys,
+            ref float[] scores)
+    requires few >= 1 && heads >= few && keyrows >= 1 && (long)keyrows * 32 <= keys.Length && state.Length >= 1
+        && size >= 1 && size <= 1 << 16 {
+    int token = GroupZ(), head = GroupY() * 4, strip = GroupX() * 2, i = LocalX() & 127, r = i & 31, row = i >> 5;
+    if (strip * 32 > state[0] + token) return;
+    int two = size / 2, k0 = Max((head / Max(heads / few, 1) * (ctx / 32) + strip) * two, 0);
+    bool both = strip + 1 < ctx / 32;       // else there are no places after these 32
+    int k1 = both ? Max(k0 + two, 0) : k0;
+    int q0 = Max((token * heads + head) * two, 0);
+    int q1 = Max(q0 + two, 0), q2 = Max(q1 + two, 0), q3 = Max(q2 + two, 0), all = queries.Length;
+    int n = Min(Min(Min(Min(Min(Min(two, keyrows - k0), keyrows - k1), all - q0), all - q1), all - q2), all - q3);
+    if (n < 4) return;
+    int end = n - 3;
+    float[8] sum;
+    for (int d = row * 4; d < end; d += 16) {
+        uint[16] q;
+        uint[8] k;
+        int kd = k0 + d, ke = k1 + d, a = q0 + d, b = q1 + d, c = q2 + d, e = q3 + d;
+        for (int j = 0; j < 4; j++) q[j] = queries[a + j];
+        for (int j = 0; j < 4; j++) q[4 + j] = queries[b + j];
+        for (int j = 0; j < 4; j++) q[8 + j] = queries[c + j];
+        for (int j = 0; j < 4; j++) q[12 + j] = queries[e + j];
+        for (int j = 0; j < 4; j++) k[j] = keys[(kd + j) * 32 + r];
+        for (int j = 0; j < 4; j++) k[4 + j] = keys[(ke + j) * 32 + r];
+        for (int j = 0; j < 4; j++) {
+            float first = FromHalf(k[j]), second = FromHalf(k[j] >> 16);
+            float third = FromHalf(k[4 + j]), fourth = FromHalf(k[4 + j] >> 16);
+            for (int h = 0; h < 4; h++) {
+                float x = FromHalf(q[h * 4 + j]), y = FromHalf(q[h * 4 + j] >> 16);
+                sum[h] += x * first + y * second;
+                sum[4 + h] += x * third + y * fourth;
+            }
+        }
+    }
+    for (int h = 0; h < 8; h++) wide4[h * 128 + i] = sum[h];
+    Barrier();
+    float one = 0.0f, other = 0.0f;
+    for (int k = 0; k < 4; k++) {
+        one += wide4[row * 128 + k * 32 + r];
+        other += wide4[(row + 4) * 128 + k * 32 + r];
+    }
+    int at = (token * heads + head + row) * ctx + strip * 32 + r;
+    float scale = InverseSqrt((float)size);
+    scores[at] = one * scale;
+    if (both) scores[at + 32] = other * scale;
+}
+
+// The scores as shares of 1: e to each, over the sum of them all. Places that
+// are not there yet, up to a whole strip, get a share of 0. past: how many
+// tokens further on Blend may look, where it does several together.
+[Kernel(256, 1, 1)]
+void Share(int heads, int ctx, int past, in int[] state, ref float[] scores) requires state.Length >= 1 {
+    int token = GroupZ(), count = state[0] + token + 1, at = Max((token * heads + GroupY()) * ctx, 0);
+    int upto = Min(Min(Max(count + past, 0), ctx - 31) + 31 & ~31, scores.Length - at);
+    float most = -1.0e30f;
+    for (int p = LocalX(); p < upto; p += 256) if (p < count) most = scores[at + p] > most ? scores[at + p] : most;
+    most = MaxAll(most);
+    float sum = 0.0f;
+    for (int p = LocalX(); p < upto; p += 256) {
+        float e = p < count ? Exp(scores[at + p] - most) : 0.0f;
+        scores[at + p] = e;
+        sum += e;
+    }
+    float part = 1.0f / SumAll(sum);
+    for (int p = LocalX(); p < upto; p += 256) scores[at + p] *= part;
+}
+
+// The values so far, each by its share, added up: the input of the matrix that
+// ends attention. The 256 items of a group are eight rows of 32: each row does
+// an eighth of the places for the same 32 numbers.
+[Kernel(256, 1, 1)]
+void Blend(int heads, int few, int size, int ctx, int pairs, int dots, in int[] state, in float[] scores,
+           in uint[] values, ref float[] x, ref uint[] ints, ref float[] sums)
+    requires few >= 1 && heads >= few && size >= 1 && size <= 1 << 20 && pairs >= 1
+        && (long)pairs * size <= values.Length && state.Length >= 1 {
+    int token = GroupZ(), head = GroupY(), i = LocalX() & 255, d = Min(GroupX(), 1 << 20) * 32 + (i & 31);
+    if (d >= size) return;
+    int at = Max((token * heads + head) * ctx, 0), v0 = Max(head / Max(heads / few, 1) * (ctx / 2), 0);
+    int n = Min(Min(Min(state[0] + token + 1 + 31 & ~31, scores.Length - at), 1 << 28), (Min(pairs, 1 << 28) - v0) * 2);
+    float sum = 0.0f;
+    if (n >= 8) {
+        int end = n - 7;        // (1 << 28: a bound no text reaches, so that `p += 64` can't wrap)
+        for (int p = (i >> 5) * 8; p < end; p += 64) {
+            float[8] share;
+            uint[4] v;
+            int ap = at + p, vp = v0 + p / 2;
+            for (int j = 0; j < 8; j++) share[j] = scores[ap + j];
+            for (int j = 0; j < 4; j++) {
+                int y = vp + j;
+                v[j] = values[y * size + d];
+            }
+            for (int j = 0; j < 4; j++) sum += share[j * 2] * FromHalf(v[j]) + share[j * 2 + 1] * FromHalf(v[j] >> 16);
+        }
+    }
+    lane[i] = sum;
+    Barrier();
+    if (i < 32) {
+        sum = 0.0f;
+        for (int k = 0; k < 8; k++) sum += lane[k * 32 + i];
+    }
+    Barrier();
+    int all = heads * size;
+    Leave(sum, i < 32 ? Max(head * size + d, 0) : all, all, dots, ref x, ref ints, ref sums);
+}
+
+// The same for four heads that share their values, each value read once.
+// The 1,024 items of a group are 32 rows of 32, and an item does two numbers, 32
+// apart, so that the shares it has loaded do for both.
+[Kernel(1024, 1, 1)]
+void Blend4(int heads, int few, int size, int ctx, int pairs, int dots, in int[] state, in float[] scores,
+            in uint[] values, ref float[] x, ref uint[] ints, ref float[] sums)
+    requires few >= 1 && heads >= few && size >= 1 && size <= 1 << 20 && pairs >= 1
+        && ctx >= 1 && ctx <= 1 << 24 && (long)pairs * size <= values.Length && state.Length >= 1 {
+    int token = GroupZ(), head = GroupY() * 4, i = LocalX() & 1023, d = Min(GroupX(), 1 << 20) * 64 + (i & 31), d2 = d + 32;
+    if (d2 >= size) return;
+    int s0 = Max((token * heads + head) * ctx, 0), v0 = Max(head / Max(heads / few, 1) * (ctx / 2), 0);
+    int s1 = Max(s0 + ctx, 0), s2 = Max(s1 + ctx, 0), s3 = Max(s2 + ctx, 0), there = scores.Length;
+    int n = Min(state[0] + token + 1 + 31 & ~31, (Min(pairs, 1 << 28) - v0) * 2);
+    n = Min(Min(Min(Min(n, there - s0), there - s1), there - s2),
+                there - s3);
+    float[8] sum;
+    if (n >= 8) {
+        int end = Min(n - 7, 1 << 28);
+        for (int p = (i >> 5) * 8; p < end; p += 256) {
+            float[32] share;
+            uint[8] v;
+            int a = s0 + p, b = s1 + p, c = s2 + p, e = s3 + p, vp = v0 + p / 2;
+            for (int j = 0; j < 8; j++) share[j] = scores[a + j];
+            for (int j = 0; j < 8; j++) share[8 + j] = scores[b + j];
+            for (int j = 0; j < 8; j++) share[16 + j] = scores[c + j];
+            for (int j = 0; j < 8; j++) share[24 + j] = scores[e + j];
+            for (int j = 0; j < 4; j++) {
+                int y = vp + j;
+                v[j] = values[y * size + d];
+                v[4 + j] = values[y * size + d2];
+            }
+            for (int j = 0; j < 4; j++) {
+                float first = FromHalf(v[j]), second = FromHalf(v[j] >> 16);
+                float third = FromHalf(v[4 + j]), fourth = FromHalf(v[4 + j] >> 16);
+                for (int h = 0; h < 4; h++) {
+                    sum[h] += share[h * 8 + j * 2] * first + share[h * 8 + j * 2 + 1] * second;
+                    sum[4 + h] += share[h * 8 + j * 2] * third + share[h * 8 + j * 2 + 1] * fourth;
+                }
+            }
+        }
+    }
+    for (int h = 0; h < 8; h++) wide8[h * 1024 + i] = sum[h];
+    Barrier();
+    // The first eight rows have a head's 32 numbers each.
+    int all = heads * size, row = i >> 5;
+    float whole = 0.0f;
+    if (row < 8) for (int k = 0; k < 32; k++) whole += wide8[row * 1024 + k * 32 + (i & 31)];
+    Leave(whole, row < 8 ? Max((head + (row & 3)) * size + (row < 4 ? d : d2), 0) : all, all, dots, ref x, ref ints,
+          ref sums);
+}
+
+// ---- a prompt -----------------------------------------------------------
+//
+// Many tokens at once, in 16-bit floats (halves), which a GPU multiplies and
+// adds two at a time. What the kernels pass on is then
+//
+//   packed  the input of a matrix, a 256th of what it stands for: see At
+//   parts   what a matrix gives, an eighth of it: [token][slice][rows]
+//
+// The 256th and the eighth keep every sum below 65,504, the largest half there
+// is. Halves round to 11 bits, and what is added up for long is added up in
+// floats, so the answers are within a few thousandths of the exact ones.
+
+// Where `packed` has a token's number. Tensor cores (tensor.clank) take eight
+// tokens at once, each with the 32 numbers of a block side by side: [eight
+// tokens][block][token][32]. The kernels here take 32 tokens at once, which lie
+// side by side for each number: [32 tokens][block][32][token]. together: 8 or 32.
+int At(int token, int number, int wide, int together) requires together >= 1 {
+    int at = (token / together * wide + (number >> 5)) * 32 * together;
+    return together == 8 ? at + ((token & 7) * 32 + (number & 31)) : at + ((number & 31) * 32 + (token & 31));
+}
+
+// Two 4-bit weights of a row, four apart, as halves: 0x4800 is 8, and the next
+// four bits down are halves of one, so 8 + n / 2, less 12, is (n - 8) / 2.
+uint Four(uint word) {
+    return MulAddHalves((word & 0x000F000F) << 6 | 0x48004800, 0x3C003C00, 0xCA00CA00);
+}
+
+// Two 8-bit ones, two apart: 0x5400 is 64, counting in sixteenths, and 72 less
+// 64 + n / 16 is (n - 128) / 16.
+uint Eight(uint word) {
+    return MulAddHalves(word & 0x00FF00FF | 0x54005400, 0x3C003C00, 0xD480D480);
+}
+
+// A matrix and 32 tokens, two strips a group: each weight is exact as a half, a
+// block's 32 products are added up in halves, and the blocks in floats.
+[Kernel(32, 1, 1)]
+void Mat4Many(int wide, int slices, int blocks, int tiles, int rows, in uint[] words, in ushort[] scales,
+              in uint[] packed, ref ushort[] parts)
+    requires wide >= 1 && slices >= 1 && blocks >= 1 && tiles >= 1
+        && (long)blocks * 512 <= words.Length && (long)blocks * 128 <= scales.Length
+        && (long)tiles * 512 <= packed.Length {
+    int each = (wide + slices - 1) / slices, r = LocalX(), strip = (GroupX() & 1) * 2;
+    int b1 = GroupY() * each, q0 = Max(GroupZ() * wide + b1, 0), b0 = Max(GroupX() / 2 * wide + b1, 0);
+    int n = Min(Min(Min(each, wide - b1), blocks - b0), tiles - q0);
+    float[64] sum;
+    for (int i = 0; i < n; i++) {
+        int block = b0 + i, q = q0 + i;
+        uint[32] part;
+        uint[4] one, two;
+        for (int w = 0; w < 4; w++) one[w] = words[block * 512 + (strip * 128 + (r * 4 + w))];
+        for (int w = 0; w < 4; w++) two[w] = words[block * 512 + (strip * 128 + (r * 4 + w) + 128)];
+        for (int w = 0; w < 4; w++) {
+            uint first = one[w], second = two[w];
+            for (int c = 0; c < 4; c++) {
+                uint[32] v;
+                for (int k = 0; k < 16; k++) v[k] = packed[q * 512 + ((w * 8 + c) * 16 + k)];
+                for (int k = 0; k < 16; k++) v[16 + k] = packed[q * 512 + ((w * 8 + c + 4) * 16 + k)];
+                uint a = Four(first >> (c * 4)), b = Four(second >> (c * 4));
+                for (int k = 0; k < 16; k++) part[k] = MulAddSecond(v[16 + k], a, MulAddFirst(v[k], a, part[k]));
+                for (int k = 0; k < 16; k++)
+                    part[16 + k] = MulAddSecond(v[16 + k], b, MulAddFirst(v[k], b, part[16 + k]));
+            }
+        }
+        Carry32(part, FromHalf(scales[block * 128 + (strip * 32 + r)]) * 64.0f,
+                FromHalf(scales[block * 128 + (strip * 32 + r + 32)]) * 64.0f, ref sum);
+    }
+    Give(sum, slices, rows, r, ref parts);
+}
+
+// The same for 16 tokens and the four strips of a group: half the tokens, so the
+// weights are gone through twice as often, and half the loads for as many
+// products. (Where `packed` has 32 tokens side by side, side says which half.)
+[Kernel(32, 1, 1)]
+void Mat4Sixteen(int wide, int slices, int blocks, int tiles, int rows, in uint[] words, in ushort[] scales,
+                 in uint[] packed, ref ushort[] parts)
+    requires wide >= 1 && slices >= 1 && blocks >= 1 && tiles >= 1
+        && (long)blocks * 512 <= words.Length && (long)blocks * 128 <= scales.Length
+        && (long)tiles * 512 <= packed.Length {
+    int each = (wide + slices - 1) / slices, r = LocalX(), side = (GroupZ() & 1) * 8;
+    int b1 = GroupY() * each, q0 = Max(GroupZ() / 2 * wide + b1, 0), b0 = Max(GroupX() * wide + b1, 0);
+    int n = Min(Min(Min(each, wide - b1), blocks - b0), tiles - q0);
+    float[64] sum;
+    for (int i = 0; i < n; i++) {
+        int block = b0 + i, q = q0 + i;
+        uint[32] part;
+        uint[16] word;
+        for (int j = 0; j < 4; j++)
+            for (int w = 0; w < 4; w++) word[j * 4 + w] = words[block * 512 + (j * 128 + (r * 4 + w))];
+        for (int w = 0; w < 4; w++) {
+            for (int c = 0; c < 4; c++) {
+                uint[16] v;
+                for (int k = 0; k < 8; k++) v[k] = packed[q * 512 + ((w * 8 + c) * 16 + side + k)];
+                for (int k = 0; k < 8; k++) v[8 + k] = packed[q * 512 + ((w * 8 + c + 4) * 16 + side + k)];
+                for (int j = 0; j < 4; j++) {
+                    uint a = Four(word[j * 4 + w] >> (c * 4));
+                    for (int k = 0; k < 8; k++)
+                        part[j * 8 + k] = MulAddSecond(v[8 + k], a, MulAddFirst(v[k], a, part[j * 8 + k]));
+                }
+            }
+        }
+        for (int j = 0; j < 4; j++) {
+            float unit = FromHalf(scales[block * 128 + (j * 32 + r)]) * 64.0f;
+            for (int k = 0; k < 8; k++) {
+                sum[j * 16 + k * 2] = MulAdd(FromHalf(part[j * 8 + k]), unit, sum[j * 16 + k * 2]);
+                sum[j * 16 + k * 2 + 1] = MulAdd(FromHalf(part[j * 8 + k] >> 16), unit, sum[j * 16 + k * 2 + 1]);
+            }
+        }
+    }
+    for (int k = 0; k < 16; k++) {
+        int to = ((GroupZ() * 16 + k) * slices + GroupY()) * rows + GroupX() * 128 + r;
+        for (int j = 0; j < 4; j++) parts[to + j * 32] = (ushort)ToHalf(sum[j * 16 + k]);
+    }
+}
+
+[Kernel(32, 1, 1)]
+void Mat8Many(int wide, int slices, int blocks, int tiles, int rows, in uint[] words, in ushort[] scales,
+              in uint[] packed, ref ushort[] parts)
+    requires wide >= 1 && slices >= 1 && blocks >= 1 && tiles >= 1
+        && (long)blocks * 1024 <= words.Length && (long)blocks * 128 <= scales.Length
+        && (long)tiles * 512 <= packed.Length {
+    int each = (wide + slices - 1) / slices, r = LocalX(), strip = (GroupX() & 1) * 2;
+    int b1 = GroupY() * each, q0 = Max(GroupZ() * wide + b1, 0), b0 = Max(GroupX() / 2 * wide + b1, 0);
+    int n = Min(Min(Min(each, wide - b1), blocks - b0), tiles - q0);
+    float[64] sum;
+    for (int i = 0; i < n; i++) {
+        int block = b0 + i, q = q0 + i;
+        uint[32] part;
+        uint[8] one, two;
+        for (int w = 0; w < 8; w++) one[w] = words[block * 1024 + (strip * 256 + (r * 8 + w))];
+        for (int w = 0; w < 8; w++) two[w] = words[block * 1024 + (strip * 256 + (r * 8 + w) + 256)];
+        for (int w = 0; w < 8; w++) {
+            uint first = one[w], second = two[w];
+            for (int c = 0; c < 2; c++) {
+                uint[32] v;
+                for (int k = 0; k < 16; k++) v[k] = packed[q * 512 + ((w * 4 + c) * 16 + k)];
+                for (int k = 0; k < 16; k++) v[16 + k] = packed[q * 512 + ((w * 4 + c + 2) * 16 + k)];
+                uint a = Eight(first >> (c * 8)), b = Eight(second >> (c * 8));
+                for (int k = 0; k < 16; k++) part[k] = MulAddSecond(v[16 + k], a, MulAddFirst(v[k], a, part[k]));
+                for (int k = 0; k < 16; k++)
+                    part[16 + k] = MulAddSecond(v[16 + k], b, MulAddFirst(v[k], b, part[16 + k]));
+            }
+        }
+        Carry32(part, FromHalf(scales[block * 128 + (strip * 32 + r)]) * 512.0f,
+                FromHalf(scales[block * 128 + (strip * 32 + r + 32)]) * 512.0f, ref sum);
+    }
+    Give(sum, slices, rows, r, ref parts);
+}
+
+[Kernel(32, 1, 1)]
+void Mat8Sixteen(int wide, int slices, int blocks, int tiles, int rows, in uint[] words, in ushort[] scales,
+                 in uint[] packed, ref ushort[] parts)
+    requires wide >= 1 && slices >= 1 && blocks >= 1 && tiles >= 1
+        && (long)blocks * 1024 <= words.Length && (long)blocks * 128 <= scales.Length
+        && (long)tiles * 512 <= packed.Length {
+    int each = (wide + slices - 1) / slices, r = LocalX(), side = (GroupZ() & 1) * 8;
+    int b1 = GroupY() * each, q0 = Max(GroupZ() / 2 * wide + b1, 0), b0 = Max(GroupX() * wide + b1, 0);
+    int n = Min(Min(Min(each, wide - b1), blocks - b0), tiles - q0);
+    float[64] sum;
+    for (int i = 0; i < n; i++) {
+        int block = b0 + i, q = q0 + i;
+        uint[32] part;
+        uint[32] word;
+        for (int j = 0; j < 4; j++)
+            for (int w = 0; w < 8; w++) word[j * 8 + w] = words[block * 1024 + (j * 256 + (r * 8 + w))];
+        for (int w = 0; w < 8; w++) {
+            for (int c = 0; c < 2; c++) {
+                uint[16] v;
+                for (int k = 0; k < 8; k++) v[k] = packed[q * 512 + ((w * 4 + c) * 16 + side + k)];
+                for (int k = 0; k < 8; k++) v[8 + k] = packed[q * 512 + ((w * 4 + c + 2) * 16 + side + k)];
+                for (int j = 0; j < 4; j++) {
+                    uint a = Eight(word[j * 8 + w] >> (c * 8));
+                    for (int k = 0; k < 8; k++)
+                        part[j * 8 + k] = MulAddSecond(v[8 + k], a, MulAddFirst(v[k], a, part[j * 8 + k]));
+                }
+            }
+        }
+        for (int j = 0; j < 4; j++) {
+            float unit = FromHalf(scales[block * 128 + (j * 32 + r)]) * 512.0f;
+            for (int k = 0; k < 8; k++) {
+                sum[j * 16 + k * 2] = MulAdd(FromHalf(part[j * 8 + k]), unit, sum[j * 16 + k * 2]);
+                sum[j * 16 + k * 2 + 1] = MulAdd(FromHalf(part[j * 8 + k] >> 16), unit, sum[j * 16 + k * 2 + 1]);
+            }
+        }
+    }
+    for (int k = 0; k < 16; k++) {
+        int to = ((GroupZ() * 16 + k) * slices + GroupY()) * rows + GroupX() * 128 + r;
+        for (int j = 0; j < 4; j++) parts[to + j * 32] = (ushort)ToHalf(sum[j * 16 + k]);
+    }
+}
+
+// A block's sums for 32 tokens and two rows, onto those so far.
+void Carry32(in uint[32] part, float up, float down, ref float[64] sum) {
+    for (int k = 0; k < 16; k++) {
+        sum[k * 2] = MulAdd(FromHalf(part[k]), up, sum[k * 2]);
+        sum[k * 2 + 1] = MulAdd(FromHalf(part[k] >> 16), up, sum[k * 2 + 1]);
+        sum[32 + k * 2] = MulAdd(FromHalf(part[16 + k]), down, sum[32 + k * 2]);
+        sum[33 + k * 2] = MulAdd(FromHalf(part[16 + k] >> 16), down, sum[33 + k * 2]);
+    }
+}
+
+void Give(in float[64] sum, int slices, int rows, int r, ref ushort[] parts) {
+    for (int k = 0; k < 32; k++) {
+        int to = ((GroupZ() * 32 + k) * slices + GroupY()) * rows + GroupX() * 64 + r;
+        parts[to] = (ushort)ToHalf(sum[k]);
+        parts[to + 32] = (ushort)ToHalf(sum[32 + k]);
+    }
+}
+
+// Eight neighbouring numbers of a token's result, its slices' sums (see Whole),
+// from row `row` on. parts here: two halves to a word.
+//
+// Eight to an item and not more: 32 items then read 256 bytes that lie side by
+// side, and the GPU fetches whole lines of 128. With 32 numbers to an item, every
+// load of theirs was from 32 different lines.
+void Part8(in uint[] parts, int tall, int rows, int from, int slices, int row, ref float[8] v)
+    requires rows >= 8 && row >= 0 && row <= rows - 8 && tall >= 1 && (long)tall * (rows / 2) <= parts.Length {
+    int at = Max(from, 0), n = Min(slices, tall - at), half = rows / 2, w0 = row / 2;
+    for (int s = 0; s < n; s++) {
+        int y = at + s;
+        uint[4] two;
+        for (int k = 0; k < 4; k++) two[k] = parts[y * half + (w0 + k)];
+        for (int k = 0; k < 4; k++) {
+            v[k * 2] += FromHalf(two[k]) * 8.0f;
+            v[k * 2 + 1] += FromHalf(two[k] >> 16) * 8.0f;
+        }
+    }
+}
+
+// Eight numbers of a token's, from number e on, as a matrix of `wide` blocks takes them.
+void Leave8(in float[8] v, int token, int e, int wide, ref ushort[] packed) requires packed.Length >= 256 {
+    int at = Max(Min(At(token, e, wide, 32), packed.Length - 225), 0);      // 7 * 32 further on is the last
+    for (int k = 0; k < 8; k++) packed[at + k * 32] = (ushort)ToHalf(v[k] * 0.00390625f);
+}
+
+// Norm and Gate for many tokens are in functions, for tensor.clank has the same
+// two with another end. This adds a token's last result to its stream, and gives what brings its mean
+// square to 1.
+float Settle(int token, int embd, int slices, int tall, int rows, float eps, in uint[] parts, ref float[] h)
+    requires token >= 0 && embd >= 32 && embd <= 65536 && embd <= rows && tall >= 1
+        && (long)tall * (rows / 2) <= parts.Length && ((long)token + 1) * embd <= h.Length {
+    float square = 0.0f;
+    for (int e = (LocalX() & 63) * 8; e < embd - 7; e += 512) {
+        float[8] v;
+        for (int k = 0; k < 8; k++) {
+            int at = e + k;
+            v[k] = h[token * embd + at];
+        }
+        Part8(parts, tall, rows, token * slices, slices, e, ref v);
+        for (int k = 0; k < 8; k++) {
+            int at = e + k;
+            h[token * embd + at] = v[k];
+        }
+        for (int k = 0; k < 8; k++) square += v[k] * v[k];
+    }
+    return InverseSqrt(Sum64(square) / (float)embd + eps);
+}
+
+void Normed(int token, int e, int embd, float scale, in float[] weight, ref float[] h, ref float[8] v)
+    requires token >= 0 && e >= 0 && e < embd - 7 && embd <= 65536 && embd <= weight.Length
+        && ((long)token + 1) * embd <= h.Length {
+    for (int k = 0; k < 8; k++) {
+        int at = e + k;
+        v[k] = h[token * embd + at] * scale;
+    }
+    for (int k = 0; k < 8; k++) {
+        int at = e + k;
+        v[k] *= weight[at];
+    }
+}
+
+[Kernel(64, 1)]
+void NormMany(int embd, int slices, int tall, int rows, float eps, in uint[] parts, in float[] weight,
+              ref float[] h, ref ushort[] packed)
+    requires embd >= 32 && embd <= 65536 && embd <= weight.Length && embd <= rows && tall >= 1
+        && (long)tall * (rows / 2) <= parts.Length && (long)ItemsY() * embd <= h.Length && packed.Length >= 256 {
+    int token = GroupY();
+    float scale = Settle(token, embd, slices, tall, rows, eps, parts, ref h);
+    for (int e = LocalX() * 8; e < embd - 7; e += 512) {
+        float[8] v;
+        Normed(token, e, embd, scale, weight, ref h, ref v);
+        Leave8(v, token, e, embd / 32, ref packed);
+    }
+}
+
+void Gated(int token, int eight, int ff, int slices, int tall, int rows, in uint[] parts, ref float[8] u)
+    requires token >= 0 && eight >= 0 && eight < ff / 8 && ff >= 32 && ff <= 1 << 20 && ff * 2 <= rows && tall >= 1
+        && (long)tall * (rows / 2) <= parts.Length {
+    float[8] g;
+    Part8(parts, tall, rows, token * slices, slices, eight * 8, ref g);
+    Part8(parts, tall, rows, token * slices, slices, ff + eight * 8, ref u);
+    for (int k = 0; k < 8; k++) u[k] *= g[k] / (1.0f + Exp(-g[k]));
+}
+
+[Kernel(32, 1)]
+void GateMany(int ff, int slices, int tall, int rows, in uint[] parts, ref ushort[] packed)
+    requires ff >= 32 && ff <= 1 << 20 && ff * 2 <= rows && tall >= 1 && (long)tall * (rows / 2) <= parts.Length
+        && packed.Length >= 256 {
+    if (ItemX() >= ff / 8) return;
+    float[8] u;
+    Gated(GroupY(), ItemX(), ff, slices, tall, rows, parts, ref u);
+    Leave8(u, GroupY(), ItemX() * 8, ff / 32, ref packed);
+}
+
+// The sum of every item's v, for the 64 of a group.
+float Sum64(float v) {
+    int i = LocalX() & 63;
+    lane[i] = v;
+    Barrier();
+    if (i < 8) {
+        float part = 0.0f;
+        for (int k = 0; k < 8; k++) part += lane[i + k * 8];
+        lane[64 + i] = part;
+    }
+    Barrier();
+    float all = 0.0f;
+    for (int k = 0; k < 8; k++) all += lane[64 + k];
+    return all;
+}
+
+float Part(in ushort[] parts, int tall, int rows, int from, int slices, int row)
+    requires rows >= 1 && row >= 0 && row < rows && tall >= 1 && (long)tall * rows <= parts.Length {
+    int at = Max(from, 0), n = Min(slices, tall - at);
+    float sum = 0.0f;
+    for (int s = 0; s < n; s++) {
+        int y = at + s;
+        sum += FromHalf(parts[y * rows + row]);
+    }
+    return sum * 8.0f;
+}
+
+// An item does a pair of a query's or a key's numbers, which are turned
+// together, or two of a value's.
+[Kernel(32, 1)]
+void KeepMany(int heads, int few, int size, int ctx, int slices, int tall, int rows, int neighbours, in int[] state,
+                in ushort[] parts, in float[] bias, in float[] turns, ref ushort[] queries, ref ushort[] keys,
+                ref ushort[] values)
+    requires size >= 2 && rows >= 1 && tall >= 1 && (long)tall * rows <= parts.Length && state.Length >= 1 {
+    int token = GroupY(), n = ItemX(), place = state[0] + token, from = token * slices, half = size / 2;
+    int all = heads * size, some = few * size;
+    if (n >= all / 2 + some || place >= ctx) return;
+    int head = n / half, pair = n % half;
+    int d0 = neighbours != 0 ? pair * 2 : pair, d1 = neighbours != 0 ? d0 + 1 : d0 + half, r0 = head * size + d0;
+    int r1 = head * size + d1;
+    float a = Part(parts, tall, rows, from, slices, Max(Min(r0, rows - 1), 0)) + bias[r0];
+    float b = Part(parts, tall, rows, from, slices, Max(Min(r1, rows - 1), 0)) + bias[r1];
+    if (head < heads + few) {
+        float c = turns[(place * half + pair) * 2], s = turns[(place * half + pair) * 2 + 1];
+        uint first = ToHalf(a * c - b * s), second = ToHalf(a * s + b * c);
+        if (head < heads) {
+            queries[token * all + r0] = (ushort)first;
+            queries[token * all + r1] = (ushort)second;
+            return;
+        }
+        int strip = (head - heads) * (ctx / 32) + place / 32, within = place % 32 * 2;
+        keys[(strip * half + d0 / 2) * 64 + within + d0 % 2] = (ushort)first;
+        keys[(strip * half + d1 / 2) * 64 + within + d1 % 2] = (ushort)second;
+        return;
+    }
+    int at = ((head - heads - few) * (ctx / 2) + place / 2) * size;
+    values[(at + d0) * 2 + place % 2] = (ushort)ToHalf(a);
+    values[(at + d1) * 2 + place % 2] = (ushort)ToHalf(b);
+}
+
+// Of many tokens' numbers after the last layer, those of token state[1], to the
+// first token's place, with the last matrix's result added: for Norm and the
+// logits after that token alone.
+[Kernel(64)]
+void PickMany(int embd, int slices, int tall, int rows, in int[] state, in ushort[] parts, ref float[] h)
+    requires embd >= 1 && embd <= rows && state.Length >= 2 && tall >= 1 && embd <= h.Length
+        && (long)tall * rows <= parts.Length {
+    int at = ItemX(), token = Max(state[1], 0);
+    if (at >= embd) return;
+    h[at] = h[token * embd + at] + Part(parts, tall, rows, token * slices, slices, at);
+}
+
+// Score for sixteen queries that share their keys: `share` heads (1, 2, 4 or
+// 8) of each of 16 / share tokens. An item does one place of two strips, its 32
+// neighbours those beside it: two, for it loads the queries once for both, and
+// a GPU loads far more slowly than it multiplies. asked: queries there are, all the tokens' heads.
+[Kernel(32, 1, 1)]
+void ScoreMany(int heads, int few, int size, int ctx, int share, int keyrows, int asked, in int[] state,
+               in uint[] queries, in uint[] keys, ref float[] scores)
+    requires few >= 1 && heads >= few && share >= 1 && share <= 16 && keyrows >= 1 && (long)keyrows * 32 <= keys.Length
+        && state.Length >= 1 && size >= 2 && size <= 1 << 16 && asked >= 1
+        && (long)asked * (size / 2) <= queries.Length {
+    int token = GroupZ() * (16 / share), head = GroupY() * share, strip = Min(GroupX(), 1 << 20) * 2, r = LocalX();
+    if (strip * 32 > state[0] + token + 16 / share - 1) return;
+    int two = size / 2, k0 = Max((head / Max(heads / few, 1) * (ctx / 32) + strip) * two, 0), last = asked - 1;
+    bool both = strip + 1 < ctx / 32;
+    int k1 = both ? k0 + two : k0, n = Min(Min(two, keyrows - k0), keyrows - k1);
+    if (n < 2) return;
+    int end = n - 1;
+    int[16] row;
+    for (int y = 0; y < 16; y++) row[y] = (token + y / share) * heads + head + y % share;
+    float[16] sum, next;
+    for (int d = 0; d < end; d += 2) {
+        float[64] q;
+        for (int y = 0; y < 16; y++) {
+            int from = Max(Min(row[y], last), 0), d1 = d + 1;
+            uint a = queries[from * two + d], b = queries[from * two + d1];
+            q[y * 4] = FromHalf(a);
+            q[y * 4 + 1] = FromHalf(a >> 16);
+            q[y * 4 + 2] = FromHalf(b);
+            q[y * 4 + 3] = FromHalf(b >> 16);
+        }
+        int kd = k0 + d, ke = k1 + d;
+        for (int j = 0; j < 2; j++) {
+            uint k = keys[(kd + j) * 32 + r];
+            uint l = keys[(ke + j) * 32 + r];
+            float first = FromHalf(k), second = FromHalf(k >> 16), third = FromHalf(l), fourth = FromHalf(l >> 16);
+            for (int y = 0; y < 16; y++) sum[y] += q[y * 4 + j * 2] * first + q[y * 4 + j * 2 + 1] * second;
+            for (int y = 0; y < 16; y++) next[y] += q[y * 4 + j * 2] * third + q[y * 4 + j * 2 + 1] * fourth;
+        }
+    }
+    float scale = InverseSqrt((float)size);
+    for (int y = 0; y < 16; y++) if (row[y] < asked) scores[row[y] * ctx + strip * 32 + r] = sum[y] * scale;
+    if (both)
+        for (int y = 0; y < 16; y++) if (row[y] < asked) scores[row[y] * ctx + strip * 32 + 32 + r] = next[y] * scale;
+}
+
+[Group] static float[1024] tile;
+
+// Blend for the same sixteen: an item does two numbers, 32 apart, its neighbours
+// those beside them, and each of the first sixteen items then leaves one query's 64.
+[Kernel(32, 1, 1)]
+void BlendMany(int heads, int few, int size, int ctx, int share, int pairs, int asked, int together, in int[] state,
+               in float[] scores, in uint[] values, ref ushort[] packed)
+    requires few >= 1 && heads >= few && share >= 1 && share <= 16 && together >= 1 && size >= 32 && size <= 1 << 16
+        && pairs >= 1 && ctx >= 32 && ctx <= 1 << 24 && (long)pairs * size <= values.Length
+        && state.Length >= 1 && asked >= 1
+        && (long)asked * ctx <= scores.Length {
+    int token = GroupZ() * (16 / share), head = GroupY() * share, i = LocalX() & 31;
+    int d = Min(GroupX(), 1 << 20) * 64 + i, d1 = Min(d + 32, size - 1);
+    if (d >= size) return;
+    int v0 = Max(head / Max(heads / few, 1) * (ctx / 2), 0), last = asked - 1;
+    int n = Min(Min(state[0] + token + 16 / share + 31 & ~31, ctx), (Min(pairs, 1 << 28) - v0) * 2);
+    if (n < 4) return;
+    int end = n - 3;
+    int[16] row;
+    for (int y = 0; y < 16; y++) row[y] = (token + y / share) * heads + head + y % share;
+    float[16] sum, next;
+    for (int p = 0; p < end; p += 4) {
+        float[64] part;
+        for (int y = 0; y < 16; y++) {
+            int from = Max(Min(row[y], last), 0);
+            for (int j = 0; j < 4; j++) {
+                int at = p + j;
+                part[y * 4 + j] = scores[from * ctx + at];
+            }
+        }
+        int vp = v0 + p / 2;
+        for (int j = 0; j < 2; j++) {
+            int y2 = vp + j;
+            uint v = values[y2 * size + d];
+            uint w = values[y2 * size + d1];
+            float first = FromHalf(v), second = FromHalf(v >> 16), third = FromHalf(w), fourth = FromHalf(w >> 16);
+            for (int y = 0; y < 16; y++) sum[y] += part[y * 4 + j * 2] * first + part[y * 4 + j * 2 + 1] * second;
+            for (int y = 0; y < 16; y++) next[y] += part[y * 4 + j * 2] * third + part[y * 4 + j * 2 + 1] * fourth;
+        }
+    }
+    for (int y = 0; y < 16; y++) tile[y * 32 + i] = sum[y];
+    for (int y = 0; y < 16; y++) tile[512 + y * 32 + i] = next[y];
+    Barrier();
+    if (i < 16) {
+        int t = token + i / share, h = head + i % share;
+        if (t * heads + h >= asked) return;
+        int at = At(t, h * size + d / 32 * 32, heads * size / 32, together), step = together == 8 ? 1 : 32;
+        for (int k = 0; k < 32; k++) packed[at + k * step] = (ushort)ToHalf(tile[i * 32 + k] * 0.00390625f);
+        if (d / 32 * 32 + 32 >= size) return;
+        at = At(t, h * size + d / 32 * 32 + 32, heads * size / 32, together);
+        for (int k = 0; k < 32; k++) packed[at + k * step] = (ushort)ToHalf(tile[512 + i * 32 + k] * 0.00390625f);
+    }
+}

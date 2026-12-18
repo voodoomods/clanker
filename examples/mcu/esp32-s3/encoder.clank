@@ -1,0 +1,32 @@
+// A rotary encoder (the clicking kind of knob that turns for ever): where
+// it is, counted by the chip, and printed when it moves.
+//
+//     clanker build examples/mcu/esp32-s3/encoder.clank --chip esp32s3 --elf encoder.elf
+//
+// An encoder has two switches, A and B, that open and close a quarter of
+// a step apart, and a common leg: A to GPIO 5, B to GPIO 6, the common
+// one to GND. The chip's pull-ups hold A and B high.
+//
+// One of the chip's pulse counters follows the two pins by itself: every
+// edge of either counts, up one way round and down the other, so the
+// program only reads it. A step (a click) is four edges.
+
+const int A = 5;
+const int B = 6;
+const int Counter = 0;
+
+void Main() {
+    PinIn(A, Pull.Up);
+    PinIn(B, Pull.Up);
+    EncoderOn(Counter, A, B);
+    int shown = 0;
+    Print("turn the knob\n");
+    while (true) {
+        int step = EncoderRead(Counter) / 4;
+        if (step != shown) {
+            shown = step;
+            Print($"at {shown}\n");
+        }
+        DelayMs(10);
+    }
+}

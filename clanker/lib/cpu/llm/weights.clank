@@ -1,0 +1,320 @@
+// A model's weights, from the formats its file has them in to the two the
+// kernels read, laid out as they read them.
+//
+// A matrix goes to the card in strips of 32 rows side by side, and those by
+// fours (kernels.clank says why): for each 128 rows, and each 32 columns of
+// them, the four strips' 32 rows one after another, each with its 32 weights,
+// and beside them a scale for each 32 weights. A weight takes 4 bits where
+// the file has them in Q4_0, and 8 otherwise: the other formats are made into
+// plain numbers and those into 8 bits, as llama.cpp's reference code rounds.
+
+namespace Llm;
+
+// ---- halves ----
+
+static float FromHalfBits(uint h) {
+    uint sign = (h & 0x8000u) << 16;
+    uint e = h >> 10 & 31u;
+    uint m = h & 1023u;
+    if (e == 31u) return FloatFromBits(sign | 0x7F800000u | m << 13);
+    if (e != 0u) return FloatFromBits(sign | (e + 112u) << 23 | m << 13);
+    // below the smallest ordinary one: m times 2^-24
+    float v = (float)(int)m * 5.9604644775390625e-8f;
+    return sign != 0u ? -v : v;
+}
+
+// The nearest half, to the even one of two as near.
+static uint ToHalfBits(float v) {
+    uint b = Bits(v);
+    uint sign = b >> 16 & 0x8000u;
+    uint a = b & 0x7FFFFFFFu;
+    if (a > 0x7F800000u) return sign | 0x7E00u;
+    if (a >= 0x477FF000u) return sign | 0x7C00u;        // 65520 and up
+    if (a >= 0x38800000u) {                             // 2^-14 and up: an ordinary one
+        uint h = a - 0x38000000u;
+        uint low = h & 0x1FFFu;
+        h = h >> 13;
+        if (low > 0x1000u || (low == 0x1000u && (h & 1u) != 0u)) h++;
+        return sign | h;
+    }
+    if (a < 0x33000000u) return sign;                   // half of 2^-24 and less
+    int e = (int)(a >> 23);
+    uint m = (a & 0x7FFFFFu) | 0x800000u;
+    int shift = 126 - e;                                // 14 to 24
+    if (shift < 14 || shift > 24) return sign;
+    uint h = m >> shift;
+    uint rest = m & ((1u << shift) - 1u);
+    uint half = 1u << (shift - 1);
+    if (rest > half || (rest == half && (h & 1u) != 0u)) h++;
+    return sign | h;
+}
+
+static uint Two(in byte[] b, int at) requires at >= 0 && at <= b.Length - 2 { return (uint)b[at] | (uint)b[at + 1] << 8; }
+
+static float Half(in byte[] b, int at) requires at >= 0 && at <= b.Length - 2 { return FromHalfBits(Two(b, at)); }
+
+// ---- the file's formats, as plain numbers ----
+
+// count numbers of format `kind` from b[at ..] into x[to ..]: whole blocks of them. False: the format isn't
+// read, or there isn't room.
+static bool Plain(int kind, in byte[] b, int at, int count, ref float[] x, int to) {
+    if (kind < 0 || kind > 30 || count < 0 || to < 0 || at < 0) return false;
+    int per = BlockOf[kind];
+    if (per == 0) return false;
+    int size = BlockBytes[kind];
+    int blocks = count / Max(per, 1);
+    if (blocks * per != count || count > x.Length - to || (long)blocks * (long)size > (long)(b.Length - at)) return false;
+    for (int k = 0; k < blocks; k++) {
+        int p = at + k * size, o = to + k * per;
+        if (p < 0 || o < 0 || p > b.Length - size || o > x.Length - per) return false;
+        if (kind == F32) x[o] = FloatFromBits(Word(b, p));
+        else if (kind == F16) x[o] = Half(b, p);
+        else if (kind == BF16) x[o] = FloatFromBits(Two(b, p) << 16);
+        else if (kind == Q8) {
+            float d = Half(b, p);
+            for (int i = 0; i < 32; i++) x[o + i] = d * (float)(int)(sbyte)b[p + 2 + i];
+        } else if (kind == Q4 || kind == Q41) {
+            float d = Half(b, p);
+            float low = kind == Q41 ? Half(b, p + 2) : 0.0f;
+            int q = kind == Q41 ? p + 4 : p + 2;
+            int less = kind == Q41 ? 0 : 8;
+            for (int i = 0; i < 16; i++) {
+                x[o + i] = (float)((int)(b[q + i] & 15) - less) * d + low;
+                x[o + i + 16] = (float)((int)(b[q + i] >> 4) - less) * d + low;
+            }
+        } else if (kind == Q50 || kind == Q51) {
+            float d = Half(b, p);
+            float low = kind == Q51 ? Half(b, p + 2) : 0.0f;
+            int h = kind == Q51 ? p + 4 : p + 2;
+            int less = kind == Q51 ? 0 : 16;
+            uint high = Word(b, h);
+            for (int i = 0; i < 16; i++) {
+                uint a = (uint)b[h + 4 + i];
+                int v = (int)(a & 15u | (high >> i & 1u) << 4);
+                int w = (int)(a >> 4 | (high >> (i + 16) & 1u) << 4);
+                x[o + i] = (float)(v - less) * d + low;
+                x[o + i + 16] = (float)(w - less) * d + low;
+            }
+        } else if (kind == Q4K || kind == Q5K) PlainK(kind, b, p, ref x, o);
+        else Plain6(b, p, ref x, o);
+    }
+    return true;
+}
+
+// A block of 256 in Q4_K or Q5_K: eight parts of 32, each with a scale and a least value of 6 bits.
+static void PlainK(int kind, in byte[] b, int p, ref float[] x, int o)
+    requires p >= 0 && o >= 0 && p <= b.Length - 144 && o <= x.Length - 256 && (kind == 12 || p <= b.Length - 176) {
+    float d = Half(b, p), dmin = Half(b, p + 2);
+    for (int s = 0; s < 8; s++) {
+        int scale, least;
+        if (s < 4) {
+            scale = (int)(b[p + 4 + s] & 63);
+            least = (int)(b[p + 8 + s] & 63);
+        } else {
+            scale = (int)(b[p + 8 + s] & 15) | (int)(b[p + s] >> 6) << 4;
+            least = (int)(b[p + 8 + s] >> 4) | (int)(b[p + 4 + s] >> 6) << 4;
+        }
+        float by = d * (float)scale, less = dmin * (float)least;
+        int q = (kind == 12 ? p + 16 : p + 48) + s / 2 * 32;
+        for (int i = 0; i < 32; i++) {
+            if (q < 0 || q > b.Length - 32) return;
+            int v = (s & 1) == 0 ? (int)(b[q + i] & 15) : (int)(b[q + i] >> 4);
+            if (kind != 12) v |= (int)((uint)b[p + 16 + i] >> s & 1u) << 4;
+            x[o + s * 32 + i] = by * (float)v - less;
+        }
+    }
+}
+
+// A block of 256 in Q6_K: 4 low bits and 2 high ones of each, and a scale for each 16.
+static void Plain6(in byte[] b, int p, ref float[] x, int o) requires p >= 0 && o >= 0 && p <= b.Length - 210 && o <= x.Length - 256 {
+    float d = Half(b, p + 208);
+    for (int half = 0; half < 2; half++) {
+        for (int quarter = 0; quarter < 4; quarter++) {
+            for (int i = 0; i < 32; i++) {
+                int low = (int)b[p + half * 64 + (quarter & 1) * 32 + i];
+                int high = (int)b[p + 128 + half * 32 + i];
+                int v = (quarter < 2 ? low & 15 : low >> 4) | (high >> (quarter * 2) & 3) << 4;
+                float scale = (float)(int)(sbyte)b[p + 192 + half * 8 + quarter * 2 + i / 16];
+                x[o + half * 128 + quarter * 32 + i] = d * scale * (float)(v - 32);
+            }
+        }
+    }
+}
+
+// ---- a matrix on the card ----
+
+const int MostMatrices = 1024;
+static int matrices;
+static int[1024] mWords, mScales;       // its memories on the card
+static int[1024] mBits, mRows, mWide, mBlocks, mSlices;
+static long[1024] mBytes;
+
+static byte[16777216] raw;              // rows as the file has them
+static byte[16777216] outWords;         // and as the card wants them
+static byte[2097152] outScales;
+static float[131072] row;               // one row as plain numbers
+
+// The matrix being put on the card: up to three tensors with rows of one length, one under the other.
+static int[3] from3;
+static int from3N;
+
+// Puts the tensors in from3 on the card as one matrix, cut into at least `groups` groups of 32 (1: no
+// slices). Its number, or -1.
+static int MakeMatrix(int groups) {
+    if (troubleN != 0) return -1;
+    int m = matrices;
+    if (m >= MostMatrices || from3N < 1 || from3N > 3) {
+        Fault("the model has more matrices than are read");
+        return -1;
+    }
+    int cols = 0, rows = 0, bits = 4;
+    for (int i = 0; i < from3N && i < 3; i++) {
+        int t = from3[i];
+        if (t < 0 || t >= MostTensors) {
+            Fault("the model's file hasn't all the tensors its family has");
+            return -1;
+        }
+        if (i > 0 && tCols[t] != cols) {
+            Fault("the model's matrices don't fit together");
+            return -1;
+        }
+        cols = tCols[t];
+        rows += tRows[t];
+        if (tKind[t] != Q4) bits = 8;
+        if (tKind[t] > 30 || BlockOf[Within(tKind[t], 30)] == 0) {
+            Fault("the model's weights are in a format that isn't read: Q4_0, Q8_0, Q4_1, Q5_0, Q5_1, Q4_K, Q5_K, Q6_K, F16, BF16 and F32 are");
+            return -1;
+        }
+    }
+    if (cols < 32 || cols % 32 != 0 || cols > 131072 || rows < 1 || rows > 16777216) {
+        Fault("the model has a matrix of a size that isn't read: rows are a multiple of 32, and at most 131,072");
+        return -1;
+    }
+    int wide = cols / 32, fours = (rows + 127) / 128;
+    long blocks = (long)fours * (long)wide;
+    if (blocks > 4000000L) {
+        Fault("the model has a matrix too large for one kernel");
+        return -1;
+    }
+    mBits[m] = bits;
+    mRows[m] = fours * 128;
+    mWide[m] = wide;
+    mBlocks[m] = (int)blocks;
+    int most = Max(4, wide / 4 * 4);
+    mSlices[m] = groups == 1 ? 1 : Min(most, Max(4, (groups / (fours * 4) + 3) / 4 * 4));
+    long wordBytes = blocks * 128L * (long)(bits * 4), scaleBytes = blocks * 256L;
+    mWords[m] = Gpu.Memory(wordBytes);
+    mScales[m] = Gpu.Memory(scaleBytes);
+    mBytes[m] = wordBytes + scaleBytes;
+    if (!Gpu.Good()) return -1;
+    int fourWords = wide * 128 * bits * 4, fourScales = wide * 256;
+    int at = 0, i = 0, r0 = 0;          // the four being filled, the tensor, and its first row among all
+    int lot = Max(Min(16777216 / Max(fourWords, 1), 2097152 / Max(fourScales, 1)), 1);
+    while (at < fours) {
+        int n = Min(lot, fours - at);
+        for (int k = 0; k < n * fourWords && k < 16777216; k++) outWords[k] = 0;
+        for (int k = 0; k < n * fourScales && k < 2097152; k++) outScales[k] = 0;
+        int r = at * 128, end = Min((at + n) * 128, rows);
+        while (r < end && i < 3) {
+            int t = Within(from3[i], MostTensors - 1);
+            int own = r - r0;
+            if (own >= tRows[t]) {
+                r0 += tRows[t];
+                i++;
+                continue;
+            }
+            int bytes = RowBytes(t);
+            if (bytes < 1 || bytes > 16777216) return -1;
+            int some = Min(Min(end - r, tRows[t] - own), 16777216 / bytes);
+            if (Files.Get(file, tFrom[t] + (long)own * (long)bytes, ref raw, 0, some * bytes) != some * bytes) {
+                Fault("the model's file can't be read");
+                return -1;
+            }
+            for (int k = 0; k < some; k++) {
+                if (!LayRow(tKind[t], bits, k * bytes, wide, r - at * 128 + k)) return -1;
+            }
+            r += some;
+        }
+        if (!Gpu.Put(mWords[m], (long)at * (long)fourWords, outWords, 0, n * fourWords)
+            || !Gpu.Put(mScales[m], (long)at * (long)fourScales, outScales, 0, n * fourScales)) return -1;
+        at += n;
+    }
+    matrices++;
+    return m;
+}
+
+// The row at raw[from ..] into its place among the rows of outWords, `r` of them from the start on.
+static bool LayRow(int kind, int bits, int from, int wide, int r) {
+    if (r < 0 || from < 0 || wide < 1 || wide > 4096) return Fault("a row of the model's weights has no place on the card: this is a mistake in this library");
+    int four = r / 128, in4 = r % 128;
+    int size = bits * 4;
+    bool same = bits == 4 || kind == Q8;        // the format it has is the one it goes in
+    if (!same && !Plain(kind, raw, from, wide * 32, ref row, 0)) return Fault("a row of the model's weights has no place on the card: this is a mistake in this library");
+    for (int q = 0; q < wide; q++) {
+        int block = (four * wide + q) * 128 + in4;
+        int to = block * size, scaleAt = block * 2;
+        if (to < 0 || to > 16777216 - size || scaleAt < 0 || scaleAt > 2097152 - 2) return Fault("a row of the model's weights has no place on the card: this is a mistake in this library");
+        if (same) {
+            int p = from + q * (size + 2);
+            if (p < 0 || p > 16777216 - size - 2) return Fault("a row of the model's weights has no place on the card: this is a mistake in this library");
+            outScales[scaleAt] = raw[p];
+            outScales[scaleAt + 1] = raw[p + 1];
+            if (bits == 4) {
+                // The file's byte j has weight j low and j + 16 high; here two neighbours share a byte.
+                for (int j = 0; j < 8; j++) {
+                    uint a = (uint)raw[p + 2 + j * 2], b = (uint)raw[p + 3 + j * 2];
+                    outWords[to + j] = (byte)(a & 15u | (b & 15u) << 4);
+                    outWords[to + 8 + j] = (byte)(a >> 4 | b & 0xF0u);
+                }
+            } else {
+                // bytes from -128 to 127, kept as 0 to 255
+                for (int j = 0; j < 32; j++) outWords[to + j] = (byte)(raw[p + 2 + j] ^ 0x80);
+            }
+            continue;
+        }
+        // 32 plain numbers as bytes of the largest one's 127th, halves away from zero
+        float largest = 0.0f;
+        for (int j = 0; j < 32; j++) {
+            float v = row[q * 32 + j];
+            float a = v < 0.0f ? -v : v;
+            if (a > largest) largest = a;
+        }
+        float d = largest / 127.0f;
+        float by = d != 0.0f ? 1.0f / d : 0.0f;
+        uint h = ToHalfBits(d);
+        outScales[scaleAt] = (byte)(h & 255u);
+        outScales[scaleAt + 1] = (byte)(h >> 8);
+        for (int j = 0; j < 32; j++) {
+            float v = row[q * 32 + j] * by;
+            int n = v < 0.0f ? -(int)((double)-v + 0.5) : (int)((double)v + 0.5);
+            outWords[to + j] = (byte)(n + 128 & 255);
+        }
+    }
+    return true;
+}
+
+// Tensor t as plain numbers on the card: its memory's number, or -1.
+static int MakeFloats(int t) {
+    if (t < 0 || t >= MostTensors) {
+        Fault("the model's file hasn't all the tensors its family has");
+        return -1;
+    }
+    int n = FloatsOf(t, 0);
+    if (n < 1) return -1;
+    int m = Gpu.Memory((long)n * 4L);
+    Gpu.PutFloats(m, 0, row, n);
+    return m;
+}
+
+// Tensor t's numbers into row[to ..]: how many, or 0.
+static int FloatsOf(int t, int to) {
+    if (t < 0 || t >= MostTensors || to < 0) return 0;
+    long n = (long)tCols[t] * (long)tRows[t];
+    if (tBytes[t] <= 0 || tBytes[t] > 16777216L || n > (long)(131072 - to)
+        || Files.Get(file, tFrom[t], ref raw, 0, (int)tBytes[t]) != (int)tBytes[t]
+        || !Plain(tKind[t], raw, 0, (int)n, ref row, to)) {
+        Fault("the model has a tensor that can't be read: its format isn't known, or it is too long");
+        return 0;
+    }
+    return (int)n;
+}

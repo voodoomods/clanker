@@ -1,0 +1,123 @@
+// A connection to a server, as the library's clients use one (MQTT and
+// HTTP's client): plain TCP, or TLS on TCP. Part of the library net.clank
+// describes. A program adds one of two files that both say Stream:
+//
+//   stream.clank        TCP only: each function here is the TCP call it
+//                       names, nothing more, so a program without TLS has
+//                       the code it had before. The TLS ones refuse.
+//   stream_tls.clank    TCP or TLS, connection by connection; with the TLS
+//                       files (tls.clank and what it uses, tls_tcp.clank,
+//                       random.clank and the chip's random source).
+//
+// A connection is the number of its TCP socket. What each function says is
+// what TCP's says (tcp.clank), for TLS of the data inside the records.
+
+namespace Stream;
+
+// A connection to address and port: plain TCP when count is 0; with a
+// server's name, TLS to it, which this file doesn't have (-1). -1 also
+// when there is no socket free.
+static int Open(uint address, uint port, in byte[] name, int at, int count)
+    requires 1 <= port && port <= 65535
+    requires 0 <= at && at <= name.Length && 0 <= count && count <= name.Length && at + count <= name.Length
+{
+    if (count != 0) return -1;
+    return Net.TcpConnect(address, port);
+}
+
+// Whether c is a TLS connection: never, here.
+static bool Secure(int c) {
+    return false;
+}
+
+// Ready for data: TCP through (with TLS: the handshake done).
+static bool Up(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    return Net.TcpConnected(c);
+}
+
+// Why it is over: Not while it isn't (TCP's TcpWhy).
+static Net.TcpEnd Why(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    return Net.TcpWhy(c);
+}
+
+// The other side has closed.
+static bool Ended(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    return Net.TcpEnded(c);
+}
+
+// Over, or lingering in TIME_WAIT: its socket can go.
+static bool Gone(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    return Net.TcpWhy(c) != Net.TcpEnd.Not || Net.TcpState(c) == Net.StTimeWait;
+}
+
+// How many bytes Send would take now.
+static int Room(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    return Net.TcpSendRoom(c);
+}
+
+// data[0 .. count] to go, with what SendMore gave before it: how many
+// bytes were taken.
+static int Send(int c, in byte[] data, int count)
+    requires 0 <= c && c < Net.TcpSockets
+    requires 0 <= count && count <= data.Length
+{
+    return Net.TcpSend(c, data, count);
+}
+
+// The same, to go with what the next Send gives.
+static int SendMore(int c, in byte[] data, int count)
+    requires 0 <= c && c < Net.TcpSockets
+    requires 0 <= count && count <= data.Length
+{
+    return Net.TcpSendMore(c, data, count);
+}
+
+// Up to `most` bytes that have come, into data[0 ..] or data[at ..].
+static int Receive(int c, ref byte[] data, int most)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    return Net.TcpReceive(c, ref data, most);
+}
+
+static int ReceiveAt(int c, ref byte[] data, int at, int most)
+    requires 0 <= c && c < Net.TcpSockets
+    requires 0 <= at && at <= data.Length
+{
+    return Net.TcpReceiveAt(c, ref data, at, most);
+}
+
+// Bytes that have come and not been received.
+static int Waiting(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    return Net.TcpWaiting(c);
+}
+
+// Closes it from this side, after what is still to go.
+static void Close(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    Net.TcpClose(c);
+}
+
+// Lets it go at once, whatever its state.
+static void Free(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    Net.TcpFree(c);
+}
+
+// What happens with time: nothing, for TCP alone. The clients call it
+// from their Poll.
+static void Poll() {
+}

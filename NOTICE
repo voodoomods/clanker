@@ -1,0 +1,23 @@
+Clanker
+Copyright 2026 VoodooMods
+
+This repository is licensed under the Apache License, Version 2.0, with the
+LLVM Exceptions (see LICENSE; SPDX: Apache-2.0 WITH LLVM-exception), except
+for:
+
+- files that came from elsewhere, which keep their own licences. They are
+  listed in THIRD-PARTY.md, each with its licence;
+- the white paper (WHITEPAPER.md), copyright 2026 VoodooMods, all rights
+  reserved;
+- the name "clanker" as the name of this language, and its logo, for which
+  no licence is given.
+
+The exception means that a program you build with clanker's library carries
+no notice and no condition from clanker itself. A part of the library that
+came from elsewhere may ask for one: THIRD-PARTY.md says which, and when.
+
+Clanker's compiler is not in this repository and is not covered by this
+licence.
+
+The names of chips, boards, tools and their makers are trademarks of their
+owners. Clanker is not affiliated with or endorsed by any of them.

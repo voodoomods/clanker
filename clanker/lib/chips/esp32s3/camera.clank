@@ -1,0 +1,231 @@
+// The ESP32-S3's camera port: LCD_CAM taking an eight-bit camera's
+// pixels, with a DMA channel writing them where the program says, in the
+// chip's RAM or in PSRAM (an [External] array). The port gives the camera
+// its clock (XCLK) on a pin; the camera's own settings go over I2C, and
+// are the camera's library's (clanker/lib/parts/ov3660/).
+//
+// A frame: CameraList describes the memory it goes to to the DMA, in
+// items of a size that divides the frame (CameraItemFor), and CameraStart
+// starts taking from the camera's next line; at the camera's next VSYNC
+// (CameraVsync, or the port's interrupt with CameraTell) the frame is
+// over: CameraStop, and CameraTaken says how many bytes came. The DMA
+// says an item is full only when the port has counted an item's bytes: a
+// frame of a fixed size (RGB565, grey) has to be whole items, and a JPEG
+// frame's last item is never said full (find its end in the bytes).
+// The registers, their bits and the order are ESP-IDF's camera driver's
+// (esp32-camera's target/esp32s3/ll_cam.c, soc/lcd_cam_reg.h,
+// soc/gdma_reg.h).
+
+namespace Chip;
+
+const int IrqCamera = 9;            // the processor's line CameraTell gives the port
+const int SourceCamera = 24;        // the port, as InterruptRoute takes it
+const uint CameraDevice = 5;        // the DMA's number for the port
+const uint CameraItemMost = 4032;   // bytes an item of the DMA's list, at most: 63 blocks of 64
+
+const uint CameraPclkSignal = 149;  // the pins' signals into the port (and XCLK out of it)
+const uint CameraHrefSignal = 150;
+const uint CameraVsyncSignal = 152;
+const uint CameraData0Signal = 133; // D0; D1 to D7 follow
+
+registers LCD_CAM at 0x60041000 {
+    uint CAM_CTRL at 0x04 {
+        bool STOP_EN at 0;
+        uint VSYNC_FILTER_THRES at 3:1;
+        bool UPDATE at 4;           // what was written takes effect
+        bool BYTE_ORDER at 5;
+        bool BIT_ORDER at 6;
+        bool LINE_INT_EN at 7;
+        bool VS_EOF_EN at 8;
+        uint CLKM_DIV_NUM at 16:9;  // XCLK: the source's clock divided by this
+        uint CLKM_DIV_B at 22:17;
+        uint CLKM_DIV_A at 28:23;
+        uint CLK_SEL at 30:29;      // 3: the 160 MHz clock
+    }
+    uint CAM_CTRL1 at 0x08 {
+        uint REC_DATA_BYTELEN at 15:0;
+        uint LINE_INT_NUM at 21:16;
+        bool CLK_INV at 22;
+        bool VSYNC_FILTER_EN at 23;
+        bool TWO_BYTE_EN at 24;
+        bool DE_INV at 25;
+        bool HSYNC_INV at 26;
+        bool VSYNC_INV at 27;
+        bool VH_DE_MODE_EN at 28;
+        bool START at 29;
+        bool RESET at 30;
+        bool AFIFO_RESET at 31;
+    }
+    uint CAM_RGB_YUV at 0x0C;
+    uint INT_ENA at 0x64;           // bit 2: VSYNC
+    uint INT_RAW at 0x68;
+    uint INT_ST at 0x6C;
+    uint INT_CLR at 0x70;
+}
+
+extern void RomCacheDrop(uint at, uint bytes);
+
+// The input signal from that pin, inverted or not.
+static void CameraFrom(int pin, uint signal, bool invert)
+    requires 0 <= pin && pin < Pins
+    requires signal < Signals
+{
+    PinIn(pin, Pull.None);
+    GPIO.FUNC_IN_SEL_CFG[(int)signal].Write(IN_SEL: (uint)pin, IN_INV: invert, SEL: true);
+}
+
+// The port on, XCLK at about xclkHz (160 MHz divided by a whole number)
+// on its pin, and the camera's pins: its pixel clock, VSYNC, HREF and the
+// eight data pins, D0 first. VSYNC is taken inverted, as the camera
+// drivers of ESP-IDF take the OmniVision sensors'.
+static void CameraOn(int xclk, uint xclkHz, int pclk, int vsync, int href, in byte[] data)
+    requires 0 <= xclk && xclk < Pins
+    requires 0 <= pclk && pclk < Pins
+    requires 0 <= vsync && vsync < Pins
+    requires 0 <= href && href < Pins
+    requires data.Length == 8
+    requires xclkHz >= 1000000 && xclkHz <= 80000000
+{
+    atomic {
+        SYSTEM.PERIP_CLK_EN1.LCD_CAM_CLK_EN = true;
+        SYSTEM.PERIP_RST_EN1.LCD_CAM_RST = true;
+        SYSTEM.PERIP_RST_EN1.LCD_CAM_RST = false;
+    }
+    DmaOn();
+    LCD_CAM.CAM_CTRL.Write(CLKM_DIV_NUM: 160000000 / xclkHz, CLK_SEL: 3, VSYNC_FILTER_THRES: 4);
+    LCD_CAM.CAM_CTRL1.Write(REC_DATA_BYTELEN: CameraItemMost - 1, VSYNC_FILTER_EN: true);
+    LCD_CAM.CAM_RGB_YUV = 0;
+    LCD_CAM.CAM_CTRL.UPDATE = true;
+    LCD_CAM.CAM_CTRL1.START = true;
+
+    CameraFrom(pclk, CameraPclkSignal, false);
+    CameraFrom(vsync, CameraVsyncSignal, true);
+    CameraFrom(href, CameraHrefSignal, false);
+    for (int i = 0; i < 8; i++) {
+        int pin = data[i];
+        if (pin < Pins) CameraFrom(pin, CameraData0Signal + (uint)i, false);
+    }
+    PinOut(xclk);
+    GPIO.FUNC_OUT_SEL_CFG[xclk].Write(OUT_SEL: CameraPclkSignal, OEN_SEL: true);
+}
+
+// The biggest item, whole blocks of 64 and CameraItemMost at most, that
+// a frame of that many bytes is a whole number of; 0 if there is none.
+static uint CameraItemFor(uint bytes) {
+    for (uint item = CameraItemMost; item >= 64; item -= 64) {
+        if (bytes % item == 0) return item;
+    }
+    return 0;
+}
+
+// Writes the DMA's list for bytes at an address, size bytes an item (the
+// last may be less), and says where the list is. The list's array has
+// three words an item; at and size are best whole blocks of 64 when they
+// are in PSRAM.
+static uint CameraList(ref uint[] list, uint at, uint bytes, uint size)
+    requires bytes > 0
+    requires size > 0 && size <= CameraItemMost
+    requires (int)((bytes + size - 1) / size) * 3 <= list.Length
+{
+    int item = 0;
+    while (true) {
+        uint part = bytes < size ? bytes : size;
+        bytes -= part;
+        list[item] = part | 0x80000000;         // its size, and that it is the DMA's
+        list[item + 1] = at;
+        list[item + 2] = bytes == 0 ? 0 : list.Address + (uint)(item + 3) * 4;
+        if (bytes == 0) break;
+        at += part;
+        item += 3;
+    }
+    return list.Address;
+}
+
+// Makes a list taken into ready again: each item the DMA's, its count of
+// bytes taken back to none. Before CameraStart, for a list used before
+// (a JPEG frame fills fewer items than the last, and those it doesn't
+// still say what they took then).
+static void CameraRearm(ref uint[] list) {
+    for (int item = 0; item + 2 < list.Length; item += 3) {
+        list[item] = (list[item] & 0xFFF) | 0x80000000;
+        if (list[item + 2] == 0) break;
+    }
+}
+
+// The bytes the DMA has written into the memory of a list: each item says
+// how many it took, in bits 23 to 12 of its first word.
+static uint CameraTaken(in uint[] list) {
+    uint sum = 0;
+    for (int item = 0; item + 2 < list.Length; item += 3) {
+        sum += (list[item] >> 12) & 0xFFF;
+        if (list[item + 2] == 0) break;
+    }
+    return sum;
+}
+
+// Starts taking a frame into the list's memory on that DMA channel, its
+// items size bytes (CameraList's). Called just after a VSYNC: the port is
+// told of one itself, as ESP-IDF's driver does, so that it takes the
+// lines that follow.
+static void CameraStart(int channel, uint list, uint size)
+    requires 0 <= channel && channel < DmaChannels
+    requires size > 0 && size <= CameraItemMost
+{
+    LCD_CAM.CAM_CTRL1.START = false;
+    LCD_CAM.CAM_CTRL1.RESET = true;
+    LCD_CAM.CAM_CTRL1.RESET = false;
+    LCD_CAM.CAM_CTRL1.AFIFO_RESET = true;
+    LCD_CAM.CAM_CTRL1.AFIFO_RESET = false;
+    GDMA.CH[channel].IN_CONF0 = 1;
+    GDMA.CH[channel].IN_CONF0 = 0;
+    GDMA.CH[channel].IN_CONF1.Write(IN_CHECK_OWNER: false, IN_EXT_MEM_BK_SIZE: 0);
+    GDMA.CH[channel].IN_PERI_SEL = CameraDevice;
+    GDMA.CH[channel].IN_INT_CLR = 0x3FF;
+    LCD_CAM.CAM_CTRL1.REC_DATA_BYTELEN = size - 1;
+    GDMA.CH[channel].IN_LINK.ADDR = list;
+    GDMA.CH[channel].IN_LINK.START = true;
+    LCD_CAM.CAM_CTRL.UPDATE = true;
+    LCD_CAM.CAM_CTRL1.START = true;
+    // The VSYNC the port is told of: its input turned over for 10 us.
+    GPIO.FUNC_IN_SEL_CFG[(int)CameraVsyncSignal].IN_INV = false;
+    uint t0 = ReadCcount();
+    while (ReadCcount() - t0 < 2400) { }
+    GPIO.FUNC_IN_SEL_CFG[(int)CameraVsyncSignal].IN_INV = true;
+    LCD_CAM.INT_CLR = 4;
+}
+
+// The DMA stops taking: the frame is over.
+static void CameraStop(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    GDMA.CH[channel].IN_LINK.STOP = true;
+}
+
+// Whether a VSYNC came since the last call, which forgets it.
+static bool CameraVsync() {
+    if ((LCD_CAM.INT_RAW & 4) == 0) return false;
+    LCD_CAM.INT_CLR = 4;
+    return true;
+}
+
+// The port's VSYNC asks for IrqCamera, or stops asking. The handler, the
+// function marked [Interrupt(IrqCamera)], calls CameraVsync.
+static void CameraTell(bool on) {
+    LCD_CAM.INT_CLR = 4;
+    if (on) {
+        InterruptRoute(SourceCamera, IrqCamera);
+        LCD_CAM.INT_ENA = 4;
+        InterruptOn(IrqCamera);
+    } else {
+        LCD_CAM.INT_ENA = 0;
+        InterruptOff(IrqCamera);
+    }
+}
+
+// What the DMA wrote into PSRAM is read from PSRAM and not from the data
+// cache: its lines for those bytes are dropped. Before a frame is read,
+// and before the DMA writes there (a line the program wrote, written back
+// later, would land on the frame).
+static void CameraFresh(uint at, uint bytes) {
+    RomCacheDrop(at, bytes);
+}

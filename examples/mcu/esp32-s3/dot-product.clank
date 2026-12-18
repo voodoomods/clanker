@@ -1,0 +1,70 @@
+// A dot product the compiler gives to the S3's vector unit: 4,096 pairs
+// of 16-bit numbers multiplied and added, timed against the same loop
+// over 32-bit numbers, which it can't.
+//
+//     clanker build examples/mcu/esp32-s3/dot-product.clank --chip esp32s3 --elf dot-product.elf
+//
+// The ESP32-S3 has eight 128-bit vector registers. A plain loop over a
+// `short[]` is enough: the compiler loads eight numbers from each array
+// at a time and multiplies and adds all eight in one instruction
+// (ee.vmulas.s16.accx). There are no vector types in the language and
+// nothing to mark: the arrays a loop goes through are laid on 16-byte
+// boundaries, and every index the loop uses is proven inside its array,
+// so no check stays in the loop to keep it scalar. (Build with `--asm
+// dot-product.s` beside `--elf` to see the instructions.)
+//
+// The unit has no such instruction for 32-bit numbers, so Dot32 is done
+// one pair at a time. Both give the same sum, and the program says so.
+// The benchmark of the same loop as Dot16 on this board (`dot_q15`)
+// measured 28.9 us at -O2, where C built by GCC took 187.8. This
+// program printed 29 us for Dot16 and 176 for Dot32 there (30 and 333
+// built for size).
+//
+// The numbers come from a small random number generator, between -2048
+// and 2047, so the 32-bit copies hold the same values.
+
+const int N = 4096;
+
+static short[N] a16;
+static short[N] b16;
+static int[N] a32;
+static int[N] b32;
+
+static long Dot16() {
+    long s = 0;
+    for (int i = 0; i < N; i++) s += a16[i] * b16[i];
+    return s;
+}
+
+static long Dot32() {
+    long s = 0;
+    for (int i = 0; i < N; i++) s += (long)a32[i] * b32[i];
+    return s;
+}
+
+static uint seed = 1;
+
+// A number from -2048 to 2047: the top 12 bits of an LCG's next state.
+static short Random() {
+    seed = seed * 1664525 + 1013904223;
+    return (short)((int)(seed >> 20) - 2048);
+}
+
+void Main() {
+    for (int i = 0; i < N; i++) {
+        a16[i] = Random();
+        b16[i] = Random();
+        a32[i] = a16[i];
+        b32[i] = b16[i];
+    }
+    while (true) {
+        uint t = Micros();
+        long s16 = Dot16();
+        uint us16 = Micros() - t;
+        t = Micros();
+        long s32 = Dot32();
+        uint us32 = Micros() - t;
+        Print($"16-bit: {us16} us, 32-bit: {us32} us, {(s16 == s32 ? "the same sum" : "SUMS DIFFER")}: {s16}\n");
+        DelayMs(1000);
+    }
+}

@@ -1,0 +1,74 @@
+// CRC-32, the check number of zip files, Ethernet and PNG, worked out two
+// ways: a bit at a time, and a byte at a time with a table. Both must give
+// 0xCBF43926 for "123456789"; then each is timed over 4 KB.
+//
+//     clanker build examples/mcu/all-boards/crc.clank --chip esp32s3 --elf crc.elf
+//     clanker build examples/mcu/all-boards/crc.clank --chip stm32h7 --elf crc.elf
+//     clanker build examples/mcu/all-boards/crc.clank --chip rp2350 --elf crc.elf
+//
+// check: run h7 "the same CRC"; run s3 "the same CRC"
+//
+// Nothing here touches the hardware but the clock: it is the language on
+// its own. Data comes in as `in byte[]`, an array the function reads and
+// does not change; a string is one ("123456789"). An array knows its
+// length, and every index is checked: by the compiler where it can prove
+// it is inside (`table[n]` below, with n < 256), and while the program
+// runs where it can't. Build it with `clanker checks` to see
+// which; here all of them are proven.
+//
+// The table is 256 numbers made when the program starts. Written out in
+// the source (`static uint[256] table = { 0, 0x77073096, ... };`) it
+// would be in flash and cost no time at the start.
+
+static uint[256] table;
+
+static uint Step(uint c) {
+    if ((c & 1) != 0) return 0xEDB88320 ^ (c >> 1);
+    return c >> 1;
+}
+
+static void MakeTable() {
+    for (uint n = 0; n < 256; n++) {
+        uint c = n;
+        for (int k = 0; k < 8; k++) c = Step(c);
+        table[n] = c;
+    }
+}
+
+static uint CrcBits(in byte[] data) {
+    uint c = 0xFFFFFFFF;
+    for (int i = 0; i < data.Length; i++) {
+        c ^= data[i];
+        for (int k = 0; k < 8; k++) c = Step(c);
+    }
+    return ~c;
+}
+
+static uint CrcTable(in byte[] data) {
+    uint c = 0xFFFFFFFF;
+    for (int i = 0; i < data.Length; i++) c = table[(c ^ data[i]) & 0xFF] ^ (c >> 8);
+    return ~c;
+}
+
+static byte[4096] data;
+
+void Main() {
+    MakeTable();
+    uint bits = CrcBits("123456789");
+    uint bytes = CrcTable("123456789");
+    // :X8 is hexadecimal, eight digits.
+    if (bits == bytes) Print($"0x{bits:X8} both ways\n");
+    else Print($"0x{bits:X8} a bit at a time, but 0x{bytes:X8} with the table\n");
+
+    for (int i = 0; i < data.Length; i++) data[i] = (byte)(i * 7);
+    uint t0 = Micros();
+    bits = CrcBits(data);
+    uint slow = Micros() - t0;
+    t0 = Micros();
+    bytes = CrcTable(data);
+    uint fast = Micros() - t0;
+    // The two results are compared and printed: a result nothing uses is
+    // work the compiler leaves out, and the times would be of nothing.
+    string same = bits == bytes ? "the same CRC" : "different CRCs";
+    Print($"4 KB: {slow} us a bit at a time, {fast} us with the table, {same}\n");
+}

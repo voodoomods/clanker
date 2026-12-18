@@ -1,0 +1,264 @@
+// PWM, counting pulses and an encoder on the nRF52840: its four PWM
+// blocks, its timers as counters, and its quadrature decoder (QDEC).
+//
+// PWM has sixteen channels, 0 to 15, on any pin: four to each of the
+// chip's PWM blocks (0 to 3 on the first, 4 to 7 on the second...), and
+// the four of a block share its frequency, as the last PwmOn of one of
+// them set it. A block reads the levels of its four from memory by itself
+// (EasyDMA) and keeps making the last it read.
+//
+// There are two counters, 0 and 1, each of any pin's rises or falls: the
+// pin's change is an event of the chip's (a GPIOTE channel, 6 and 7), wired
+// to a timer that counts (PPI's channel 14 or 15). They are UART0's and
+// UART1's timers and channels, which count what those receive: a program
+// counts on the one whose UART it does not use. The encoder is the chip's
+// decoder, one, on any two pins.
+//
+// The registers and their values are Nordic's product specification for
+// the chip (v1.7): section 6.17 (PWM), 6.10 (GPIOTE), 6.30 (TIMER), 6.16
+// (PPI), 6.20 (QDEC).
+namespace Chip;
+using Core;
+
+const int PwmChannels = 16;         // four blocks of four
+const uint PwmSlowest = 4;          // periods a second
+const uint PwmFastest = 1000000;    // where a period still has 16 steps
+const int Counters = 2;
+
+registers Pwm {
+    uint STOP at 0x004;
+    uint SEQSTART at 0x008;         // the levels are read from memory, and made from the next period on
+    uint STOPPED at 0x104;          // an event: 1 once it happened, written 0 to take it back
+    uint ENABLE at 0x500;
+    uint MODE at 0x504;             // 0: it counts up, and starts again from 0
+    uint COUNTERTOP at 0x508;       // the steps in a period: 3 to 32,767
+    uint PRESCALER at 0x50C;        // 16 MHz halved this many times
+    uint DECODER at 0x510;          // 2: a level for each of the four outputs
+    uint LOOP at 0x514;
+    uint SEQ_PTR at 0x520;          // where the levels are
+    uint SEQ_CNT at 0x524;          // how many: four
+    uint SEQ_REFRESH at 0x528;
+    uint SEQ_ENDDELAY at 0x52C;
+    uint[4] OUT at 0x560;           // each output's pin, or 0xFFFFFFFF for none
+}
+Pwm PWM0 at 0x4001C000;
+Pwm PWM1 at 0x40021000;
+Pwm PWM2 at 0x40022000;
+Pwm PWM3 at 0x4002D000;
+
+static ushort[16] pwmLevels;        // each channel's level, as its block reads it
+static uint[4] pwmPins;             // which of a block's outputs have a pin: a bit each
+
+static Pwm PwmBlock(int channel) {
+    int b = channel >> 2;
+    return b == 0 ? PWM0 : b == 1 ? PWM1 : b == 2 ? PWM2 : PWM3;
+}
+
+// The block reads its four levels again, from the next period on.
+static void PwmReload(Pwm p, int block) {
+    atomic {
+        p.SEQ_PTR = pwmLevels.Address + (uint)(block * 8);
+    }
+    p.SEQ_CNT = 4;
+    DeviceMemory();
+    p.SEQSTART = 1;
+}
+
+// PWM on a channel (0 to 15) and a pin, at that many periods a second
+// (PwmSlowest to PwmFastest), low all the time until PwmDuty says
+// otherwise. A period has as many steps as fit (PwmSteps): 16,000 at
+// 1,000 a second, 800 at 20,000. The other channels of the block get the
+// same frequency.
+static void PwmOn(int channel, int pin, uint hz)
+    requires 0 <= channel && channel < PwmChannels
+    requires 0 <= pin && pin < Pins
+    requires PwmSlowest <= hz && hz <= PwmFastest
+{
+    Pwm p = PwmBlock(channel);
+    int block = channel >> 2;
+    uint halved = 0;
+    while (halved < 7 && ((uint)16000000 >> (int)halved) / hz > 32767) halved++;
+    uint top = (((uint)16000000 >> (int)halved) + hz / 2) / hz;
+    if (top > 32767) top = 32767;
+    if (p.ENABLE == 0 || p.PRESCALER != halved || p.COUNTERTOP != top) {
+        if (p.ENABLE != 0) {
+            p.STOPPED = 0;
+            p.STOP = 1;
+            uint t0 = Micros();
+            while (p.STOPPED == 0 && Micros() - t0 < 1000) { }
+        }
+        p.ENABLE = 1;
+        p.MODE = 0;
+        p.PRESCALER = halved;
+        p.COUNTERTOP = top;
+        p.DECODER = 2;
+        p.LOOP = 0;
+        p.SEQ_REFRESH = 0;
+        p.SEQ_ENDDELAY = 0;
+    }
+    PinOut(pin);
+    p.OUT[channel & 3] = (uint)pin;
+    pwmPins[block] |= (uint)1 << (channel & 3);
+    PwmLevel(channel, 0);
+}
+
+// The steps in a period: the levels PwmLevel takes are 0 to this.
+static uint PwmSteps(int channel)
+    requires 0 <= channel && channel < PwmChannels
+{
+    return PwmBlock(channel).COUNTERTOP;
+}
+
+// For how many steps of each period the channel's pin is high: 0 is never,
+// PwmSteps always. It takes effect when the period under way ends.
+static void PwmLevel(int channel, uint level)
+    requires 0 <= channel && channel < PwmChannels
+{
+    Pwm p = PwmBlock(channel);
+    uint top = p.COUNTERTOP;
+    // Bit 15: the pin is high from the period's start to the level, not
+    // low.
+    pwmLevels[channel] = (ushort)((level > top ? top : level) | 0x8000);
+    PwmReload(p, channel >> 2);
+}
+
+// The part of each period the pin is high, in 65,535ths: 0 is never,
+// 65,535 always.
+static void PwmDuty(int channel, uint duty)
+    requires 0 <= channel && channel < PwmChannels
+{
+    PwmLevel(channel, (uint)(((ulong)duty * PwmSteps(channel) + 32767) / 65535));
+}
+
+// The channel no longer drives its pin, which stays low until PinIn or
+// PinOut takes it. The block stops with the last of its four.
+static void PwmOff(int channel)
+    requires 0 <= channel && channel < PwmChannels
+{
+    Pwm p = PwmBlock(channel);
+    int block = channel >> 2;
+    p.OUT[channel & 3] = 0xFFFFFFFF;
+    pwmPins[block] &= ~((uint)1 << (channel & 3));
+    if (pwmPins[block] == 0 && p.ENABLE != 0) {
+        p.STOPPED = 0;
+        p.STOP = 1;
+        uint t0 = Micros();
+        while (p.STOPPED == 0 && Micros() - t0 < 1000) { }
+        p.ENABLE = 0;
+    }
+}
+
+// ---- counters ----
+
+static Timer CounterTimer(int counter) {
+    return counter == 0 ? TIMER3 : TIMER4;
+}
+
+// From 0, and counting.
+static void CounterClear(int counter)
+    requires 0 <= counter && counter < Counters
+{
+    CounterTimer(counter).CLEAR = 1;
+}
+
+// A counter (0 or 1) counts the rises, falls or both of a pin, in 32 bits.
+// The pin is an input while it counts (the chip's GPIOTE channel takes
+// it over as one even if it drove, as a board showed); its pull is left
+// as it is. Counter 0 takes UART0's timer, counter 1 UART1's.
+static void CounterOn(int counter, int pin, Edge edge)
+    requires 0 <= counter && counter < Counters
+    requires 0 <= pin && pin < Pins
+    requires edge != Edge.None
+{
+    Timer t = CounterTimer(counter);
+    int ch = 6 + counter;
+    PPI.CHENCLR = (uint)1 << (14 + counter);
+    t.STOP = 1;
+    t.INTENCLR = 0xFFFFFFFF;
+    t.SHORTS = 0;
+    t.MODE = 2;                 // it counts what it is told to
+    t.BITMODE = 3;
+    if (pin < 32) P0.CNF[pin].Update(DRIVES: false, UNREAD: false);
+    else P1.CNF[pin - 32].Update(DRIVES: false, UNREAD: false);
+    uint polarity = edge == Edge.Rising ? (uint)1 : edge == Edge.Falling ? (uint)2 : 3;
+    GPIOTE.CONFIG[ch] = 1 | (uint)(pin & 31) << 8 | (uint)(pin >> 5) << 13 | polarity << 16;
+    GPIOTE.IN[ch] = 0;
+    PPI.CH[(14 + counter) * 2] = 0x40006100 + (uint)ch * 4;    // the GPIOTE channel's IN event
+    PPI.CH[(14 + counter) * 2 + 1] = (uint)t + 0x008;          // the timer's COUNT
+    t.CLEAR = 1;
+    t.START = 1;
+    PPI.CHENSET = (uint)1 << (14 + counter);
+}
+
+static uint CounterRead(int counter)
+    requires 0 <= counter && counter < Counters
+{
+    Timer t = CounterTimer(counter);
+    t.CAPTURE[0] = 1;
+    return t.CC[0];
+}
+
+// The counter stops where it is, and the pin is let go.
+static void CounterOff(int counter)
+    requires 0 <= counter && counter < Counters
+{
+    PPI.CHENCLR = (uint)1 << (14 + counter);
+    GPIOTE.CONFIG[6 + counter] = 0;
+    CounterTimer(counter).STOP = 1;
+}
+
+// ---- the encoder ----
+
+registers QDEC at 0x40012000 {
+    uint START at 0x000;
+    uint STOP at 0x004;
+    uint READCLRACC at 0x008;       // what it counted goes to ACCREAD, and it counts from 0
+    uint ENABLE at 0x500;
+    uint SAMPLEPER at 0x508;        // 0: it looks at the two lines every 128 microseconds
+    uint REPORTPER at 0x510;
+    uint ACCREAD at 0x518;
+    uint PSEL_LED at 0x51C;
+    uint PSEL_A at 0x520;
+    uint PSEL_B at 0x524;
+    uint DBFEN at 0x528;            // 1: a line's change is taken only when it stays
+}
+
+static int encoderAt;
+
+// The decoder follows an encoder on two pins, four counts to an encoder's
+// step, up one way and down the other. It looks at the lines every 128
+// microseconds: a line that changes faster than that is not followed, and
+// both changing between two looks counts nothing. The pins are read;
+// their pulls are left as they are.
+static void EncoderOn(int pinA, int pinB)
+    requires 0 <= pinA && pinA < Pins
+    requires 0 <= pinB && pinB < Pins
+{
+    QDEC.ENABLE = 0;
+    QDEC.PSEL_LED = 0xFFFFFFFF;
+    QDEC.PSEL_A = (uint)pinA;
+    QDEC.PSEL_B = (uint)pinB;
+    QDEC.SAMPLEPER = 0;
+    QDEC.REPORTPER = 0;
+    QDEC.DBFEN = 0;
+    QDEC.ENABLE = 1;
+    QDEC.START = 1;
+    QDEC.READCLRACC = 1;
+    encoderAt = 0;
+}
+
+// Where the encoder is: counts one way less counts the other, since
+// EncoderOn.
+static int EncoderRead() {
+    QDEC.READCLRACC = 1;
+    uint settle = QDEC.ENABLE;      // the task has reached the decoder
+    // The decoder counts down when line A changes first, as a board
+    // showed; the library's count goes up then, as on the other chips.
+    encoderAt -= (int)QDEC.ACCREAD;
+    return encoderAt;
+}
+
+static void EncoderOff() {
+    QDEC.STOP = 1;
+    QDEC.ENABLE = 0;
+}

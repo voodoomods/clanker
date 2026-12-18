@@ -1,0 +1,93 @@
+// AES-128 in the S3's own AES unit: the standard's test block checked,
+// a message encrypted and decrypted in counter mode, and the unit timed.
+//
+//     clanker build examples/mcu/esp32-s3/aes.clank --chip esp32s3 --elf aes.elf
+//
+// The S3 has an AES unit, and its library is in every S3 firmware
+// (clanker/lib/chips/esp32s3/aes.clank): AesOn turns it on, AesKey gives
+// it a 16-byte key, and AesBlock encrypts one 16-byte block. It takes the
+// same time whatever the key and the block, so the time tells nothing of
+// either. Its library says 219 cycles a block, measured on the board;
+// this program's counter mode, with its loop, took 4,711 us for 4,096
+// blocks there (276 cycles a block) at -O2.
+//
+// First the block from the standard (FIPS-197, appendix C.1): if the unit
+// gives the answer written there, it is working. Then counter mode: the
+// unit encrypts a counter, block after block, and the message is XORed
+// with what comes out. Doing it again with the same key and counter gives
+// the message back, so one function both encrypts and decrypts, and a
+// message needn't be a whole number of blocks.
+//
+// Counter mode hides a message but doesn't show whether someone changed
+// it. For that, clanker/lib/crypto/gcm.clank adds a tag (AES-GCM), and
+// clanker/lib/crypto/aes_esp32s3.clank runs it on this unit. A real key
+// is never written into a program as this one is; and a key and counter
+// are never used twice.
+
+static byte[16] testKey = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+                            0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F };
+static byte[16] testIn = { 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+                           0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF };
+static byte[16] testOut = { 0x69, 0xC4, 0xE0, 0xD8, 0x6A, 0x7B, 0x04, 0x30,
+                            0xD8, 0xCD, 0xB7, 0x80, 0x70, 0xB4, 0xC5, 0x5A };
+
+const string Message = "two cores, a vector unit and AES on one chip";
+
+static byte[64] text;
+static byte[16] counter;            // 12 bytes chosen once a message, then a count of blocks
+static byte[16] stream;
+
+static void Hex(in byte[] b, int count)
+    requires 0 <= count && count <= b.Length
+{
+    for (int i = 0; i < count; i++) Print($"{b[i]:X2}");
+    Print("\n");
+}
+
+// data[0 .. count] XORed with AES's output for counter 0, 1, 2 and so on:
+// encrypted if it was plain, plain again if it was encrypted.
+static void Ctr(ref byte[] data, int count)
+    requires 0 <= count && count <= data.Length
+{
+    for (int at = 0; at < count; at += 16) {
+        uint block = (uint)(at / 16);
+        counter[12] = (byte)(block >> 24);
+        counter[13] = (byte)(block >> 16);
+        counter[14] = (byte)(block >> 8);
+        counter[15] = (byte)block;
+        AesBlock(counter, 0, ref stream);
+        for (int i = 0; i < 16 && at + i < count; i++) data[at + i] ^= stream[i];
+    }
+}
+
+void Main() {
+    AesOn();
+
+    byte[16] got;
+    AesKey(testKey, 0);
+    AesBlock(testIn, 0, ref got);
+    bool same = true;
+    for (int i = 0; i < 16; i++) {
+        if (got[i] != testOut[i]) same = false;
+    }
+    Print("FIPS-197 C.1: ");
+    Hex(got, 16);
+    Print($"{(same ? "the standard's answer" : "NOT THE STANDARD'S ANSWER")}\n");
+
+    for (int i = 0; i < 12; i++) counter[i] = (byte)(0xA0 + i);
+    int n = Message.Length;
+    for (int i = 0; i < n; i++) text[i] = Message[i];
+    Ctr(ref text, n);
+    Print("encrypted: ");
+    Hex(text, n);
+    Ctr(ref text, n);
+    Print("decrypted: ");
+    Write(text, 0, n);
+    Print("\n");
+
+    const int Blocks = 4096;
+    uint t = Micros();
+    for (int i = 0; i < Blocks; i++) AesBlock(testIn, 0, ref got);
+    uint us = Micros() - t;
+    Print($"{Blocks} blocks ({Blocks * 16} bytes) in {us} us\n");
+}

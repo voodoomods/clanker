@@ -1,0 +1,123 @@
+// The RP2350's PIO: three of them, each with four small machines that run
+// a program of a few instructions, exactly timed, on pins. What the chip
+// has no device for (an LED strip's bits, I2S) is a program here.
+//
+// A PIO holds 32 instructions that its four machines share; PioRoom gives
+// each program its part. The registers, their bits and the instructions
+// are the Pico SDK's (hardware/regs/pio.h, hardware_pio, pio_instructions.h).
+
+namespace Chip;
+
+registers PioMachine {
+    uint CLKDIV at 0x00;        // the processor's clock divided by this: 31:16 whole, 15:8 in 256ths
+    uint EXECCTRL at 0x04 {
+        uint WRAP_BOTTOM at 11:7;       // where the program starts again
+        uint WRAP_TOP at 16:12;         // after this instruction
+    }
+    uint SHIFTCTRL at 0x08 {
+        bool AUTOPUSH at 16;            // what came in goes to the queue by itself
+        bool AUTOPULL at 17;            // what goes out is taken from the queue by itself
+        bool IN_RIGHT at 18;            // bits come in from the left
+        bool OUT_RIGHT at 19;           // bits go out lowest first
+        uint PUSH_THRESH at 24:20;      // after this many bits (0 is 32)
+        uint PULL_THRESH at 29:25;
+        bool FJOIN_TX at 30;            // both queues for what goes out: eight words
+        bool FJOIN_RX at 31;            // both for what comes in
+    }
+    uint ADDR at 0x0C;          // the instruction it is at
+    uint INSTR at 0x10;         // written, an instruction it runs now
+    uint PINCTRL at 0x14 {
+        uint OUT_BASE at 4:0;
+        uint SET_BASE at 9:5;
+        uint SIDESET_BASE at 14:10;
+        uint IN_BASE at 19:15;
+        uint OUT_COUNT at 25:20;
+        uint SET_COUNT at 28:26;
+        uint SIDESET_COUNT at 31:29;
+    }
+}
+
+const int PioMachines = 4;
+
+registers Pio {
+    uint CTRL at 0x000;         // bits 3:0 a machine runs; 7:4 it starts afresh; 11:8 its clock divider does
+    uint FSTAT at 0x004;        // a machine's queues: 3:0 in full, 11:8 in empty, 19:16 out full, 27:24 out empty
+    uint FDEBUG at 0x008;       // 27:24 a machine waited for a word to send; written 1, taken back
+    uint[4] TXF at 0x010;       // a machine's queue of words to send
+    uint[4] RXF at 0x020;       // and of words that came in
+    uint INPUT_SYNC_BYPASS at 0x038;    // one bit a pin: read as it is, not through two flip-flops
+    uint[32] INSTR_MEM at 0x048;
+    PioMachine[4] SM at 0x0C8;
+}
+
+Pio PIO0 at 0x50200000;
+Pio PIO1 at 0x50300000;
+Pio PIO2 at 0x50400000;
+
+// How many of each PIO's 32 instructions are taken.
+static int[3] pioTaken;
+
+static int PioNumber(Pio p) {
+    if (p == PIO0) return 0;
+    if (p == PIO1) return 1;
+    return 2;
+}
+
+static Pio PioOf(int number) {
+    if (number == 0) return PIO0;
+    if (number == 1) return PIO1;
+    return PIO2;
+}
+
+// Where a PIO's registers are: what a DMA channel is told.
+static uint PioAddress(Pio p) {
+    return 0x50200000 + (uint)PioNumber(p) * 0x100000;
+}
+
+// Room for a program of that many instructions: where it starts, or -1
+// when the PIO is full.
+static int PioRoom(Pio p, int words) {
+    int n = PioNumber(p);
+    int at = pioTaken[n];
+    if (at + words > 32) return -1;
+    pioTaken[n] = at + words;
+    return at;
+}
+
+// The pin is the PIO's. A machine reads any pin, whoever it belongs to.
+static void PioPin(Pio p, int pin)
+    requires 0 <= pin && pin < Pins
+{
+    int n = PioNumber(p);
+    PinTo(pin, n == 0 ? PinFunction.Pio0 : n == 1 ? PinFunction.Pio1 : PinFunction.Pio2);
+}
+
+// A machine stops, and drives the pin low from now on.
+static void PioDrives(Pio p, int machine, int pin)
+    requires 0 <= pin && pin < Pins
+    requires 0 <= machine && machine < PioMachines
+{
+    atomic {
+        p.CTRL &= ~((uint)1 << machine);
+    }
+    p.SM[machine].PINCTRL = (uint)1 << 26 | (uint)pin << 5;     // what `set` sets: this one pin
+    p.SM[machine].INSTR = 0xE000;                               // set pins, 0
+    p.SM[machine].INSTR = 0xE081;                               // set pindirs, 1
+}
+
+// A machine starts at an instruction, its queues empty and its clock
+// divider afresh. Its registers are set before.
+static void PioStart(Pio p, int machine, int at)
+    requires 0 <= machine && machine < PioMachines
+{
+    p.SM[machine].SHIFTCTRL ^= 0x80000000;                      // changing the queues' joining empties them
+    p.SM[machine].SHIFTCTRL ^= 0x80000000;
+    p.FDEBUG = (uint)0x01010101 << machine;
+    atomic {
+        p.CTRL |= (uint)0x110 << machine;
+    }
+    p.SM[machine].INSTR = (uint)at;                             // jmp at
+    atomic {
+        p.CTRL |= (uint)1 << machine;
+    }
+}

@@ -1,0 +1,183 @@
+// Time on the ESP8266: microseconds, waits, and an alarm.
+//
+// The chip has two timers on the devices' 80 MHz bus. The second one
+// counts up, in 32 bits; here it counts fifths of a microsecond (the bus
+// over 16) from Boot, and each time it has gone all the way round, every
+// 14 minutes 19 seconds, it asks for an interrupt that counts the rounds:
+// that makes the 64 bits of Uptime. The program can't have a handler for
+// that line (IrqClock).
+//
+// The first timer counts down, in 23 bits, and is the alarm's: a wait
+// longer than it can count (1.6 seconds) is done in pieces.
+//
+// The registers are the ones Espressif's SDK names FRC1 and FRC2
+// (timer_register.h); which interrupt each asks for, and what turns it
+// on, was read off a chip (2026-12-14).
+
+namespace Chip;
+
+const int IrqClock = 10;            // the second timer went round: time.clank's own
+
+registers TIMERS at 0x60000600 {
+    uint LOAD1 at 0x00;         // the first timer starts from this, 23 bits, and counts down
+    uint COUNT1 at 0x04;
+    uint CTRL1 at 0x08 {
+        uint DIVIDER at 3:2;    // the bus over 1, 16 or 256: 0, 1, 2
+        bool RELOAD at 6;       // at 0 it starts again from LOAD1
+        bool EN at 7;
+    }
+    uint CLEAR1 at 0x0C;        // a write of 1 takes its request back
+    uint LOAD2 at 0x20;         // the second timer's count is set to this
+    uint COUNT2 at 0x24;        // and counts up, 32 bits, round and round
+    uint CTRL2 at 0x28 {
+        uint DIVIDER at 3:2;
+        bool RELOAD at 6;
+        bool EN at 7;
+    }
+    uint CLEAR2 at 0x2C;
+    uint ALARM2 at 0x30;        // it asks when the count gets to this
+}
+
+// Which of the devices that ask once (not for as long as they need
+// something) are let through to the processor.
+registers DPORT at 0x3FF00000 {
+    uint EDGE_ENABLE at 0x04 {
+        bool WATCHDOG at 0;
+        bool TIMER1 at 1;
+        bool TIMER2 at 2;
+    }
+}
+
+const uint TicksAMicro = 5;         // the bus over 16, in MHz
+static uint rounds;                 // how often the count went round
+
+// Starts the count, at 0: Boot calls it once the clock is set.
+static void TimeOn() {
+    TIMERS.CTRL2 = 0;
+    TIMERS.ALARM2 = 0;
+    TIMERS.LOAD2 = 1;           // past the alarm's moment: the first round counts when it ends
+    TIMERS.CTRL2.Write(DIVIDER: 1, EN: true);
+    TIMERS.CLEAR2 = 1;
+    DPORT.EDGE_ENABLE.TIMER2 = true;
+    WriteIntclear((uint)1 << IrqClock);
+    rounds = 0;
+    InterruptOn(IrqClock);
+}
+
+[Interrupt(IrqClock)]
+void OnRound() {
+    rounds++;
+}
+
+// The count, in fifths of a microsecond, 64 bits. With interrupts off, so
+// that the count and the rounds are of one moment: a round that ended and
+// has not been counted yet (its interrupt is waiting) is counted here.
+static ulong TimerCount() {
+    atomic {
+        uint low = TIMERS.COUNT2;
+        uint high = rounds;
+        if ((ReadInterrupt() >> IrqClock & 1) != 0) {
+            low = TIMERS.COUNT2;
+            high++;
+        }
+        return (ulong)high << 32 | low;
+    }
+}
+
+// Microseconds since Boot, 64 bits of them.
+static ulong Uptime() {
+    return TimerCount() / TicksAMicro;
+}
+
+// Microseconds since Boot, 32 bits of them: they start again from 0 every
+// 71 minutes 35 seconds, and the difference of two readings is right for
+// spans up to that.
+static uint Micros() {
+    return (uint)(TimerCount() / TicksAMicro);
+}
+
+// A wait of at least so many microseconds, and less than one more: the
+// program does nothing else meanwhile, but its interrupts are taken.
+static void Delay(uint us) {
+    ulong until = TimerCount() + (ulong)us * TicksAMicro;
+    while (TimerCount() <= until) { }
+}
+
+// The same in milliseconds.
+static void DelayMs(uint ms) {
+    while (ms > 4000000) {
+        Delay(4000000000);
+        ms -= 4000000;
+    }
+    Delay(ms * 1000);
+}
+
+// ---- the alarm ----
+static ulong alarmEvery;    // fifths of a microsecond from one time to the next; 0 for an alarm that comes once
+static ulong alarmAt;       // the count it is set for
+
+const uint AlarmLongest = 0x7FFFFF;     // what the first timer can count down from
+
+// The first timer set for what is left until alarmAt, or for as much of
+// it as it can count; one more, so that it is never early by the part of
+// a count the two timers may be apart.
+static void AlarmShot() {
+    ulong now = TimerCount();
+    uint left = 1;
+    if (alarmAt > now) left = alarmAt - now >= AlarmLongest ? AlarmLongest : (uint)(alarmAt - now) + 1;
+    TIMERS.CTRL1 = 0;
+    TIMERS.LOAD1 = left;
+    TIMERS.CTRL1.Write(DIVIDER: 1, EN: true);
+}
+
+static void AlarmStart(uint us, uint every) {
+    atomic {
+        alarmEvery = (ulong)every * TicksAMicro;
+        alarmAt = TimerCount() + (ulong)us * TicksAMicro;
+        TIMERS.CTRL1 = 0;
+        DPORT.EDGE_ENABLE.TIMER1 = true;
+        WriteIntclear((uint)1 << IrqAlarm);
+        AlarmShot();
+    }
+    InterruptOn(IrqAlarm);
+}
+
+// The interrupt IrqAlarm, once, so many microseconds from now: never
+// sooner, and less than one later. The handler calls AlarmRang.
+static void AlarmIn(uint us) {
+    AlarmStart(us, 0);
+}
+
+// The interrupt IrqAlarm every so many microseconds, the first that long
+// from now. Each time is counted from the one before, not from when its
+// handler ran: the times don't drift.
+static void AlarmEvery(uint us) {
+    AlarmStart(us, us);
+}
+
+static void AlarmOff() {
+    atomic {
+        TIMERS.CTRL1 = 0;
+        WriteIntclear((uint)1 << IrqAlarm);
+    }
+}
+
+// For the handler: whether the alarm's time has come. Not yet, when the
+// interrupt was a piece of a long wait ending: the next piece is set, and
+// the handler has nothing to do. It sets the next time of a repeating
+// alarm.
+static bool AlarmRang() {
+    atomic {
+        if (TimerCount() < alarmAt) {
+            AlarmShot();
+            return false;
+        }
+        if (alarmEvery != 0) {
+            alarmAt += alarmEvery;
+            AlarmShot();
+        } else {
+            TIMERS.CTRL1 = 0;
+        }
+        return true;
+    }
+}

@@ -1,0 +1,54 @@
+// The BOOT button: each press changes the LED, lit or not, and is counted
+// on the console.
+//
+//     clanker build examples/mcu/xiao-esp32s3/button.clank --board xiao-esp32s3-sense --elf button.elf
+//
+// `Button` is the board's name for its BOOT button, GPIO 0, which joins
+// the pin to ground while pressed. The pin is held up by
+// the chip's pull-up and falls when the button goes down. PinWatch asks
+// for the pins' interrupt on that edge, and OnButton is its handler.
+// (Hold BOOT while the board starts and the chip waits for a new firmware
+// instead: press it once the program is running.)
+//
+// A button's contacts bounce: one press closes and opens them several
+// times in a millisecond or two. The handler takes the first fall and no
+// other for 30 milliseconds, by the microsecond clock.
+//
+// Main sleeps until there is a press. The look and the sleep are in one
+// `atomic` block, so a press that comes between the two ends the sleep
+// and is not missed. The LED lights when its pin is low (`LedLitLow`),
+// which Light takes care of.
+
+const uint Bounce = 30000;          // microseconds
+
+static uint presses;
+static uint lastPress;
+
+[Interrupt(IrqPins)]
+void OnButton() {
+    if (!PinChanged(Button)) return;
+    uint now = Micros();
+    if (now - lastPress < Bounce) return;
+    lastPress = now;
+    presses++;
+}
+
+static void Light(bool on) {
+    PinSet(Led, on != LedLitLow);
+}
+
+void Main() {
+    PinOut(Led);
+    Light(false);
+    PinIn(Button, Pull.Up);
+    PinWatch(Button, Edge.Falling);
+    uint shown = 0;
+    while (true) {
+        atomic {
+            while (presses == shown) Wait();    // asleep until a press
+        }
+        shown = presses;
+        Light(shown % 2 == 1);
+        Print($"pressed {shown} {(shown == 1 ? "time" : "times")}\n");
+    }
+}

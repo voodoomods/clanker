@@ -1,0 +1,384 @@
+// The ATmega32U4's console on the chip's own USB port: the board is a
+// serial port to the computer (USB's CDC class, "ACM"), with no other chip
+// between them. This is the console of an Arduino Leonardo or Micro and of
+// the boards made like them (`console = "usb"`, which their board files
+// set).
+//
+// What the computer asks on endpoint 0 (what the device is, its address,
+// the port's speed and lines) is answered in two interrupt handlers, so it
+// is answered whatever the program is doing: a firmware with this console
+// has handlers, and its interrupts are on from the start. What the program
+// prints goes to endpoint 3 from Write, with no interrupt.
+//
+// Nothing is printed until a program on the computer has opened the port
+// (it raises the DTR line when it does): until then what is written is
+// dropped, as it is when the board runs from a charger. `--set
+// console_wait=open` makes the firmware wait for that before Main, so that
+// nothing a program says is lost.
+//
+// A port opened at 1200 baud and closed is how the computer asks for the
+// boot loader, as with an Arduino's own firmware: `clanker` loads the next
+// program that way, with no button pressed.
+//
+// The device's numbers (1209:0001) are pid.codes' for tests. A board that
+// is sold needs its own.
+//
+// The registers are the datasheet's (Atmel-7766, sections 21 and 22); the
+// descriptors are laid out as the Arduino's own firmware lays its out,
+// which is what Windows, Linux and macOS open as a serial port without a
+// driver of the board's.
+
+namespace Chip;
+
+registers PLL at 0x49 {
+    byte PLLCSR at 0;           // bit 4: the crystal is 16 MHz; bit 1 on; bit 0 locked
+}
+
+registers PLL_OUT at 0x52 {
+    byte PLLFRQ at 0;           // 0x4A: 96 MHz, halved for the USB
+}
+
+registers WATCHDOG at 0x60 {
+    byte WDTCSR at 0;           // bit 3 resets the chip when the time is up; bit 4 lets the next write change it
+}
+
+registers USB at 0xD7 {
+    byte UHWCON at 0;           // bit 0: the regulator of the USB pins
+    byte USBCON at 1;           // bit 7 the controller on, bit 5 its clock stopped, bit 4 the VBUS pin watched
+    byte UDCON at 9;            // bit 0: detached (the pull-up that says "a device is here" is off)
+    byte UDINT at 10;           // bit 3: the computer reset the bus
+    byte UDIEN at 11;           // which of those interrupt
+    byte UDADDR at 12;          // the device's address; bit 7 once it is in use
+    byte UEINTX at 17;          // of the endpoint UENUM names: bit 0 room to send, 2 a packet came, 3 a SETUP came,
+                                // 5 the bank can be read or written, 7 the bank is the program's
+    byte UENUM at 18;           // the endpoint the registers below (and UEINTX) are of
+    byte UERST at 19;
+    byte UECONX at 20;          // bit 0 on; bit 5 answer STALL
+    byte UECFG0X at 21;         // bits 7:6 control, isochronous, bulk, interrupt; bit 0 to the computer
+    byte UECFG1X at 22;         // bits 6:4 the size (8 << n), bits 3:2 one bank or two, bit 1 its memory
+    byte UEIENX at 25;          // bit 3: a SETUP interrupts
+    byte UEDATX at 26;          // the next byte of the bank
+}
+
+// Where the boot loader (Caterina) looks for 0x7777 after a watchdog
+// reset, to stay and wait for a program instead of starting the one in
+// flash: 0x0800 in the older ones, the last two bytes of RAM in the newer.
+registers BOOT_KEY at 0x0800 {
+    ushort KEY at 0;
+}
+
+registers BOOT_KEY_NEW at 0x0AFE {
+    ushort KEY at 0;
+}
+
+const byte TxIn = 0x01;         // UEINTX's bits
+const byte RxOut = 0x04;
+const byte Next = 0x0D;         // room to send, or the computer has moved on: a packet from it, or a new SETUP
+const byte Moved = 0x0C;        // the computer has moved on
+const byte Ended = 0x0C;        // a request's end: the computer's empty packet, or the next SETUP already
+const byte RxSetup = 0x08;
+const byte ReadWrite = 0x20;
+
+// A device of the "miscellaneous" class whose two interfaces one
+// association ties into a serial port.
+const byte[18] UsbDevice = {
+    18, 1, 0x00, 0x02, 0xEF, 0x02, 0x01, 64,
+    0x09, 0x12, 0x01, 0x00,             // 1209:0001
+    0x00, 0x01, 0, 0, 0, 1 };
+
+const byte[75] UsbConfiguration = {
+    9, 2, 75, 0, 2, 1, 0, 0x80, 250,                // one configuration of 75 bytes, two interfaces, 500 mA
+    8, 11, 0, 2, 2, 2, 0, 0,                        // interfaces 0 and 1 are one function: a serial port
+    9, 4, 0, 0, 1, 2, 2, 0, 0,                      // interface 0: the port's control, one endpoint
+    5, 0x24, 0, 0x10, 0x01,                         //   CDC 1.10
+    5, 0x24, 1, 1, 1,                               //   calls: none; the data is interface 1's
+    4, 0x24, 2, 6,                                  //   it takes a line's speed and lines, and a break
+    5, 0x24, 6, 0, 1,                               //   interface 0 controls interface 1
+    7, 5, 0x81, 3, 16, 0, 64,                       //   endpoint 1 to the computer, interrupt: never used
+    9, 4, 1, 0, 2, 10, 0, 0, 0,                     // interface 1: the data, two endpoints
+    7, 5, 0x02, 2, 64, 0, 0,                        //   endpoint 2 from the computer, bulk, 64 bytes
+    7, 5, 0x83, 2, 64, 0, 0 };                      //   endpoint 3 to the computer, bulk, 64 bytes
+
+static byte[8] usbSetup;        // the request being answered
+static byte[8] usbLine;         // the port's speed (four bytes, low first), stop bits, parity, bits: as the computer set them
+static byte usbConfigured;      // the configuration the computer chose: 0 before it has
+static byte usbLines;           // bit 0: DTR, raised by a program that has the port open
+static bool usbStuck;           // the computer stopped taking what is sent: nothing waits for it until it does
+static bool usbLeaving;         // the boot loader was asked for: the watchdog is running
+
+// Until one of `bits` is up in the endpoint's UEINTX; false if none came
+// in some 30 milliseconds (the computer went away in the middle).
+static bool Until(byte bits) {
+    ushort tries = 0;
+    while ((USB.UEINTX & bits) == 0) {
+        tries++;
+        if (tries == 0) return false;
+    }
+    return true;
+}
+
+// The chip as a USB device, attached. The controller is turned off first,
+// which takes back whatever a boot loader left and lets go of the bus; the
+// computer needs to see it gone a moment before the device comes back as
+// another.
+static void ConsoleOn() {
+    USB.UDCON = 1;
+    USB.USBCON = 0;
+    usbConfigured = 0;
+    usbLines = 0;
+    usbStuck = false;
+    usbLine[0] = 0x00; usbLine[1] = 0xC2; usbLine[2] = 0x01; usbLine[3] = 0;     // 115200
+    usbLine[4] = 0; usbLine[5] = 0; usbLine[6] = 8;
+    Spin(0);                    // 16 ms
+    USB.UHWCON = 1;
+    USB.USBCON = 0xA0;
+    PLL_OUT.PLLFRQ = 0x4A;
+    PLL.PLLCSR = 0x10;
+    PLL.PLLCSR = 0x12;
+    while ((PLL.PLLCSR & 1) == 0) { }
+    USB.USBCON = 0x90;
+    USB.UDINT = 0;
+    USB.UDIEN = 0x08;
+    USB.UDCON = 0;
+}
+
+// Before Main, once the interrupts are on: with `console_wait=open`, until
+// a program on the computer has opened the port, and 10 milliseconds more.
+// A computer says the port is open (DTR) a moment before it starts to
+// listen, and Windows throws away what arrived in between: on a Leonardo,
+// read from Python, a hello sent at once was lost whole. An Arduino's own
+// firmware waits the same 10 ms.
+static void ConsoleReady() {
+    if (ConsoleWaits()) {
+        while ((usbLines & 1) == 0) Wait();
+        DelayMs(10);
+    }
+}
+
+// The computer reset the bus (it does when it finds the device, and to
+// start over): endpoint 0 is set up, 64 bytes, and a SETUP there
+// interrupts. The rest is as before the computer knew the device.
+static void UsbReset() {
+    USB.UDINT = 0;
+    USB.UENUM = 0;
+    USB.UECONX = 1;
+    USB.UECFG0X = 0;
+    USB.UECFG1X = 0x32;
+    USB.UEIENX = RxSetup;
+    usbConfigured = 0;
+    usbLines = 0;
+}
+
+[Interrupt(IrqUsbGeneral)]
+static void OnUsbGeneral() {
+    byte was = USB.UENUM;
+    if ((USB.UDINT & 0x08) != 0) UsbReset();
+    USB.UDINT = 0;
+    USB.UENUM = was;
+}
+
+[Interrupt(IrqUsbEndpoint)]
+static void OnUsbEndpoint() {
+    byte was = USB.UENUM;
+    UsbSetup();
+    USB.UENUM = was;
+}
+
+// What the two handlers do, for a program that has stopped with its
+// interrupts off: the computer still gets its answers, and can still ask
+// for the boot loader.
+static void UsbPoll() {
+    if ((USB.UDINT & 0x08) != 0) UsbReset();
+    UsbSetup();
+}
+
+static void Endpoint(byte number, byte kind, byte size) {
+    USB.UENUM = number;
+    USB.UECONX = 1;
+    USB.UECFG0X = kind;
+    USB.UECFG1X = size;
+}
+
+// Answers a request with count bytes of d, or as many as the computer
+// asked for if that is fewer: in packets of 64, the last one short (empty,
+// if the data ended on a full one and the computer had asked for more).
+// Then the computer's empty packet, which ends the request.
+static void Answer(in byte[] d, byte count)
+    requires count <= d.Length
+{
+    ushort asked = (ushort)(usbSetup[6] | (usbSetup[7] << 8));
+    byte n = asked < count ? (byte)asked : count;
+    byte inPacket = 0;
+    for (byte i = 0; i < n; i++) {
+        if (inPacket == 0 && !Until(Next)) return;
+        if ((USB.UEINTX & Moved) != 0) break;       // the computer has heard enough
+        USB.UEDATX = d[i];
+        inPacket++;
+        if (inPacket == 64) {
+            USB.UEINTX = 0xFE;
+            inPacket = 0;
+        }
+    }
+    if (inPacket != 0) USB.UEINTX = 0xFE;
+    else if (n < asked && Until(Next) && (USB.UEINTX & Moved) == 0) USB.UEINTX = 0xFE;
+    // A SETUP that is already there is left for the handler, which runs again.
+    if (Until(Ended) && (USB.UEINTX & RxSetup) == 0) USB.UEINTX = 0xFB;
+}
+
+// A request with nothing to send back: an empty packet says it was done.
+static void Done() {
+    USB.UEINTX = 0xFE;
+}
+
+// The boot loader, as a watchdog reset with the key where the boot loader
+// looks: nothing of the program runs again. The reset comes an eighth of a
+// second later, as an Arduino's own firmware has it, and the computer gets
+// its answers until then: the program that asked, by opening the port at
+// 1200 baud, finishes with the port and is told of no error.
+static void ToBootLoader() {
+    InterruptsOff();
+    usbLeaving = true;
+    BOOT_KEY.KEY = 0x7777;
+    BOOT_KEY_NEW.KEY = 0x7777;
+    WATCHDOG.WDTCSR = 0x18;
+    WATCHDOG.WDTCSR = 0x0B;     // 125 ms
+    while (true) UsbPoll();
+}
+
+// A port at 1200 baud that no program holds open: the computer's way of
+// asking for the boot loader.
+static void UsbLineChanged() {
+    if (usbLeaving) return;
+    if (usbLine[0] == 0xB0 && usbLine[1] == 0x04 && usbLine[2] == 0 && usbLine[3] == 0 && (usbLines & 1) == 0) {
+        Until(TxIn);            // the request's own answer has gone
+        ToBootLoader();
+    }
+}
+
+// A SETUP on endpoint 0, if there is one: read and answered.
+static void UsbSetup() {
+    USB.UENUM = 0;
+    if ((USB.UEINTX & RxSetup) == 0) return;
+    for (byte i = 0; i < 8; i++) usbSetup[i] = USB.UEDATX;
+    USB.UEINTX = 0xF2;          // the SETUP is taken; what was left of an older request is dropped
+    byte kind = usbSetup[0];
+    byte request = usbSetup[1];
+    byte[2] two;
+    two[0] = 0;
+    two[1] = 0;
+    if ((kind & 0x60) == 0) {
+        // The requests every device answers.
+        if (request == 6) {
+            // `atomic`: this is run by a handler, and by UsbPoll with the interrupts
+            // off; the language wants it said where shared memory is handed on.
+            if (usbSetup[3] == 1) atomic { Answer(UsbDevice, 18); }
+            else if (usbSetup[3] == 2) atomic { Answer(UsbConfiguration, 75); }
+            else USB.UECONX = 0x21;         // no texts, and no other speed: STALL
+        } else if (request == 5) {
+            USB.UDADDR = (byte)(usbSetup[2] & 0x7F);
+            Done();
+            if (Until(TxIn)) USB.UDADDR = (byte)(usbSetup[2] | 0x80);     // from the next request on
+        } else if (request == 9) {
+            usbConfigured = usbSetup[2];
+            if (usbConfigured != 0) {
+                Endpoint(1, 0xC1, 0x12);
+                Endpoint(2, 0x80, 0x32);
+                Endpoint(3, 0x81, 0x36);    // two banks: one fills while the other goes
+                USB.UERST = 0x0E;
+                USB.UERST = 0;
+                USB.UENUM = 0;
+            }
+            usbStuck = false;
+            Done();
+        } else if (request == 0) {
+            Answer(two, 2);                 // its status: nothing to say
+        } else if (request == 8) {
+            two[0] = usbConfigured;
+            Answer(two, 1);
+        } else if (request == 10) {
+            Answer(two, 1);                 // the interface's setting: its only one
+        } else if (request == 1 || request == 3 || request == 11) {
+            Done();
+        } else {
+            USB.UECONX = 0x21;
+        }
+        return;
+    }
+    if ((kind & 0x7F) == 0x21) {
+        // The serial port's own.
+        if (request == 0x20) {
+            // The speed and the bits, in a packet of 7 that follows.
+            if (!Until(RxOut)) return;
+            for (byte i = 0; i < 7; i++) usbLine[i] = USB.UEDATX;
+            USB.UEINTX = 0xFB;
+            Done();
+            UsbLineChanged();
+        } else if (request == 0x21) {
+            atomic { Answer(usbLine, 7); }
+        } else if (request == 0x22) {
+            usbLines = usbSetup[2];
+            usbStuck = false;
+            Done();
+            UsbLineChanged();
+        } else if (request == 0x23) {
+            Done();                         // a break: nothing to do with it
+        } else {
+            USB.UECONX = 0x21;
+        }
+        return;
+    }
+    USB.UECONX = 0x21;
+}
+
+// Whether endpoint 3's bank has room, waiting for it up to a quarter of a
+// second: longer, and the computer has stopped taking what is sent.
+static bool Room() {
+    for (byte k = 0; k < 8; k++) {
+        ushort tries = 0;
+        do {
+            if ((USB.UEINTX & ReadWrite) != 0) return true;
+            if (usbConfigured == 0) return false;
+            tries++;
+        } while (tries != 0);
+    }
+    return false;
+}
+
+// Writes count bytes of s, from s[start] on: into endpoint 3's bank, which
+// goes to the computer when it is full (64 bytes) and at the end of every
+// Write. A Write that ends on a full bank sends an empty one after it,
+// which is how the computer knows nothing more is coming just now.
+//
+// Dropped if no program has the port open. If the computer stops taking
+// the bytes, one Write waits a quarter of a second and the next ones not
+// at all, until it takes them again.
+static void Write(in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length
+    requires start + count <= s.Length
+{
+    if (count == 0 || usbConfigured == 0 || (usbLines & 1) == 0) return;
+    USB.UENUM = 3;
+    if (usbStuck) {
+        if ((USB.UEINTX & ReadWrite) == 0) return;
+        usbStuck = false;
+    }
+    for (ushort i = 0; i < count; i++) {
+        if (!Room()) {
+            usbStuck = true;
+            return;
+        }
+        USB.UEDATX = s[start + i];
+        if ((USB.UEINTX & ReadWrite) == 0) USB.UEINTX = 0x3A;       // full: it goes
+    }
+    if (Room()) USB.UEINTX = 0x3A;
+    else usbStuck = true;
+}
+
+// Where a program that has stopped ends: its interrupts off, and the USB
+// still answered, so the computer keeps the port and can ask for the boot
+// loader.
+static void ConsoleHalt() {
+    InterruptsOff();
+    while (true) UsbPoll();
+}

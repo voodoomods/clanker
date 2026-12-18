@@ -1,0 +1,42 @@
+// A task that watches another: Worker raises a signal each time it
+// finishes a piece of work, and Watcher, the more urgent task, waits for
+// it with a time limit. On its fifth piece Worker takes too long, and
+// Watcher says so.
+//
+//     clanker build examples/mcu/all-boards/watchdog.clank --chip esp32s3 --elf watchdog.elf
+//     clanker build examples/mcu/all-boards/watchdog.clank --chip stm32h7 --elf watchdog.elf
+//     clanker build examples/mcu/all-boards/watchdog.clank --chip rp2350 --elf watchdog.elf
+//
+// check: run h7 "Worker is late"; run s3 "Worker is late"
+//
+// A Signal carries no number, only "it happened": Raise marks it, Wait
+// waits until it is marked and takes the mark, and WaitWithin waits only
+// so long and says whether it came. An interrupt handler can raise one
+// too, to wake a task.
+//
+// A real watchdog restarts the chip when nobody tells it all is well
+// (on the Pico, Guard does). This one is software: it can only report,
+// but it can report what is late.
+
+static Signal alive;
+
+[Task(2)]
+void Watcher() {
+    while (true) {
+        if (alive.WaitWithin(500000)) continue;      // half a second
+        Print("Worker is late: nothing for half a second\n");
+    }
+}
+
+[Task(1)]
+void Worker() {
+    for (uint piece = 1; ; piece++) {
+        if (piece == 5) Sleep(1200000);             // stuck: 1.2 seconds
+        else Sleep(200000);
+        Print($"piece {piece} done\n");
+        alive.Raise();
+    }
+}
+
+void Main() {
+}

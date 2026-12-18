@@ -1,0 +1,71 @@
+// Morse code: a message from a `string`, flashed on the LED and spelled
+// out on the console as it goes.
+//
+//     clanker build examples/mcu/arduino-uno/morse.clank --board arduino-uno --elf morse.elf
+//     clanker build examples/mcu/arduino-uno/morse.clank --board arduino-nano --elf morse.elf
+//
+// The table is an array of 26 strings, one for each letter, of dots and
+// dashes. A `string` is a text that never changes: it can sit in a table,
+// be passed and be indexed, and nothing copies it.
+//
+// The message is read a character at a time. A `switch` sorts the
+// characters: `case 'A'..'Z'` is every capital letter, and inside it the
+// compiler knows `c - 'A'` is 0 to 25, so the table's index needs no test
+// as the program runs. A space is the gap between words; anything else is
+// skipped.
+//
+// The timing is morse's own, in units of 120 milliseconds: a dot is one
+// unit on, a dash three, with one off between them, three between letters
+// and seven between words.
+//
+// On this chip texts are kept in RAM (the processor can't read flash as
+// memory). Built as above, this firmware's texts and tables take 209 of
+// the Uno's 2,048 bytes of RAM, before the stack; `avr-size` on the ELF
+// says so, as `data`.
+
+const uint Unit = 120;          // milliseconds
+
+static string[26] codes = {
+    ".-", "-...", "-.-.", "-..", ".", "..-.", "--.", "....", "..", ".---",
+    "-.-", ".-..", "--", "-.", "---", ".--.", "--.-", ".-.", "...", "-",
+    "..-", "...-", ".--", "-..-", "-.--", "--.." };
+
+const string Message = "SOS FROM CLANKER";
+
+static void Flash(uint units) {
+    PinHigh(Led);
+    DelayMs(units * Unit);
+    PinLow(Led);
+    DelayMs(Unit);              // one unit off after every dot and dash
+}
+
+static void Letter(in byte[] code) {
+    for (int i = 0; i < code.Length; i++) {
+        switch (code[i]) {
+            case '.': Flash(1);
+            default: Flash(3);
+        }
+    }
+    DelayMs(2 * Unit);          // with the one after the last flash: three
+}
+
+void Main() {
+    PinOut(Led);
+    while (true) {
+        for (int i = 0; i < Message.Length; i++) {
+            byte c = Message[i];
+            switch (c) {
+                case 'A'..'Z':
+                    string code = codes[c - 'A'];
+                    Print($"{c:c} {code}\n");
+                    Letter(code);
+                case ' ':
+                    Print("\n");
+                    DelayMs(4 * Unit);  // with the letter's three: seven
+                default:
+            }
+        }
+        Print("----\n");
+        DelayMs(14 * Unit);
+    }
+}

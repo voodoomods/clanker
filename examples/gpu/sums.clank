@@ -1,0 +1,19 @@
+// The sum of many numbers: each group of 256 items adds up its 256 in
+// group memory, halving them at each step, and leaves one number.
+//
+//     clanker gpu build examples/gpu/sums.clank --gpu bc-250 -o sums.co
+
+[Group] static int[256] tree;
+
+[Kernel(256)]
+void GroupSums(in int[] values, ref int[] sums)
+    requires values.Length >= Items() && sums.Length >= Items() / 256 {
+    int i = LocalX();
+    tree[i] = values[Item()];
+    Barrier();
+    for (int half = 128; half > 0; half >>= 1) {
+        if (i < half) tree[i] += tree[i + half];
+        Barrier();
+    }
+    if (i == 0) sums[GroupX()] = tree[0];
+}

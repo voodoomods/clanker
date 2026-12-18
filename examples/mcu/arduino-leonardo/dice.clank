@@ -1,0 +1,95 @@
+// Dice: each press of a button throws two dice a hundred times, and the
+// console draws how often each total came up, as a bar of #s.
+//
+// Wire a push button from the pin marked 2 to GND; the chip's pull-up
+// holds the pin high.
+//
+//     clanker build examples/mcu/arduino-leonardo/dice.clank --board arduino-leonardo --elf dice.elf
+//
+// Each line is built in an array before it is sent: there is no heap, so
+// a text made while the program runs goes into memory the program owns,
+// `line`, with a count of the bytes used beside it. Text.Add puts a piece
+// after them, and a `$"..."` given to it puts the values in. When a piece
+// doesn't fit, nothing of it is put and the count becomes -1 and stays
+// so: one test after the last piece covers them all. Write sends the
+// line in one go, which over USB is one packet, not one for each piece.
+//
+// A bar is cut at 40 #s, so the longest line is "12 100 ", 40 #s and an
+// end of line: 48 bytes, the size of `line`.
+//
+// The two columns are lined up by hand, a space added before a number
+// under 10 or under 100. `{sum,2}` would do it in one, and does with
+// Print; with Text.Add it is AddWide, which works in 64 bits, and on this
+// processor its 64-bit division is a long routine of avr-gcc's. Built as
+// above, this firmware is 5,068 bytes of flash; with the widths in the
+// text instead, `{sum,2}` and `{count,3}`, it is 6,037.
+//
+// Write(line, 0, n) keeps one check in the code: the compiler can't see
+// that Text.Add never makes n more than the array holds.
+//
+// The dice are a 16-bit xorshift. A program starts the same every time,
+// so the timer's count at each press is mixed in: how long a person waits
+// is what makes the throws differ.
+
+const int Button = D2;
+const int Throws = 100;
+const int Widest = 40;              // the longest bar
+
+static ushort random = 1;           // xorshift never leaves 0, so it starts elsewhere
+static byte[11] counts;             // how often each total, 2 to 12, came up: 100 at most fits a byte
+static byte[48] line;
+
+static ushort Next() {
+    random ^= (ushort)(random << 7);
+    random ^= (ushort)(random >> 9);
+    random ^= (ushort)(random << 8);
+    return random;
+}
+
+static byte Die() {
+    return (byte)(1 + Next() % 6);
+}
+
+static void Throw() {
+    random ^= Ticks();
+    if (random == 0) random = 1;
+    for (int i = 0; i < counts.Length; i++) counts[i] = 0;
+    for (int i = 0; i < Throws; i++) {
+        int total = Die() + Die();
+        counts[total - 2]++;
+    }
+}
+
+static void Show() {
+    for (int i = 0; i < counts.Length; i++) {
+        int sum = i + 2;
+        byte count = counts[i];
+        int n = 0;
+        if (sum < 10) Text.AddChar(ref line, ref n, ' ');
+        Text.Add(ref line, ref n, $"{sum} ");
+        if (count < 100) Text.AddChar(ref line, ref n, ' ');
+        if (count < 10) Text.AddChar(ref line, ref n, ' ');
+        Text.Add(ref line, ref n, $"{count} ");
+        for (int k = 0; k < count && k < Widest; k++) Text.AddChar(ref line, ref n, '#');
+        Text.AddChar(ref line, ref n, '\n');
+        if (n < 0) {
+            Print("(a line too long for its array)\n");
+            continue;
+        }
+        Write(line, 0, n);
+    }
+}
+
+void Main() {
+    PinIn(Button, Pull.Up);
+    Delay(10);
+    while (true) {
+        while (PinRead(Button)) { }         // up: wait for a press
+        Throw();
+        Print($"{Throws} throws of two dice\n");
+        Show();
+        DelayMs(20);                        // the press's bounces
+        while (!PinRead(Button)) { }        // down: wait for it to be let go
+        DelayMs(20);                        // and the bounces of that
+    }
+}

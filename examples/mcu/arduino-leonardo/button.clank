@@ -1,0 +1,41 @@
+// A button: the LED is lit while it is held, and each press is counted on
+// the console.
+//
+// Wire a push button from the pin marked 2 to GND. The chip's pull-up
+// holds the pin high, and the button pulls it low while it is down.
+//
+//     clanker build examples/mcu/arduino-leonardo/button.clank --board arduino-leonardo --elf button.elf
+//
+// `D2` is the board's name for the pin marked 2. On a Leonardo that is
+// the chip's PD1, not PD2 as on an Uno: the board file knows, and the
+// program says D2 on either.
+//
+// Main reads the pin over and over (it polls) and acts when what it reads
+// changes. A pull takes a moment to lift a pin, so the first read waits
+// 10 microseconds after PinIn. A button's contacts bounce for a
+// millisecond or two after each change; the program waits 20 milliseconds
+// before it reads again, so the bounces fall in the wait.
+//
+// `presses` is a `ushort`: two bytes to add to and print on this 8-bit
+// processor, not four.
+
+const int Button = D2;
+
+void Main() {
+    PinOut(Led);
+    PinIn(Button, Pull.Up);
+    Delay(10);
+    bool wasDown = false;
+    ushort presses = 0;
+    while (true) {
+        bool down = !PinRead(Button);       // low while held
+        if (down == wasDown) continue;
+        wasDown = down;
+        PinSet(Led, down);
+        if (down) {
+            presses++;
+            Print($"pressed {presses} {(presses == 1 ? "time" : "times")}\n");
+        }
+        DelayMs(20);
+    }
+}

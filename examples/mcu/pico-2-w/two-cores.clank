@@ -1,0 +1,43 @@
+// Both of the RP2350's processors: the second looks for prime numbers, the
+// first reports every thousandth and stops at the 10,000th.
+//
+//     clanker build examples/mcu/pico-2-w/two-cores.clank --chip rp2350 --elf two-cores.elf
+//
+// [Core(1)] puts a task on the second processor; a task without it runs
+// on the first. A Channel works across the two as it does on one. The
+// program is the S3's (examples/mcu/esp32-s3/two-cores.clank) but for its end:
+// Finish stores the console in flash and puts the chip in its USB mode,
+// so the next program loads without BOOTSEL, and picotool can read what
+// it printed.
+
+static Channel primes;
+
+static bool Prime(uint n) {
+    if (n < 2) return false;
+    if (n % 2 == 0) return n == 2;
+    for (uint d = 3; d * d <= n; d += 2) {
+        if (n % d == 0) return false;
+    }
+    return true;
+}
+
+[Task(2)] [Core(1)]
+void Search() {
+    for (uint n = 2; ; n++) {
+        if (Prime(n)) primes.Send(n);
+    }
+}
+
+[Task(1)]
+void Report() {
+    uint start = Micros();
+    for (uint count = 1; count <= 10000; count++) {
+        uint p = primes.Receive();
+        if (count % 1000 != 0) continue;
+        Print($"the {count}th prime is {p}, after {(Micros() - start) / 1000} ms\n");
+    }
+    Finish();
+}
+
+void Main() {
+}

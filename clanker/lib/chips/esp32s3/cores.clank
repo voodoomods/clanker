@@ -1,0 +1,78 @@
+// The ESP32-S3's second CPU, for clanker/lib/core/tasks.clank: this file is
+// in a firmware in place of tasks_one_core.clank when a task of the
+// program names its core ([Core(1)]).
+//
+// The second CPU stands in the chip's ROM until it is let go and told
+// where to start: the startup code's part for it,
+// which calls RunOther here.
+//
+// One CPU tells the other that a more urgent task of its own can run
+// with one of the chip's interrupts "from a CPU": a bit either can set,
+// sent to a line of the CPU that is to hear it.
+
+namespace Tasks;
+
+using Chip;
+
+// The compiler's own.
+extern uint CoreEntry();                // where the second CPU starts
+extern void RomSetAppStart(uint entry); // the ROM's: the second CPU goes there
+
+const int IrqPoke = 13;         // the line, on each CPU, the other's request comes on
+const int SourceFromCpu0 = 79;  // the bit the first CPU sets, as a source of interrupts
+const int SourceFromCpu1 = 80;  // and the second's
+
+// Which line each source asks for, on the first CPU and on the second.
+registers LINES0 at 0x600C2000 {
+    uint[99] MAP at 0x000;
+}
+registers LINES1 at 0x600C2800 {
+    uint[99] MAP at 0x000;
+}
+// The four bits a CPU can set to ask for an interrupt.
+registers FROM_CPU at 0x600C0030 {
+    uint[4] ASK at 0x00;
+}
+
+// What each CPU does for itself: the other's bit comes to its line.
+static void Own() {
+    if (ThisCore() == 0) LINES0.MAP[SourceFromCpu1] = (uint)IrqPoke;
+    else LINES1.MAP[SourceFromCpu0] = (uint)IrqPoke;
+    InterruptOn(IrqPoke);
+}
+
+// Starts the second CPU: tasks.clank calls this once, on the first, with
+// interrupts off. (ESP-IDF's order: let go, clock and reset, the address.)
+static void Launch() {
+    Own();
+    RTC_CNTL.SW_CPU_STALL.SW_STALL_APPCPU_C1 = 0;
+    RTC_CNTL.OPTIONS0.SW_STALL_APPCPU_C0 = 0;
+    if (!SYSTEM.CORE_1_CONTROL_0.CLKGATE_EN) {
+        SYSTEM.CORE_1_CONTROL_0.CLKGATE_EN = true;
+        SYSTEM.CORE_1_CONTROL_0.RUNSTALL = false;
+        SYSTEM.CORE_1_CONTROL_0.RESETING = true;
+        SYSTEM.CORE_1_CONTROL_0.RESETING = false;
+    }
+    RomSetAppStart(CoreEntry());
+}
+
+// The startup code calls this on the second CPU. It does not return: it
+// is what runs there when none of that CPU's tasks can.
+static void RunOther() {
+    Setup();
+    Own();
+    SwitchAsk();
+    while (true) Idle();
+}
+
+// For inside `atomic`: the other CPU looks whether a more urgent task of
+// its own can run.
+static void Poke() {
+    FROM_CPU.ASK[ThisCore() & 1] = 1;
+}
+
+[Interrupt(IrqPoke)]
+void OnPoke() {
+    FROM_CPU.ASK[(1 - ThisCore()) & 1] = 0;
+    SwitchAsk();
+}

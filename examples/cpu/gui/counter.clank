@@ -1,0 +1,40 @@
+// A number, and buttons that change it. Keys: Up adds, Down takes away,
+// Escape sets it back to 0; Tab moves between the buttons and Space presses one.
+//
+//     clanker cpu build examples/cpu/gui/counter.clank -o counter      (or -o counter.exe)
+
+using Gui;
+
+static int count;
+static byte[16] shown;
+
+static void Ui() {
+    int n = 0;
+    Text.Add(ref shown, ref n, $"{count}");
+    shown[n] = 0;
+    Digits(shown, 6);
+    Row(3);
+    if (Button("-1")) count--;
+    if (Button("Reset")) count = 0;
+    if (Button("+1")) count++;
+    if (Pressed(Key.Up)) count++;
+    if (Pressed(Key.Down)) count--;
+    if (Pressed(Key.Escape)) count = 0;
+    if (count > 999999) count = 999999;
+    if (count < -99999) count = -99999;
+}
+
+void Main() {
+    if (Args() > 1) {
+        OpenHidden(320, 150);
+        count = 42;
+        while (Frame()) Ui();
+        PrintPicture();
+        return;
+    }
+    if (!Open("Counter", 320, 150)) {
+        Print("no display\n");
+        Exit(1);
+    }
+    while (Frame()) Ui();
+}

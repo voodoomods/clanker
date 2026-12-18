@@ -1,0 +1,126 @@
+// LED strips (WS2812 and the like: one wire, 800,000 bits a second) on the
+// RP2350: a PIO machine makes the bits, from a program of four
+// instructions.
+//
+// A strip takes three bytes a LED, green, red, blue for most; StripSet
+// puts a colour where the strip wants it. A bit is 1.25 microseconds: high
+// for 0.375 of them for a 0, for 0.75 for a 1. The machine's queue holds
+// eight bytes, so StripShow has 80 microseconds to give it the next: an
+// interrupt handler shorter than that does not disturb a frame.
+//
+// One strip at a time. The program and its timing are the Pico SDK's
+// (pico_status_led/ws2812.pio), with a byte at a time in place of a LED.
+
+namespace Chip;
+
+static int stripPio;
+static int stripMachine;
+static int stripChannel;        // the DMA channel of a frame StripStart began; -1 none
+static uint stripEnded;         // when the last frame's last bit was out
+
+// The strip's data wire is this pin, low from now on.
+static void StripOn(Pio p, int machine, int pin)
+    requires 0 <= machine && machine < PioMachines
+    requires 0 <= pin && pin < Pins
+{
+    stripPio = PioNumber(p);
+    stripMachine = machine;
+    stripChannel = -1;
+    int at = PioRoom(p, 4);
+    if (at < 0) return;
+    p.INSTR_MEM[at] = 0x6321;                   // out x, 1       side 0 [3]: the next bit; the rest of the low
+    p.INSTR_MEM[at + 1] = (uint)(0x1223 + at);  // jmp !x, zero   side 1 [2]: every bit starts high
+    p.INSTR_MEM[at + 2] = (uint)(0x1200 + at);  // jmp start      side 1 [2]: a 1 stays high
+    p.INSTR_MEM[at + 3] = 0xA242;               // nop            side 0 [2]: a 0 is low already
+    PioDrives(p, machine, pin);
+    PioPin(p, pin);
+    p.SM[machine].CLKDIV = ClockHz / 31250 << 8;        // ten steps a bit: 8,000,000 a second
+    p.SM[machine].SHIFTCTRL.Write(AUTOPULL: true, PULL_THRESH: 8, FJOIN_TX: true);
+    p.SM[machine].EXECCTRL.Write(WRAP_BOTTOM: (uint)at, WRAP_TOP: (uint)at + 3);
+    p.SM[machine].PINCTRL.Write(SIDESET_BASE: (uint)pin, SIDESET_COUNT: 1);
+    PioStart(p, machine, at);
+    stripEnded = Micros();
+}
+
+// A LED's colour, where the usual strip wants it.
+static void StripSet(ref byte[] colours, int led, byte red, byte green, byte blue)
+    requires 0 <= led && led < colours.Length
+{
+    int at = led * 3;
+    colours[at + 2] = blue;         // the last of the three first: its test is the others' too
+    colours[at] = green;
+    colours[at + 1] = red;
+}
+
+// A strip takes a frame only after its wire was low for a while: 300
+// microseconds does for every kind.
+static void StripGap() {
+    while (Micros() - stripEnded < 300) { }
+}
+
+// Whether the machine has sent all it was given: it is waiting for a
+// byte, and has been for a moment.
+static bool StripOut(Pio p, int machine) {
+    if ((p.FSTAT & (uint)0x1000000 << machine) == 0) return false;
+    uint waits = (uint)0x1000000 << machine;
+    p.FDEBUG = waits;
+    for (int n = 0; n < 12; n++) {
+        if ((p.FDEBUG & waits) != 0) return true;
+    }
+    return false;
+}
+
+// Whether a frame StripStart began is still going out.
+static bool StripBusy() {
+    if (stripChannel < 0) return false;
+    if (DmaBusy(stripChannel)) return true;
+    if (!StripOut(PioOf(stripPio), stripMachine)) return true;
+    stripChannel = -1;
+    stripEnded = Micros();
+    return false;
+}
+
+// Sends the first bytes of an array, and returns when the last bit is out
+// and the wire low. It waits first, if the frame before ended less than
+// 300 microseconds ago.
+static void StripShowPart(in byte[] colours, uint count)
+    requires count <= (uint)colours.Length
+{
+    Pio p = PioOf(stripPio);
+    int m = stripMachine;
+    if (m < 0 || m >= PioMachines) return;      // never: StripOn asked for one of the four; the loop needs no test
+    uint full = (uint)0x10000 << m;
+    while (StripBusy()) { }
+    StripGap();
+    for (int i = 0; i < (int)count; i++) {
+        while ((p.FSTAT & full) != 0) { }
+        p.TXF[m] = (uint)colours[i] << 24;
+    }
+    while (!StripOut(p, m)) { }
+    stripEnded = Micros();
+}
+
+// Sends an array: three bytes a LED.
+static void StripShow(in byte[] colours) {
+    StripShowPart(colours, (uint)colours.Length);
+}
+
+// Starts sending an array through a DMA channel, and returns while it
+// goes: the program does something else, and StripBusy says when the last
+// bit is out. The array is left alone until then.
+static void StripStart(int channel, in byte[] colours)
+    requires 0 <= channel && channel < DmaChannels
+{
+    Pio p = PioOf(stripPio);
+    int m = stripMachine;
+    while (StripBusy()) { }
+    StripGap();
+    if (colours.Length == 0) return;
+    DeviceMemory();
+    // A byte written to the queue is the same byte four times over; the
+    // machine sends the highest eight bits of each word.
+    DmaSet(channel, (uint)(stripPio * 8 + m), colours.Address, true, PioAddress(p) + 0x10 + (uint)m * 4, false,
+           (uint)colours.Length, 0);
+    DMA.MULTI_CHAN_TRIGGER = (uint)1 << channel;
+    stripChannel = channel;
+}

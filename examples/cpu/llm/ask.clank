@@ -1,0 +1,187 @@
+// A language model on the graphics card, from a terminal.
+//
+//     clanker cpu build examples/cpu/llm/ask.clank -o ask           (or -o ask.exe)
+//
+//     ask model.gguf                          a conversation; /new starts again, /exit ends
+//     ask model.gguf "What is a pointer?"     one question
+//     ask model.gguf "Once upon a time" raw   text gone on with, in no chat format
+//     ask model.gguf info                     what the file holds
+//     ask model.gguf bench                    the speeds: 512 tokens taken in, 128 made, 5 times
+//
+// and after those, in any order:
+//
+//     n=200       the most tokens of an answer
+//     c=4096      the context, in tokens
+//     t=0         the temperature: 0 always takes the likeliest token
+//     seed=1      the same answer every time
+//
+// The model is a GGUF file, as llama.cpp and ollama use. The program is one
+// file with nothing to install beside the graphics driver: the kernels are in
+// it. Speeds go to the end of an answer.
+
+using Llm;
+
+static byte[2048] path, text, word;
+static int pathN, textN;
+static byte[65536] line;
+static int[512] many;
+static int context;
+static bool raw;
+
+void Bad() {
+    Write(Llm.trouble, 0, Llm.troubleN);
+    Print("\n");
+    Exit(1);
+}
+
+// A speed with one digit after the point.
+void PrintSpeed(float v) { PrintFixed((int)(v * 10.0f + 0.5f), 1); }
+
+void LoadModel() {
+    if (!Llm.Open(path, 0, pathN, context)) Bad();
+    while (Llm.More()) { }
+    if (Llm.stage != 2) Bad();
+}
+
+// The answer as it comes, and its speeds.
+void Answer() {
+    int shown = 0;
+    while (Llm.answering) {
+        if (!Llm.Turn()) continue;
+        int i = Llm.says - 1;
+        int n = Llm.answering ? Llm.Shown(i) : Llm.sayN[i];
+        Write(Llm.talkText, Llm.sayAt[i] + shown, n - shown);
+        ConsoleFlush();
+        shown = n;
+    }
+    if (Llm.saidN > 0) {
+        Print("\n(");
+        Write(Llm.said, 0, Llm.saidN);
+        Print(")");
+    }
+    if (Llm.troubleN > 0) {
+        Print("\n");
+        Bad();
+    }
+    Print($"\n\n[{Llm.promptN} tokens in at ");
+    PrintSpeed(Llm.PromptSpeed());
+    Print($"/s, {Llm.answerN} out at ");
+    PrintSpeed(Llm.AnswerSpeed());
+    Print("/s]\n");
+}
+
+void Info() {
+    if (!Llm.ReadHead(path, 0, pathN) || !Llm.Shape() || !Llm.VocabReady()) Bad();
+    Print("family       ");
+    Write(Llm.words, Llm.family, Llm.familyN);
+    int f = Llm.Fact("general.name");
+    if (f >= 0) {
+        Print("\nname         ");
+        Write(Llm.words, Llm.factText[f], Llm.factTextN[f]);
+    }
+    Print($"\nweights      {(int)(Llm.weights / 1000000L)} million, {(int)(Llm.fileSize >> 20)} MB");
+    Print($"\nlayers       {Llm.layers}, of {Llm.embd} numbers a token, {Llm.ff} between");
+    Print($"\nheads        {Llm.heads} of {Llm.size} numbers, {Llm.few} for keys and values");
+    Print($"\ntokens       {Llm.vocab}, chat format {Llm.ChatFormatName(Llm.ChatFormat())}");
+    Print($"\ncontext      {Llm.longest} tokens as trained");
+    Print($"\non the card  {(int)(Llm.Needs(Min(Llm.longest, 4096)) >> 20)} MB with a context of {Min(Llm.longest, 4096)}\n");
+}
+
+void Bench() {
+    LoadModel();
+    Llm.Usual(0.0);                             // always the likeliest
+    for (int i = 0; i < 512; i++) many[i] = (i * 7919 + 100) % Min(Llm.vocab, 30000);
+    Print($"{Gpu.level} ");
+    Write(Gpu.name, 0, Gpu.nameN);
+    Print("\n");
+    for (int round = 0; round < 6; round++) {
+        Llm.Rewind(0);
+        ulong a = Uptime();
+        if (!Llm.Feed(many, 0, 512) || !Llm.Finish()) Bad();
+        ulong b = Uptime();
+        Llm.Rewind(0);
+        int[1] one;
+        one[0] = 100;
+        ulong c = Uptime();
+        for (int k = 0; k < 128; k++) {
+            if (!Llm.Feed(one, 0, 1) || !Llm.Finish()) Bad();
+            one[0] = Llm.Pick(ref Llm.sampler, Llm.logits, Llm.vocab, many, 0);
+        }
+        ulong d = Uptime();
+        if (round == 0) continue;               // the first has the lists of kernels made
+        Print("512 in at ");
+        PrintSpeed(512.0e6f / (float)(uint)(b - a));
+        Print("/s, 128 out at ");
+        PrintSpeed(128.0e6f / (float)(uint)(d - c));
+        Print("/s\n");
+    }
+}
+
+// "n=200": the number after a name, where the word is of that name.
+bool Setting(int n, in byte[] name, out int v) {
+    v = 0;
+    return n > name.Length && Text.SameAt(word, 0, name.Length, name)
+        && Text.TryParseIntAt(word, name.Length, n - name.Length, out v);
+}
+
+void Main() {
+    pathN = Arg(1, ref path);
+    if (pathN < 1 || pathN > 2048) {
+        Print("ask MODEL.gguf [QUESTION | info | bench] [raw] [n=TOKENS] [c=CONTEXT] [t=TEMPERATURE] [seed=NUMBER]\n");
+        Exit(2);
+    }
+    double warm = 0.7;
+    int seed = 0;
+    for (int i = 2; i < Args(); i++) {
+        int n = Min(Arg(i, ref word), 2048);
+        int v = 0;
+        if (Setting(n, "n=", out v)) Llm.most = v;
+        else if (Setting(n, "c=", out v)) context = v;
+        else if (Setting(n, "seed=", out v)) seed = v;
+        else if (n > 2 && Text.SameAt(word, 0, 2, "t=") && Json.FixedAt(word, 2, n - 2, 2, out v)) warm = (double)v / 100.0;
+        else if (i > 2 && Text.SameAt(word, 0, n, "raw")) raw = true;
+        else if (i == 2) {
+            for (int k = 0; k < n; k++) text[k] = word[k];
+            textN = n;
+        } else {
+            Print("this is no setting: ");
+            Write(word, 0, n);
+            Print("\n");
+            Exit(2);
+        }
+    }
+    Llm.Usual(Max(warm, 0.0));
+    if (seed != 0) Llm.sampler.state = (ulong)(uint)seed;
+    if (Text.SameAt(text, 0, textN, "info")) {
+        Info();
+        return;
+    }
+    if (Text.SameAt(text, 0, textN, "bench")) {
+        Bench();
+        return;
+    }
+    LoadModel();
+    if (textN > 0) {
+        if (raw) Write(text, 0, textN);
+        if (raw ? Llm.GoOn(text, 0, textN) : Llm.Ask(text, 0, textN)) Answer();
+        else Exit(1);
+        return;
+    }
+    Write(Gpu.name, 0, Gpu.nameN);
+    Print($", a context of {Llm.ctx} tokens. /new starts again, /exit ends.\n");
+    while (true) {
+        Print("\n> ");
+        int n = ReadLine(ref line);
+        if (n < 0 || Text.SameAt(line, 0, n, "/exit")) break;
+        if (n == 0) continue;
+        if (Text.SameAt(line, 0, n, "/new")) {
+            Llm.Forget();
+            continue;
+        }
+        if (Llm.Ask(line, 0, n)) Answer();
+        else {
+            Write(Llm.said, 0, Llm.saidN);
+            Print("\n");
+        }
+    }
+}

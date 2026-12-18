@@ -1,0 +1,144 @@
+// The RP2040's pins: GP0 to GP29.
+//
+// A pin is its number. Which of them a board brings to its edge, and what
+// it wires the others to, is the board's file's to say (boards/).
+//
+// The registers and their offsets are the Pico SDK's (hardware/regs/
+// io_bank0.h, pads_bank0.h, sio.h).
+
+namespace Chip;
+
+using Core;
+
+// What holds an input that nothing drives.
+enum Pull : byte { None, Up, Down }
+
+// Which changes of a pin ask for the pins' interrupt.
+enum Edge : byte { None = 0, Rising = 1, Falling = 2, Both = 3 }
+
+// The pin belongs to a device (PinFunction says which), or with
+// PinFunction.Sio to the program. Its input is on either way.
+static void PinTo(int pin, PinFunction function)
+    requires 0 <= pin && pin < Pins
+{
+    PADS_BANK0.GPIO[pin].Update(IE: true, OD: false);
+    IO_BANK0.GPIO[pin].CTRL.Write(FUNCSEL: function);
+}
+
+// The pull alone, whatever the pin is: an input, or a device's.
+static void PinPull(int pin, Pull pull)
+    requires 0 <= pin && pin < Pins
+{
+    atomic {
+        PADS_BANK0.GPIO[pin].Update(PUE: pull == Pull.Up, PDE: pull == Pull.Down);
+    }
+}
+
+// The pin drives what PinHigh, PinLow, PinSet and PinToggle say: low until
+// one of them says otherwise.
+static void PinOut(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    SIO.GPIO_OE_SET = (uint)1 << pin;
+    PinTo(pin, PinFunction.Sio);
+}
+
+// The pin is read (PinRead), with the pull given.
+static void PinIn(int pin, Pull pull)
+    requires 0 <= pin && pin < Pins
+{
+    SIO.GPIO_OE_CLR = (uint)1 << pin;
+    PinPull(pin, pull);
+    PinTo(pin, PinFunction.Sio);
+}
+
+// One write each: the pins' register has a form that sets, one that clears
+// and one that flips the bits written 1, so nothing is read first and a
+// handler that changes another pin in between loses nothing.
+static void PinHigh(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    SIO.GPIO_OUT_SET = (uint)1 << pin;
+}
+
+static void PinLow(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    SIO.GPIO_OUT_CLR = (uint)1 << pin;
+}
+
+static void PinSet(int pin, bool high)
+    requires 0 <= pin && pin < Pins
+{
+    if (high) PinHigh(pin);
+    else PinLow(pin);
+}
+
+static void PinToggle(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    SIO.GPIO_OUT_XOR = (uint)1 << pin;
+}
+
+static bool PinRead(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    return (SIO.GPIO_IN >> pin & 1) != 0;
+}
+
+// The pin's changes ask for the pins' interrupt (IrqPins): the handler
+// marked [Interrupt(IrqPins)] runs, and finds which pin with PinChanged.
+static void PinWatch(int pin, Edge edge)
+    requires 0 <= pin && pin < Pins
+    requires edge != Edge.None
+{
+    int at = (pin & 7) * 4;
+    uint asks = ((edge != Edge.Rising ? (uint)4 : 0) | (edge != Edge.Falling ? (uint)8 : 0)) << at;
+    atomic {
+        IO_BANK0.INTR[pin >> 3] = (uint)12 << at;       // a change from before now doesn't count
+        IO_BANK0.PROC0_INTE[pin >> 3] = IO_BANK0.PROC0_INTE[pin >> 3] & ~((uint)15 << at) | asks;
+    }
+    InterruptOn(IrqPins);
+}
+
+static void PinUnwatch(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    int at = (pin & 7) * 4;
+    atomic {
+        IO_BANK0.PROC0_INTE[pin >> 3] &= ~((uint)15 << at);
+    }
+}
+
+// Whether the watched pin changed since this was last asked, which takes
+// the change back: the handler calls it for each pin it watches.
+static bool PinChanged(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    int at = (pin & 7) * 4;
+    uint asked = IO_BANK0.PROC0_INTS[pin >> 3] & (uint)12 << at;
+    if (asked == 0) return false;
+    IO_BANK0.INTR[pin >> 3] = asked;
+    return true;
+}
+
+// For the handler: which change of this pin asked, Edge.None when none
+// did. Like PinChanged it takes the request back. The chip keeps a rise
+// and a fall apart, so a pin watched for both that did both before the
+// handler ran gives Edge.Both.
+//
+//     switch (PinEdge(Button)) {
+//         case Edge.Falling: pressed++;
+//         case Edge.Rising: released++;
+//         default:
+//     }
+static Edge PinEdge(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    int at = (pin & 7) * 4;
+    uint asked = IO_BANK0.PROC0_INTS[pin >> 3] >> at & 12;
+    if (asked == 0) return Edge.None;
+    IO_BANK0.INTR[pin >> 3] = asked << at;
+    if (asked == 12) return Edge.Both;
+    return asked == 8 ? Edge.Rising : Edge.Falling;
+}

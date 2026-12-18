@@ -1,0 +1,48 @@
+// clanker's runtime for an ARM core that has the 16-bit instructions only
+// (the Cortex-M0+ in the RP2040): the routines LLVM's code generator calls
+// for a 64-bit multiplication, which the larger cores do in one
+// instruction, and for counting zeros. The 64-bit shifts are shift.clank's.
+// Division of 32-bit numbers is the chip's own (the RP2040 has a divider:
+// clanker/lib/chips/rp2040/divide.clank); of 64-bit ones, long.clank's.
+//
+// Each routine is in a section of its own (the compiler does that for a
+// name that starts with __), so a firmware carries only the ones it calls.
+
+namespace Runtime;
+
+// a * b in 64 bits. The core multiplies 32 bits by 32 and keeps the low
+// 32, so the low halves' product is put together from four products of
+// 16-bit halves, which fit; the two cross products matter only in their
+// low 32 bits. Nothing here is a 64-bit multiplication or a shift by a
+// variable: either would be a call of a routine in this file.
+[Export("__aeabi_lmul")]
+public static ulong Multiply64(ulong a, ulong b) {
+    uint al = (uint)a;
+    uint bl = (uint)b;
+    uint a0 = al & 0xFFFF;
+    uint a1 = al >> 16;
+    uint b0 = bl & 0xFFFF;
+    uint b1 = bl >> 16;
+    uint p00 = a0 * b0;
+    uint p01 = a0 * b1;
+    uint p10 = a1 * b0;
+    uint mid = (p00 >> 16) + (p01 & 0xFFFF) + (p10 & 0xFFFF);
+    uint lo = (p00 & 0xFFFF) | mid << 16;
+    uint hi = a1 * b1 + (p01 >> 16) + (p10 >> 16) + (mid >> 16);
+    hi += al * (uint)(b >> 32) + (uint)(a >> 32) * bl;
+    return (ulong)hi << 32 | lo;
+}
+
+// How many zero bits are above a number's highest one bit: 32 for 0. The
+// larger cores have an instruction for it; here it is five halvings.
+[Export("__clzsi2")]
+public static int LeadingZeros32(uint v) {
+    if (v == 0) return 32;
+    int n = 0;
+    if (v >> 16 == 0) { n += 16; v <<= 16; }
+    if (v >> 24 == 0) { n += 8; v <<= 8; }
+    if (v >> 28 == 0) { n += 4; v <<= 4; }
+    if (v >> 30 == 0) { n += 2; v <<= 2; }
+    if (v >> 31 == 0) n += 1;
+    return n;
+}

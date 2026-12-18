@@ -1,0 +1,44 @@
+// An LED strip (WS2812 and the like): a light that runs up and down it,
+// with a tail.
+//
+//     clanker build examples/mcu/stm32h7/strip.clank --chip stm32h7 --elf strip.elf
+//
+// The strip's data to PB0, its ground to the board's, its 5 V from its own
+// supply when it has more than a few LEDs. The H7's pins give 3.3 V, which
+// most strips take; a long wire may need a level shifter.
+//
+// The H7 makes the strip's bits with timer 3's channel 3 (PB0's function
+// 2), fed by DMA stream 0: the bits go out while the processor does
+// something else, and StripShow returns when they are sent. DmaOn comes
+// first, and the colours' array is [Dma]: the DMA can't reach the memory
+// an array is in without it.
+
+const int Pin = PB0;
+const int Leds = 30;
+
+[Dma] static byte[Leds * 3] colours;
+
+static void Draw(int head) {
+    for (int led = 0; led < Leds; led++) {
+        int away = head - led;
+        if (away < 0) away = -away;
+        byte level = 0;
+        if (away < 4) level = (byte)(64 >> (away * 2));       // 64, 16, 4, 1
+        StripSet(ref colours, led, level, (byte)(level / 4), 0);
+    }
+    StripShow(colours);
+}
+
+void Main() {
+    DmaOn();
+    PinTo(Pin, 2);
+    StripOn(TIM3, 3, 0);
+    int head = 0;
+    int way = 1;
+    while (true) {
+        Draw(head);
+        DelayMs(30);
+        head += way;
+        if (head == Leds - 1 || head == 0) way = -way;
+    }
+}

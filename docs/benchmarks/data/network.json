@@ -1,0 +1,3584 @@
+{
+  "area": "network",
+  "title": "The network stack, against lwIP and smoltcp",
+  "intro": "The same Ethernet, IP, UDP and TCP work, and the MQTT, SNTP, mDNS and HTTP services on it, run bare on the STM32H7, the Pico 2 W and the ESP32-S3 against lwIP and smoltcp; then WiFi on the Pico 2 W against the Pico SDK and Embassy.",
+  "groups": [
+    {
+      "id": "net-arp",
+      "title": "An ARP question answered",
+      "metric": "processor cycles, median of 15",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip",
+          "name": "lwIP 2.2.1",
+          "kind": "lib"
+        },
+        {
+          "key": "smoltcp",
+          "name": "smoltcp 0.14.0",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 1316,
+              "shown": "1,316",
+              "quote": "| an ARP question for the board's address, until its answer is sent | 1,316 (1,314 to 1,317) | 646 (622 to 674) | 187 (187 to 200) |"
+            },
+            "smoltcp": {
+              "v": 646,
+              "shown": "646",
+              "quote": "| an ARP question for the board's address, until its answer is sent | 1,316 (1,314 to 1,317) | 646 (622 to 674) | 187 (187 to 200) |"
+            },
+            "clanker": {
+              "v": 187,
+              "shown": "187",
+              "quote": "| an ARP question for the board's address, until its answer is sent | 1,316 (1,314 to 1,317) | 646 (622 to 674) | 187 (187 to 200) |"
+            }
+          },
+          "source": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 1435,
+              "shown": "1,435",
+              "quote": "| an ARP question for the board's address, until its answer is sent | 1,435 (1,435 to 1,435) | 1,402 (1,361 to 1,418) | 202 (202 to 209) |"
+            },
+            "smoltcp": {
+              "v": 1402,
+              "shown": "1,402",
+              "quote": "| an ARP question for the board's address, until its answer is sent | 1,435 (1,435 to 1,435) | 1,402 (1,361 to 1,418) | 202 (202 to 209) |"
+            },
+            "clanker": {
+              "v": 202,
+              "shown": "202",
+              "quote": "| an ARP question for the board's address, until its answer is sent | 1,435 (1,435 to 1,435) | 1,402 (1,361 to 1,418) | 202 (202 to 209) |"
+            }
+          },
+          "source": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 1554,
+              "shown": "1,554",
+              "quote": "| an ARP question for the board's address, until its answer is sent | 1,554 (1,554 to 1,554) | 935 (935 to 935) | 269 (269 to 269) |"
+            },
+            "smoltcp": {
+              "v": 935,
+              "shown": "935",
+              "quote": "| an ARP question for the board's address, until its answer is sent | 1,554 (1,554 to 1,554) | 935 (935 to 935) | 269 (269 to 269) |"
+            },
+            "clanker": {
+              "v": 269,
+              "shown": "269",
+              "quote": "| an ARP question for the board's address, until its answer is sent | 1,554 (1,554 to 1,554) | 935 (935 to 935) | 269 (269 to 269) |"
+            }
+          },
+          "source": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2/table.md",
+          "run": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 1562,
+              "shown": "1,562",
+              "quote": "| an ARP question for the board's address, until its answer is sent | 1,562 (1,562 to 1,562) | 1,792 (1,792 to 1,792) | 326 (326 to 326) |"
+            },
+            "smoltcp": {
+              "v": 1792,
+              "shown": "1,792",
+              "quote": "| an ARP question for the board's address, until its answer is sent | 1,562 (1,562 to 1,562) | 1,792 (1,792 to 1,792) | 326 (326 to 326) |"
+            },
+            "clanker": {
+              "v": 326,
+              "shown": "326",
+              "quote": "| an ARP question for the board's address, until its answer is sent | 1,562 (1,562 to 1,562) | 1,792 (1,792 to 1,792) | 326 (326 to 326) |"
+            }
+          },
+          "source": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os/table.md",
+          "run": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 1620,
+              "shown": "1,620",
+              "quote": "| ARP question answered | 1,620 | 1,419 | **325** | 1,599 | 1,917 | **444** |"
+            },
+            "smoltcp": {
+              "v": 1419,
+              "shown": "1,419",
+              "quote": "| ARP question answered | 1,620 | 1,419 | **325** | 1,599 | 1,917 | **444** |"
+            },
+            "clanker": {
+              "v": 325,
+              "shown": "325",
+              "quote": "| ARP question answered | 1,620 | 1,419 | **325** | 1,599 | 1,917 | **444** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042020Z-s3-net-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 1599,
+              "shown": "1,599",
+              "quote": "| ARP question answered | 1,620 | 1,419 | **325** | 1,599 | 1,917 | **444** |"
+            },
+            "smoltcp": {
+              "v": 1917,
+              "shown": "1,917",
+              "quote": "| ARP question answered | 1,620 | 1,419 | **325** | 1,599 | 1,917 | **444** |"
+            },
+            "clanker": {
+              "v": 444,
+              "shown": "444",
+              "quote": "| ARP question answered | 1,620 | 1,419 | **325** | 1,599 | 1,917 | **444** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042054Z-s3-net-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        }
+      ],
+      "caveat": "All three run bare on the same startup and console, with frames already in memory; lwIP's rows include copying each frame into a buffer of its own, which is how lwIP takes a frame."
+    },
+    {
+      "id": "net-ping",
+      "title": "A ping (echo of 56 bytes) answered",
+      "metric": "processor cycles, median of 15",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip",
+          "name": "lwIP 2.2.1",
+          "kind": "lib"
+        },
+        {
+          "key": "smoltcp",
+          "name": "smoltcp 0.14.0",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 1891,
+              "shown": "1,891",
+              "quote": "| an echo of 56 bytes, until its answer is sent | 1,891 (1,891 to 1,913) | 2,645 (2,627 to 2,671) | 918 (918 to 919) |"
+            },
+            "smoltcp": {
+              "v": 2645,
+              "shown": "2,645",
+              "quote": "| an echo of 56 bytes, until its answer is sent | 1,891 (1,891 to 1,913) | 2,645 (2,627 to 2,671) | 918 (918 to 919) |"
+            },
+            "clanker": {
+              "v": 918,
+              "shown": "918",
+              "quote": "| an echo of 56 bytes, until its answer is sent | 1,891 (1,891 to 1,913) | 2,645 (2,627 to 2,671) | 918 (918 to 919) |"
+            }
+          },
+          "source": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 2207,
+              "shown": "2,207",
+              "quote": "| an echo of 56 bytes, until its answer is sent | 2,207 (2,207 to 2,209) | 3,382 (3,356 to 3,404) | 1,052 (1,035 to 1,054) |"
+            },
+            "smoltcp": {
+              "v": 3382,
+              "shown": "3,382",
+              "quote": "| an echo of 56 bytes, until its answer is sent | 2,207 (2,207 to 2,209) | 3,382 (3,356 to 3,404) | 1,052 (1,035 to 1,054) |"
+            },
+            "clanker": {
+              "v": 1052,
+              "shown": "1,052",
+              "quote": "| an echo of 56 bytes, until its answer is sent | 2,207 (2,207 to 2,209) | 3,382 (3,356 to 3,404) | 1,052 (1,035 to 1,054) |"
+            }
+          },
+          "source": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 2477,
+              "shown": "2,477",
+              "quote": "| an echo of 56 bytes, until its answer is sent | 2,477 (2,477 to 2,477) | 3,583 (3,583 to 3,583) | 1,066 (1,066 to 1,066) |"
+            },
+            "smoltcp": {
+              "v": 3583,
+              "shown": "3,583",
+              "quote": "| an echo of 56 bytes, until its answer is sent | 2,477 (2,477 to 2,477) | 3,583 (3,583 to 3,583) | 1,066 (1,066 to 1,066) |"
+            },
+            "clanker": {
+              "v": 1066,
+              "shown": "1,066",
+              "quote": "| an echo of 56 bytes, until its answer is sent | 2,477 (2,477 to 2,477) | 3,583 (3,583 to 3,583) | 1,066 (1,066 to 1,066) |"
+            }
+          },
+          "source": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2/table.md",
+          "run": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 2685,
+              "shown": "2,685",
+              "quote": "| an echo of 56 bytes, until its answer is sent | 2,685 (2,685 to 2,685) | 4,647 (4,647 to 4,647) | 1,211 (1,211 to 1,211) |"
+            },
+            "smoltcp": {
+              "v": 4647,
+              "shown": "4,647",
+              "quote": "| an echo of 56 bytes, until its answer is sent | 2,685 (2,685 to 2,685) | 4,647 (4,647 to 4,647) | 1,211 (1,211 to 1,211) |"
+            },
+            "clanker": {
+              "v": 1211,
+              "shown": "1,211",
+              "quote": "| an echo of 56 bytes, until its answer is sent | 2,685 (2,685 to 2,685) | 4,647 (4,647 to 4,647) | 1,211 (1,211 to 1,211) |"
+            }
+          },
+          "source": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os/table.md",
+          "run": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 1921,
+              "shown": "1,921",
+              "quote": "| echo of 56 bytes answered | 1,921 | 3,524 | **1,143** | 2,137 | 4,130 | **1,323** |"
+            },
+            "smoltcp": {
+              "v": 3524,
+              "shown": "3,524",
+              "quote": "| echo of 56 bytes answered | 1,921 | 3,524 | **1,143** | 2,137 | 4,130 | **1,323** |"
+            },
+            "clanker": {
+              "v": 1143,
+              "shown": "1,143",
+              "quote": "| echo of 56 bytes answered | 1,921 | 3,524 | **1,143** | 2,137 | 4,130 | **1,323** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042020Z-s3-net-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 2137,
+              "shown": "2,137",
+              "quote": "| echo of 56 bytes answered | 1,921 | 3,524 | **1,143** | 2,137 | 4,130 | **1,323** |"
+            },
+            "smoltcp": {
+              "v": 4130,
+              "shown": "4,130",
+              "quote": "| echo of 56 bytes answered | 1,921 | 3,524 | **1,143** | 2,137 | 4,130 | **1,323** |"
+            },
+            "clanker": {
+              "v": 1323,
+              "shown": "1,323",
+              "quote": "| echo of 56 bytes answered | 1,921 | 3,524 | **1,143** | 2,137 | 4,130 | **1,323** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042054Z-s3-net-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        }
+      ],
+      "caveat": "All three run bare on the same startup and console, with frames already in memory; lwIP's rows include copying each frame into a buffer of its own, which is how lwIP takes a frame."
+    },
+    {
+      "id": "net-udp",
+      "title": "UDP: 64 bytes in, taken, sent back",
+      "metric": "processor cycles, median of 15",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip",
+          "name": "lwIP 2.2.1",
+          "kind": "lib"
+        },
+        {
+          "key": "smoltcp",
+          "name": "smoltcp 0.14.0",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 3360,
+              "shown": "3,360",
+              "quote": "| 64 bytes to port 7, taken by the program and sent back | 3,360 (3,330 to 3,410) | 4,051 (4,018 to 4,116) | 1,365 (1,361 to 1,367) |"
+            },
+            "smoltcp": {
+              "v": 4051,
+              "shown": "4,051",
+              "quote": "| 64 bytes to port 7, taken by the program and sent back | 3,360 (3,330 to 3,410) | 4,051 (4,018 to 4,116) | 1,365 (1,361 to 1,367) |"
+            },
+            "clanker": {
+              "v": 1365,
+              "shown": "1,365",
+              "quote": "| 64 bytes to port 7, taken by the program and sent back | 3,360 (3,330 to 3,410) | 4,051 (4,018 to 4,116) | 1,365 (1,361 to 1,367) |"
+            }
+          },
+          "source": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 3667,
+              "shown": "3,667",
+              "quote": "| 64 bytes to port 7, taken by the program and sent back | 3,667 (3,666 to 3,681) | 4,863 (4,819 to 4,918) | 1,605 (1,603 to 1,607) |"
+            },
+            "smoltcp": {
+              "v": 4863,
+              "shown": "4,863",
+              "quote": "| 64 bytes to port 7, taken by the program and sent back | 3,667 (3,666 to 3,681) | 4,863 (4,819 to 4,918) | 1,605 (1,603 to 1,607) |"
+            },
+            "clanker": {
+              "v": 1605,
+              "shown": "1,605",
+              "quote": "| 64 bytes to port 7, taken by the program and sent back | 3,667 (3,666 to 3,681) | 4,863 (4,819 to 4,918) | 1,605 (1,603 to 1,607) |"
+            }
+          },
+          "source": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 4186,
+              "shown": "4,186",
+              "quote": "| 64 bytes to port 7, taken by the program and sent back | 4,186 (4,186 to 4,186) | 4,942 (4,942 to 4,942) | 1,628 (1,628 to 1,629) |"
+            },
+            "smoltcp": {
+              "v": 4942,
+              "shown": "4,942",
+              "quote": "| 64 bytes to port 7, taken by the program and sent back | 4,186 (4,186 to 4,186) | 4,942 (4,942 to 4,942) | 1,628 (1,628 to 1,629) |"
+            },
+            "clanker": {
+              "v": 1628,
+              "shown": "1,628",
+              "quote": "| 64 bytes to port 7, taken by the program and sent back | 4,186 (4,186 to 4,186) | 4,942 (4,942 to 4,942) | 1,628 (1,628 to 1,629) |"
+            }
+          },
+          "source": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2/table.md",
+          "run": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 4506,
+              "shown": "4,506",
+              "quote": "| 64 bytes to port 7, taken by the program and sent back | 4,506 (4,506 to 4,506) | 6,213 (6,213 to 6,215) | 1,885 (1,885 to 1,891) |"
+            },
+            "smoltcp": {
+              "v": 6213,
+              "shown": "6,213",
+              "quote": "| 64 bytes to port 7, taken by the program and sent back | 4,506 (4,506 to 4,506) | 6,213 (6,213 to 6,215) | 1,885 (1,885 to 1,891) |"
+            },
+            "clanker": {
+              "v": 1885,
+              "shown": "1,885",
+              "quote": "| 64 bytes to port 7, taken by the program and sent back | 4,506 (4,506 to 4,506) | 6,213 (6,213 to 6,215) | 1,885 (1,885 to 1,891) |"
+            }
+          },
+          "source": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os/table.md",
+          "run": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 3159,
+              "shown": "3,159",
+              "quote": "| UDP: 64 bytes in, taken, sent back | 3,159 | 5,579 | **1,691** | 3,496 | 6,730 | **1,909** |"
+            },
+            "smoltcp": {
+              "v": 5579,
+              "shown": "5,579",
+              "quote": "| UDP: 64 bytes in, taken, sent back | 3,159 | 5,579 | **1,691** | 3,496 | 6,730 | **1,909** |"
+            },
+            "clanker": {
+              "v": 1691,
+              "shown": "1,691",
+              "quote": "| UDP: 64 bytes in, taken, sent back | 3,159 | 5,579 | **1,691** | 3,496 | 6,730 | **1,909** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042020Z-s3-net-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 3496,
+              "shown": "3,496",
+              "quote": "| UDP: 64 bytes in, taken, sent back | 3,159 | 5,579 | **1,691** | 3,496 | 6,730 | **1,909** |"
+            },
+            "smoltcp": {
+              "v": 6730,
+              "shown": "6,730",
+              "quote": "| UDP: 64 bytes in, taken, sent back | 3,159 | 5,579 | **1,691** | 3,496 | 6,730 | **1,909** |"
+            },
+            "clanker": {
+              "v": 1909,
+              "shown": "1,909",
+              "quote": "| UDP: 64 bytes in, taken, sent back | 3,159 | 5,579 | **1,691** | 3,496 | 6,730 | **1,909** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042054Z-s3-net-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        }
+      ],
+      "caveat": "All three run bare on the same startup and console, with frames already in memory; lwIP's rows include copying each frame into a buffer of its own, which is how lwIP takes a frame."
+    },
+    {
+      "id": "net-tcp-in",
+      "title": "TCP: 1,460 bytes in, taken, answered",
+      "metric": "processor cycles, median of 15",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip",
+          "name": "lwIP 2.2.1",
+          "kind": "lib"
+        },
+        {
+          "key": "smoltcp",
+          "name": "smoltcp 0.14.0",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 11131,
+              "shown": "11,131",
+              "quote": "| 1,460 bytes on an open connection, taken by the program, and the answer that says they came | 11,131 (11,086 to 11,171) | 14,261 (14,200 to 14,424) | 3,681 (3,632 to 3,923) |"
+            },
+            "smoltcp": {
+              "v": 14261,
+              "shown": "14,261",
+              "quote": "| 1,460 bytes on an open connection, taken by the program, and the answer that says they came | 11,131 (11,086 to 11,171) | 14,261 (14,200 to 14,424) | 3,681 (3,632 to 3,923) |"
+            },
+            "clanker": {
+              "v": 3681,
+              "shown": "3,681",
+              "quote": "| 1,460 bytes on an open connection, taken by the program, and the answer that says they came | 11,131 (11,086 to 11,171) | 14,261 (14,200 to 14,424) | 3,681 (3,632 to 3,923) |"
+            }
+          },
+          "source": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 15019,
+              "shown": "15,019",
+              "quote": "| 1,460 bytes on an open connection, taken by the program, and the answer that says they came | 15,019 (15,007 to 15,068) | 15,889 (15,837 to 16,033) | 4,297 (4,237 to 4,525) |"
+            },
+            "smoltcp": {
+              "v": 15889,
+              "shown": "15,889",
+              "quote": "| 1,460 bytes on an open connection, taken by the program, and the answer that says they came | 15,019 (15,007 to 15,068) | 15,889 (15,837 to 16,033) | 4,297 (4,237 to 4,525) |"
+            },
+            "clanker": {
+              "v": 4297,
+              "shown": "4,297",
+              "quote": "| 1,460 bytes on an open connection, taken by the program, and the answer that says they came | 15,019 (15,007 to 15,068) | 15,889 (15,837 to 16,033) | 4,297 (4,237 to 4,525) |"
+            }
+          },
+          "source": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 22258,
+              "shown": "22,258",
+              "quote": "| 1,460 bytes on an open connection, taken by the program, and the answer that says they came | 22,258 (22,258 to 22,258) | 23,166 (23,165 to 23,182) | 6,069 (6,002 to 6,186) |"
+            },
+            "smoltcp": {
+              "v": 23166,
+              "shown": "23,166",
+              "quote": "| 1,460 bytes on an open connection, taken by the program, and the answer that says they came | 22,258 (22,258 to 22,258) | 23,166 (23,165 to 23,182) | 6,069 (6,002 to 6,186) |"
+            },
+            "clanker": {
+              "v": 6069,
+              "shown": "6,069",
+              "quote": "| 1,460 bytes on an open connection, taken by the program, and the answer that says they came | 22,258 (22,258 to 22,258) | 23,166 (23,165 to 23,182) | 6,069 (6,002 to 6,186) |"
+            }
+          },
+          "source": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2/table.md",
+          "run": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 24694,
+              "shown": "24,694",
+              "quote": "| 1,460 bytes on an open connection, taken by the program, and the answer that says they came | 24,694 (24,694 to 24,694) | 24,871 (24,871 to 24,887) | 7,105 (7,015 to 7,306) |"
+            },
+            "smoltcp": {
+              "v": 24871,
+              "shown": "24,871",
+              "quote": "| 1,460 bytes on an open connection, taken by the program, and the answer that says they came | 24,694 (24,694 to 24,694) | 24,871 (24,871 to 24,887) | 7,105 (7,015 to 7,306) |"
+            },
+            "clanker": {
+              "v": 7105,
+              "shown": "7,105",
+              "quote": "| 1,460 bytes on an open connection, taken by the program, and the answer that says they came | 24,694 (24,694 to 24,694) | 24,871 (24,871 to 24,887) | 7,105 (7,015 to 7,306) |"
+            }
+          },
+          "source": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os/table.md",
+          "run": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 7826,
+              "shown": "7,826",
+              "quote": "| TCP: 1,460 bytes in, taken, answered | 7,826 | 15,467 | **5,821** | 10,861 | 16,082 | **6,911** |"
+            },
+            "smoltcp": {
+              "v": 15467,
+              "shown": "15,467",
+              "quote": "| TCP: 1,460 bytes in, taken, answered | 7,826 | 15,467 | **5,821** | 10,861 | 16,082 | **6,911** |"
+            },
+            "clanker": {
+              "v": 5821,
+              "shown": "5,821",
+              "quote": "| TCP: 1,460 bytes in, taken, answered | 7,826 | 15,467 | **5,821** | 10,861 | 16,082 | **6,911** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042020Z-s3-net-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 10861,
+              "shown": "10,861",
+              "quote": "| TCP: 1,460 bytes in, taken, answered | 7,826 | 15,467 | **5,821** | 10,861 | 16,082 | **6,911** |"
+            },
+            "smoltcp": {
+              "v": 16082,
+              "shown": "16,082",
+              "quote": "| TCP: 1,460 bytes in, taken, answered | 7,826 | 15,467 | **5,821** | 10,861 | 16,082 | **6,911** |"
+            },
+            "clanker": {
+              "v": 6911,
+              "shown": "6,911",
+              "quote": "| TCP: 1,460 bytes in, taken, answered | 7,826 | 15,467 | **5,821** | 10,861 | 16,082 | **6,911** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042054Z-s3-net-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        }
+      ],
+      "caveat": "All three run bare on the same startup and console, with frames already in memory; lwIP's rows include copying each frame into a buffer of its own, which is how lwIP takes a frame."
+    },
+    {
+      "id": "net-tcp-out",
+      "title": "TCP: 1,460 bytes given, sent",
+      "metric": "processor cycles, median of 15",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip",
+          "name": "lwIP 2.2.1",
+          "kind": "lib"
+        },
+        {
+          "key": "smoltcp",
+          "name": "smoltcp 0.14.0",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 9721,
+              "shown": "9,721",
+              "quote": "| 1,460 bytes given by the program, until their segment is sent | 9,721 (9,701 to 9,762) | 16,445 (16,392 to 16,468) | 3,034 (2,886 to 4,098) |"
+            },
+            "smoltcp": {
+              "v": 16445,
+              "shown": "16,445",
+              "quote": "| 1,460 bytes given by the program, until their segment is sent | 9,721 (9,701 to 9,762) | 16,445 (16,392 to 16,468) | 3,034 (2,886 to 4,098) |"
+            },
+            "clanker": {
+              "v": 3034,
+              "shown": "3,034",
+              "quote": "| 1,460 bytes given by the program, until their segment is sent | 9,721 (9,701 to 9,762) | 16,445 (16,392 to 16,468) | 3,034 (2,886 to 4,098) |"
+            }
+          },
+          "source": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 13541,
+              "shown": "13,541",
+              "quote": "| 1,460 bytes given by the program, until their segment is sent | 13,541 (13,504 to 13,580) | 17,958 (17,913 to 18,007) | 3,768 (3,540 to 5,495) |"
+            },
+            "smoltcp": {
+              "v": 17958,
+              "shown": "17,958",
+              "quote": "| 1,460 bytes given by the program, until their segment is sent | 13,541 (13,504 to 13,580) | 17,958 (17,913 to 18,007) | 3,768 (3,540 to 5,495) |"
+            },
+            "clanker": {
+              "v": 3768,
+              "shown": "3,768",
+              "quote": "| 1,460 bytes given by the program, until their segment is sent | 13,541 (13,504 to 13,580) | 17,958 (17,913 to 18,007) | 3,768 (3,540 to 5,495) |"
+            }
+          },
+          "source": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 20871,
+              "shown": "20,871",
+              "quote": "| 1,460 bytes given by the program, until their segment is sent | 20,871 (20,871 to 20,871) | 28,845 (28,845 to 28,845) | 5,283 (5,172 to 6,254) |"
+            },
+            "smoltcp": {
+              "v": 28845,
+              "shown": "28,845",
+              "quote": "| 1,460 bytes given by the program, until their segment is sent | 20,871 (20,871 to 20,871) | 28,845 (28,845 to 28,845) | 5,283 (5,172 to 6,254) |"
+            },
+            "clanker": {
+              "v": 5283,
+              "shown": "5,283",
+              "quote": "| 1,460 bytes given by the program, until their segment is sent | 20,871 (20,871 to 20,871) | 28,845 (28,845 to 28,845) | 5,283 (5,172 to 6,254) |"
+            }
+          },
+          "source": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2/table.md",
+          "run": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 23136,
+              "shown": "23,136",
+              "quote": "| 1,460 bytes given by the program, until their segment is sent | 23,136 (23,136 to 23,136) | 30,394 (30,394 to 30,394) | 6,457 (6,363 to 7,763) |"
+            },
+            "smoltcp": {
+              "v": 30394,
+              "shown": "30,394",
+              "quote": "| 1,460 bytes given by the program, until their segment is sent | 23,136 (23,136 to 23,136) | 30,394 (30,394 to 30,394) | 6,457 (6,363 to 7,763) |"
+            },
+            "clanker": {
+              "v": 6457,
+              "shown": "6,457",
+              "quote": "| 1,460 bytes given by the program, until their segment is sent | 23,136 (23,136 to 23,136) | 30,394 (30,394 to 30,394) | 6,457 (6,363 to 7,763) |"
+            }
+          },
+          "source": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os/table.md",
+          "run": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 6285,
+              "shown": "6,285",
+              "quote": "| TCP: 1,460 bytes given, sent | 6,285 | 13,295 | **5,024** | 9,356 | 13,668 | **6,093** |"
+            },
+            "smoltcp": {
+              "v": 13295,
+              "shown": "13,295",
+              "quote": "| TCP: 1,460 bytes given, sent | 6,285 | 13,295 | **5,024** | 9,356 | 13,668 | **6,093** |"
+            },
+            "clanker": {
+              "v": 5024,
+              "shown": "5,024",
+              "quote": "| TCP: 1,460 bytes given, sent | 6,285 | 13,295 | **5,024** | 9,356 | 13,668 | **6,093** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042020Z-s3-net-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 9356,
+              "shown": "9,356",
+              "quote": "| TCP: 1,460 bytes given, sent | 6,285 | 13,295 | **5,024** | 9,356 | 13,668 | **6,093** |"
+            },
+            "smoltcp": {
+              "v": 13668,
+              "shown": "13,668",
+              "quote": "| TCP: 1,460 bytes given, sent | 6,285 | 13,295 | **5,024** | 9,356 | 13,668 | **6,093** |"
+            },
+            "clanker": {
+              "v": 6093,
+              "shown": "6,093",
+              "quote": "| TCP: 1,460 bytes given, sent | 6,285 | 13,295 | **5,024** | 9,356 | 13,668 | **6,093** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042054Z-s3-net-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        }
+      ],
+      "caveat": "All three run bare on the same startup and console, with frames already in memory; lwIP's rows include copying each frame into a buffer of its own, which is how lwIP takes a frame."
+    },
+    {
+      "id": "net-tcp-ack",
+      "title": "TCP: the other end's answer handled",
+      "metric": "processor cycles, median of 15",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip",
+          "name": "lwIP 2.2.1",
+          "kind": "lib"
+        },
+        {
+          "key": "smoltcp",
+          "name": "smoltcp 0.14.0",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 1874,
+              "shown": "1,874",
+              "quote": "| the other end's answer for them | 1,874 (1,850 to 1,901) | 2,005 (1,951 to 2,037) | 834 (821 to 844) |"
+            },
+            "smoltcp": {
+              "v": 2005,
+              "shown": "2,005",
+              "quote": "| the other end's answer for them | 1,874 (1,850 to 1,901) | 2,005 (1,951 to 2,037) | 834 (821 to 844) |"
+            },
+            "clanker": {
+              "v": 834,
+              "shown": "834",
+              "quote": "| the other end's answer for them | 1,874 (1,850 to 1,901) | 2,005 (1,951 to 2,037) | 834 (821 to 844) |"
+            }
+          },
+          "source": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 1920,
+              "shown": "1,920",
+              "quote": "| the other end's answer for them | 1,920 (1,891 to 1,940) | 2,367 (2,329 to 2,431) | 854 (846 to 889) |"
+            },
+            "smoltcp": {
+              "v": 2367,
+              "shown": "2,367",
+              "quote": "| the other end's answer for them | 1,920 (1,891 to 1,940) | 2,367 (2,329 to 2,431) | 854 (846 to 889) |"
+            },
+            "clanker": {
+              "v": 854,
+              "shown": "854",
+              "quote": "| the other end's answer for them | 1,920 (1,891 to 1,940) | 2,367 (2,329 to 2,431) | 854 (846 to 889) |"
+            }
+          },
+          "source": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 1784,
+              "shown": "1,784",
+              "quote": "| the other end's answer for them | 1,784 (1,784 to 1,793) | 2,113 (2,113 to 2,113) | 828 (828 to 828) |"
+            },
+            "smoltcp": {
+              "v": 2113,
+              "shown": "2,113",
+              "quote": "| the other end's answer for them | 1,784 (1,784 to 1,793) | 2,113 (2,113 to 2,113) | 828 (828 to 828) |"
+            },
+            "clanker": {
+              "v": 828,
+              "shown": "828",
+              "quote": "| the other end's answer for them | 1,784 (1,784 to 1,793) | 2,113 (2,113 to 2,113) | 828 (828 to 828) |"
+            }
+          },
+          "source": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2/table.md",
+          "run": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 1901,
+              "shown": "1,901",
+              "quote": "| the other end's answer for them | 1,901 (1,901 to 1,917) | 2,487 (2,487 to 2,489) | 842 (842 to 842) |"
+            },
+            "smoltcp": {
+              "v": 2487,
+              "shown": "2,487",
+              "quote": "| the other end's answer for them | 1,901 (1,901 to 1,917) | 2,487 (2,487 to 2,489) | 842 (842 to 842) |"
+            },
+            "clanker": {
+              "v": 842,
+              "shown": "842",
+              "quote": "| the other end's answer for them | 1,901 (1,901 to 1,917) | 2,487 (2,487 to 2,489) | 842 (842 to 842) |"
+            }
+          },
+          "source": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os/table.md",
+          "run": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 2000,
+              "shown": "2,000",
+              "quote": "| TCP: the other end's answer | 2,000 | 3,095 | **913** | 1,980 | 3,334 | **1,003** |"
+            },
+            "smoltcp": {
+              "v": 3095,
+              "shown": "3,095",
+              "quote": "| TCP: the other end's answer | 2,000 | 3,095 | **913** | 1,980 | 3,334 | **1,003** |"
+            },
+            "clanker": {
+              "v": 913,
+              "shown": "913",
+              "quote": "| TCP: the other end's answer | 2,000 | 3,095 | **913** | 1,980 | 3,334 | **1,003** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042020Z-s3-net-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 1980,
+              "shown": "1,980",
+              "quote": "| TCP: the other end's answer | 2,000 | 3,095 | **913** | 1,980 | 3,334 | **1,003** |"
+            },
+            "smoltcp": {
+              "v": 3334,
+              "shown": "3,334",
+              "quote": "| TCP: the other end's answer | 2,000 | 3,095 | **913** | 1,980 | 3,334 | **1,003** |"
+            },
+            "clanker": {
+              "v": 1003,
+              "shown": "1,003",
+              "quote": "| TCP: the other end's answer | 2,000 | 3,095 | **913** | 1,980 | 3,334 | **1,003** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042054Z-s3-net-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        }
+      ],
+      "caveat": "All three run bare on the same startup and console, with frames already in memory; lwIP's rows include copying each frame into a buffer of its own, which is how lwIP takes a frame."
+    },
+    {
+      "id": "net-checksum",
+      "title": "The check sum of 1,460 bytes",
+      "metric": "processor cycles, median of 15",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip",
+          "name": "lwIP 2.2.1",
+          "kind": "lib"
+        },
+        {
+          "key": "smoltcp",
+          "name": "smoltcp 0.14.0",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 2225,
+              "shown": "2,225",
+              "quote": "| the internet check sum of 1,460 bytes | 2,225 (2,222 to 2,225) | 935 (927 to 958) | 835 (835 to 848) |"
+            },
+            "smoltcp": {
+              "v": 935,
+              "shown": "935",
+              "quote": "| the internet check sum of 1,460 bytes | 2,225 (2,222 to 2,225) | 935 (927 to 958) | 835 (835 to 848) |"
+            },
+            "clanker": {
+              "v": 835,
+              "shown": "835",
+              "quote": "| the internet check sum of 1,460 bytes | 2,225 (2,222 to 2,225) | 935 (927 to 958) | 835 (835 to 848) |"
+            }
+          },
+          "source": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 2948,
+              "shown": "2,948",
+              "quote": "| the internet check sum of 1,460 bytes | 2,948 (2,946 to 2,950) | 1,473 (1,473 to 1,474) | 984 (984 to 984) |"
+            },
+            "smoltcp": {
+              "v": 1473,
+              "shown": "1,473",
+              "quote": "| the internet check sum of 1,460 bytes | 2,948 (2,946 to 2,950) | 1,473 (1,473 to 1,474) | 984 (984 to 984) |"
+            },
+            "clanker": {
+              "v": 984,
+              "shown": "984",
+              "quote": "| the internet check sum of 1,460 bytes | 2,948 (2,946 to 2,950) | 1,473 (1,473 to 1,474) | 984 (984 to 984) |"
+            }
+          },
+          "source": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 3157,
+              "shown": "3,157",
+              "quote": "| the internet check sum of 1,460 bytes | 3,157 (3,157 to 3,157) | 1,835 (1,779 to 1,835) | 1,823 (1,823 to 1,823) |"
+            },
+            "smoltcp": {
+              "v": 1835,
+              "shown": "1,835",
+              "quote": "| the internet check sum of 1,460 bytes | 3,157 (3,157 to 3,157) | 1,835 (1,779 to 1,835) | 1,823 (1,823 to 1,823) |"
+            },
+            "clanker": {
+              "v": 1823,
+              "shown": "1,823",
+              "quote": "| the internet check sum of 1,460 bytes | 3,157 (3,157 to 3,157) | 1,835 (1,779 to 1,835) | 1,823 (1,823 to 1,823) |"
+            }
+          },
+          "source": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2/table.md",
+          "run": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 5336,
+              "shown": "5,336",
+              "quote": "| the internet check sum of 1,460 bytes | 5,336 (5,336 to 5,336) | 2,657 (2,657 to 2,657) | 2,067 (2,067 to 2,067) |"
+            },
+            "smoltcp": {
+              "v": 2657,
+              "shown": "2,657",
+              "quote": "| the internet check sum of 1,460 bytes | 5,336 (5,336 to 5,336) | 2,657 (2,657 to 2,657) | 2,067 (2,067 to 2,067) |"
+            },
+            "clanker": {
+              "v": 2067,
+              "shown": "2,067",
+              "quote": "| the internet check sum of 1,460 bytes | 5,336 (5,336 to 5,336) | 2,657 (2,657 to 2,657) | 2,067 (2,067 to 2,067) |"
+            }
+          },
+          "source": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os/table.md",
+          "run": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "Every side's code runs from RAM, as the Pico's firmwares have since 2026-12-12."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 2250,
+              "shown": "2,250",
+              "quote": "| check sum of 1,460 bytes | 2,250 | 6,224 | **1,993** | 5,160 | 5,858 | **1,992** |"
+            },
+            "smoltcp": {
+              "v": 6224,
+              "shown": "6,224",
+              "quote": "| check sum of 1,460 bytes | 2,250 | 6,224 | **1,993** | 5,160 | 5,858 | **1,992** |"
+            },
+            "clanker": {
+              "v": 1993,
+              "shown": "1,993",
+              "quote": "| check sum of 1,460 bytes | 2,250 | 6,224 | **1,993** | 5,160 | 5,858 | **1,992** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042020Z-s3-net-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 5160,
+              "shown": "5,160",
+              "quote": "| check sum of 1,460 bytes | 2,250 | 6,224 | **1,993** | 5,160 | 5,858 | **1,992** |"
+            },
+            "smoltcp": {
+              "v": 5858,
+              "shown": "5,858",
+              "quote": "| check sum of 1,460 bytes | 2,250 | 6,224 | **1,993** | 5,160 | 5,858 | **1,992** |"
+            },
+            "clanker": {
+              "v": 1992,
+              "shown": "1,992",
+              "quote": "| check sum of 1,460 bytes | 2,250 | 6,224 | **1,993** | 5,160 | 5,858 | **1,992** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261214T042054Z-s3-net-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": ""
+        }
+      ],
+      "caveat": "All three run bare on the same startup and console, with frames already in memory; lwIP's rows include copying each frame into a buffer of its own, which is how lwIP takes a frame."
+    },
+    {
+      "id": "net-flash",
+      "title": "Firmware flash of the stack benchmark",
+      "metric": "bytes",
+      "unit": "bytes",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip",
+          "name": "lwIP 2.2.1",
+          "kind": "lib"
+        },
+        {
+          "key": "smoltcp",
+          "name": "smoltcp 0.14.0",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 35452,
+              "shown": "35,452",
+              "quote": "| flash: code, constants, the variables' starting values | 35,452 | 60,226 | 24,092 |"
+            },
+            "smoltcp": {
+              "v": 60226,
+              "shown": "60,226",
+              "quote": "| flash: code, constants, the variables' starting values | 35,452 | 60,226 | 24,092 |"
+            },
+            "clanker": {
+              "v": 24092,
+              "shown": "24,092",
+              "quote": "| flash: code, constants, the variables' starting values | 35,452 | 60,226 | 24,092 |"
+            }
+          },
+          "source": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final/table.md",
+          "as_of": "2026-12-14",
+          "note": "",
+          "run": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final"
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 30076,
+              "shown": "30,076",
+              "quote": "| flash: code, constants, the variables' starting values | 30,076 | 43,087 | 16,752 |"
+            },
+            "smoltcp": {
+              "v": 43087,
+              "shown": "43,087",
+              "quote": "| flash: code, constants, the variables' starting values | 30,076 | 43,087 | 16,752 |"
+            },
+            "clanker": {
+              "v": 16752,
+              "shown": "16,752",
+              "quote": "| flash: code, constants, the variables' starting values | 30,076 | 43,087 | 16,752 |"
+            }
+          },
+          "source": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final/table.md",
+          "as_of": "2026-12-14",
+          "note": "",
+          "run": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final"
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 36020,
+              "shown": "36,020",
+              "quote": "| flash: code, constants, the variables' starting values | 36,020 | 57,724 | 27,682 |"
+            },
+            "smoltcp": {
+              "v": 57724,
+              "shown": "57,724",
+              "quote": "| flash: code, constants, the variables' starting values | 36,020 | 57,724 | 27,682 |"
+            },
+            "clanker": {
+              "v": 27682,
+              "shown": "27,682",
+              "quote": "| flash: code, constants, the variables' starting values | 36,020 | 57,724 | 27,682 |"
+            }
+          },
+          "source": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2/table.md",
+          "as_of": "2026-12-12",
+          "note": "",
+          "run": "stage5/results/20261212T130426Z-pico-net-c-O2-ck-O2"
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 30196,
+              "shown": "30,196",
+              "quote": "| flash: code, constants, the variables' starting values | 30,196 | 42,764 | 17,222 |"
+            },
+            "smoltcp": {
+              "v": 42764,
+              "shown": "42,764",
+              "quote": "| flash: code, constants, the variables' starting values | 30,196 | 42,764 | 17,222 |"
+            },
+            "clanker": {
+              "v": 17222,
+              "shown": "17,222",
+              "quote": "| flash: code, constants, the variables' starting values | 30,196 | 42,764 | 17,222 |"
+            }
+          },
+          "source": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os/table.md",
+          "as_of": "2026-12-12",
+          "note": "",
+          "run": "stage5/results/20261212T131843Z-pico-net-c-Os-ck-Os"
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 39152,
+              "shown": "39,152",
+              "quote": "| flash: the image the ROM loads into RAM | 39,152 | 61,344 | 24,800 |"
+            },
+            "smoltcp": {
+              "v": 61344,
+              "shown": "61,344",
+              "quote": "| flash: the image the ROM loads into RAM | 39,152 | 61,344 | 24,800 |"
+            },
+            "clanker": {
+              "v": 24800,
+              "shown": "24,800",
+              "quote": "| flash: the image the ROM loads into RAM | 39,152 | 61,344 | 24,800 |"
+            }
+          },
+          "source": "stage5/results/20261214T042020Z-s3-net-c-O2-ck-O2-fixed/table.md",
+          "as_of": "2026-12-14",
+          "note": "On the S3 flash is the image the boot ROM loads into RAM.",
+          "run": "stage5/results/20261214T042020Z-s3-net-c-O2-ck-O2-fixed"
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 33984,
+              "shown": "33,984",
+              "quote": "| flash: the image the ROM loads into RAM | 33,984 | 49,840 | 19,088 |"
+            },
+            "smoltcp": {
+              "v": 49840,
+              "shown": "49,840",
+              "quote": "| flash: the image the ROM loads into RAM | 33,984 | 49,840 | 19,088 |"
+            },
+            "clanker": {
+              "v": 19088,
+              "shown": "19,088",
+              "quote": "| flash: the image the ROM loads into RAM | 33,984 | 49,840 | 19,088 |"
+            }
+          },
+          "source": "stage5/results/20261214T042054Z-s3-net-c-Os-ck-Os-fixed/table.md",
+          "as_of": "2026-12-14",
+          "note": "On the S3 flash is the image the boot ROM loads into RAM.",
+          "run": "stage5/results/20261214T042054Z-s3-net-c-Os-ck-Os-fixed"
+        }
+      ],
+      "caveat": ""
+    },
+    {
+      "id": "net-ram",
+      "title": "Firmware RAM of the stack benchmark",
+      "metric": "bytes",
+      "unit": "bytes",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip",
+          "name": "lwIP 2.2.1",
+          "kind": "lib"
+        },
+        {
+          "key": "smoltcp",
+          "name": "smoltcp 0.14.0",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 54884,
+              "shown": "54,884",
+              "quote": "| RAM: variables | 54,884 | 60,400 | 49,512 |"
+            },
+            "smoltcp": {
+              "v": 60400,
+              "shown": "60,400",
+              "quote": "| RAM: variables | 54,884 | 60,400 | 49,512 |"
+            },
+            "clanker": {
+              "v": 49512,
+              "shown": "49,512",
+              "quote": "| RAM: variables | 54,884 | 60,400 | 49,512 |"
+            }
+          },
+          "source": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final/table.md",
+          "as_of": "2026-12-14",
+          "note": "",
+          "run": "stage5/results/20261214T003504Z-h7-net-c-O2-ck-O2-final"
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 54876,
+              "shown": "54,876",
+              "quote": "| RAM: variables | 54,876 | 60,400 | 49,512 |"
+            },
+            "smoltcp": {
+              "v": 60400,
+              "shown": "60,400",
+              "quote": "| RAM: variables | 54,876 | 60,400 | 49,512 |"
+            },
+            "clanker": {
+              "v": 49512,
+              "shown": "49,512",
+              "quote": "| RAM: variables | 54,876 | 60,400 | 49,512 |"
+            }
+          },
+          "source": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final/table.md",
+          "as_of": "2026-12-14",
+          "note": "",
+          "run": "stage5/results/20261214T003642Z-h7-net-c-Os-ck-Os-final"
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 55244,
+              "shown": "55,244",
+              "quote": "| Pico, speed | 35,995 / 55,244 | 57,700 / 60,760 | **27,716 / 49,888** |"
+            },
+            "smoltcp": {
+              "v": 60760,
+              "shown": "60,760",
+              "quote": "| Pico, speed | 35,995 / 55,244 | 57,700 / 60,760 | **27,716 / 49,888** |"
+            },
+            "clanker": {
+              "v": 49888,
+              "shown": "49,888",
+              "quote": "| Pico, speed | 35,995 / 55,244 | 57,700 / 60,760 | **27,716 / 49,888** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-11",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 55236,
+              "shown": "55,236",
+              "quote": "| Pico, size | 30,203 / 55,236 | 42,769 / 60,760 | **17,148 / 49,852** |"
+            },
+            "smoltcp": {
+              "v": 60760,
+              "shown": "60,760",
+              "quote": "| Pico, size | 30,203 / 55,236 | 42,769 / 60,760 | **17,148 / 49,852** |"
+            },
+            "clanker": {
+              "v": 49852,
+              "shown": "49,852",
+              "quote": "| Pico, size | 30,203 / 55,236 | 42,769 / 60,760 | **17,148 / 49,852** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-11",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip": {
+              "v": 57192,
+              "shown": "57,192",
+              "quote": "| RAM: variables and constants | 57,192 | 63,772 | 51,996 |"
+            },
+            "smoltcp": {
+              "v": 63772,
+              "shown": "63,772",
+              "quote": "| RAM: variables and constants | 57,192 | 63,772 | 51,996 |"
+            },
+            "clanker": {
+              "v": 51996,
+              "shown": "51,996",
+              "quote": "| RAM: variables and constants | 57,192 | 63,772 | 51,996 |"
+            }
+          },
+          "source": "stage5/results/20261214T042020Z-s3-net-c-O2-ck-O2-fixed/table.md",
+          "as_of": "2026-12-14",
+          "note": "",
+          "run": "stage5/results/20261214T042020Z-s3-net-c-O2-ck-O2-fixed"
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip": {
+              "v": 57140,
+              "shown": "57,140",
+              "quote": "| RAM: variables and constants | 57,140 | 63,268 | 51,996 |"
+            },
+            "smoltcp": {
+              "v": 63268,
+              "shown": "63,268",
+              "quote": "| RAM: variables and constants | 57,140 | 63,268 | 51,996 |"
+            },
+            "clanker": {
+              "v": 51996,
+              "shown": "51,996",
+              "quote": "| RAM: variables and constants | 57,140 | 63,268 | 51,996 |"
+            }
+          },
+          "source": "stage5/results/20261214T042054Z-s3-net-c-Os-ck-Os-fixed/table.md",
+          "as_of": "2026-12-14",
+          "note": "",
+          "run": "stage5/results/20261214T042054Z-s3-net-c-Os-ck-Os-fixed"
+        }
+      ],
+      "caveat": "Clanker has no heap or pool: the RAM it holds is its sockets."
+    },
+    {
+      "id": "svc-mqtt-in-qos0",
+      "title": "MQTT: a message in at QoS 0",
+      "metric": "processor cycles, median",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip-apps",
+          "name": "lwIP 2.2.1's apps (MQTT, SNTP, mDNS, httpd)",
+          "kind": "lib"
+        },
+        {
+          "key": "rust-crates",
+          "name": "Rust crates on smoltcp 0.14 (mqttrs, sntpc, edge-mdns, httparse)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 4439,
+              "shown": "4,439",
+              "quote": "| MQTT: a message at QoS 0 (64 bytes) in, until the program has it | 4,439 (3,055 to 4,603) | 3,590 (3,493 to 3,864) | 2,626 (2,079 to 2,729) |"
+            },
+            "rust-crates": {
+              "v": 3590,
+              "shown": "3,590",
+              "quote": "| MQTT: a message at QoS 0 (64 bytes) in, until the program has it | 4,439 (3,055 to 4,603) | 3,590 (3,493 to 3,864) | 2,626 (2,079 to 2,729) |"
+            },
+            "clanker": {
+              "v": 2626,
+              "shown": "2,626",
+              "quote": "| MQTT: a message at QoS 0 (64 bytes) in, until the program has it | 4,439 (3,055 to 4,603) | 3,590 (3,493 to 3,864) | 2,626 (2,079 to 2,729) |"
+            }
+          },
+          "source": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 4576,
+              "shown": "4,576",
+              "quote": "| MQTT: a message at QoS 0 (64 bytes) in, until the program has it | 4,576 (3,080 to 4,675) | 3,812 (3,760 to 4,123) | 2,652 (2,134 to 2,692) |"
+            },
+            "rust-crates": {
+              "v": 3812,
+              "shown": "3,812",
+              "quote": "| MQTT: a message at QoS 0 (64 bytes) in, until the program has it | 4,576 (3,080 to 4,675) | 3,812 (3,760 to 4,123) | 2,652 (2,134 to 2,692) |"
+            },
+            "clanker": {
+              "v": 2652,
+              "shown": "2,652",
+              "quote": "| MQTT: a message at QoS 0 (64 bytes) in, until the program has it | 4,576 (3,080 to 4,675) | 3,812 (3,760 to 4,123) | 2,652 (2,134 to 2,692) |"
+            }
+          },
+          "source": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 4560,
+              "shown": "4,560",
+              "quote": "| MQTT in, QoS 0 | 4,560 / 5,006 | 4,641 / 4,812 | **2,619** / **2,875** |"
+            },
+            "rust-crates": {
+              "v": 4641,
+              "shown": "4,641",
+              "quote": "| MQTT in, QoS 0 | 4,560 / 5,006 | 4,641 / 4,812 | **2,619** / **2,875** |"
+            },
+            "clanker": {
+              "v": 2619,
+              "shown": "2,619",
+              "quote": "| MQTT in, QoS 0 | 4,560 / 5,006 | 4,641 / 4,812 | **2,619** / **2,875** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T130552Z-pico-services-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 5006,
+              "shown": "5,006",
+              "quote": "| MQTT in, QoS 0 | 4,560 / 5,006 | 4,641 / 4,812 | **2,619** / **2,875** |"
+            },
+            "rust-crates": {
+              "v": 4812,
+              "shown": "4,812",
+              "quote": "| MQTT in, QoS 0 | 4,560 / 5,006 | 4,641 / 4,812 | **2,619** / **2,875** |"
+            },
+            "clanker": {
+              "v": 2875,
+              "shown": "2,875",
+              "quote": "| MQTT in, QoS 0 | 4,560 / 5,006 | 4,641 / 4,812 | **2,619** / **2,875** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T132017Z-pico-services-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 4165,
+              "shown": "4,165",
+              "quote": "| MQTT: a message at QoS 0 (64 bytes) in, until the program has it | 4,165 (2,564 to 4,165) | 4,819 (4,743 to 4,843) | 2,699 (2,257 to 2,705) |"
+            },
+            "rust-crates": {
+              "v": 4819,
+              "shown": "4,819",
+              "quote": "| MQTT: a message at QoS 0 (64 bytes) in, until the program has it | 4,165 (2,564 to 4,165) | 4,819 (4,743 to 4,843) | 2,699 (2,257 to 2,705) |"
+            },
+            "clanker": {
+              "v": 2699,
+              "shown": "2,699",
+              "quote": "| MQTT: a message at QoS 0 (64 bytes) in, until the program has it | 4,165 (2,564 to 4,165) | 4,819 (4,743 to 4,843) | 2,699 (2,257 to 2,705) |"
+            }
+          },
+          "source": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 4648,
+              "shown": "4,648",
+              "quote": "| MQTT: a message at QoS 0 (64 bytes) in, until the program has it | 4,648 (2,876 to 4,648) | 5,946 (5,880 to 5,966) | 3,055 (2,501 to 3,061) |"
+            },
+            "rust-crates": {
+              "v": 5946,
+              "shown": "5,946",
+              "quote": "| MQTT: a message at QoS 0 (64 bytes) in, until the program has it | 4,648 (2,876 to 4,648) | 5,946 (5,880 to 5,966) | 3,055 (2,501 to 3,061) |"
+            },
+            "clanker": {
+              "v": 3055,
+              "shown": "3,055",
+              "quote": "| MQTT: a message at QoS 0 (64 bytes) in, until the program has it | 4,648 (2,876 to 4,648) | 5,946 (5,880 to 5,966) | 3,055 (2,501 to 3,061) |"
+            }
+          },
+          "source": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        }
+      ],
+      "caveat": "The Rust side's MQTT client and server do less than clanker's (no QoS 2, no session), which is in Rust's favour. On the Pico every side's code runs from RAM."
+    },
+    {
+      "id": "svc-mqtt-in-qos1",
+      "title": "MQTT: a message in at QoS 1, with its PUBACK",
+      "metric": "processor cycles, median",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip-apps",
+          "name": "lwIP 2.2.1's apps (MQTT, SNTP, mDNS, httpd)",
+          "kind": "lib"
+        },
+        {
+          "key": "rust-crates",
+          "name": "Rust crates on smoltcp 0.14 (mqttrs, sntpc, edge-mdns, httparse)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 5286,
+              "shown": "5,286",
+              "quote": "| MQTT: the same at QoS 1, until the program has it and the PUBACK is sent | 5,286 (5,179 to 5,323) | 6,668 (6,562 to 6,780) | 3,083 (3,035 to 3,159) |"
+            },
+            "rust-crates": {
+              "v": 6668,
+              "shown": "6,668",
+              "quote": "| MQTT: the same at QoS 1, until the program has it and the PUBACK is sent | 5,286 (5,179 to 5,323) | 6,668 (6,562 to 6,780) | 3,083 (3,035 to 3,159) |"
+            },
+            "clanker": {
+              "v": 3083,
+              "shown": "3,083",
+              "quote": "| MQTT: the same at QoS 1, until the program has it and the PUBACK is sent | 5,286 (5,179 to 5,323) | 6,668 (6,562 to 6,780) | 3,083 (3,035 to 3,159) |"
+            }
+          },
+          "source": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 5337,
+              "shown": "5,337",
+              "quote": "| MQTT: the same at QoS 1, until the program has it and the PUBACK is sent | 5,337 (5,261 to 5,409) | 7,856 (7,763 to 8,011) | 3,265 (3,198 to 3,322) |"
+            },
+            "rust-crates": {
+              "v": 7856,
+              "shown": "7,856",
+              "quote": "| MQTT: the same at QoS 1, until the program has it and the PUBACK is sent | 5,337 (5,261 to 5,409) | 7,856 (7,763 to 8,011) | 3,265 (3,198 to 3,322) |"
+            },
+            "clanker": {
+              "v": 3265,
+              "shown": "3,265",
+              "quote": "| MQTT: the same at QoS 1, until the program has it and the PUBACK is sent | 5,337 (5,261 to 5,409) | 7,856 (7,763 to 8,011) | 3,265 (3,198 to 3,322) |"
+            }
+          },
+          "source": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 5114,
+              "shown": "5,114",
+              "quote": "| MQTT in, QoS 1 (with its PUBACK) | 5,114 / 5,619 | 7,880 / 9,082 | **3,077** / **3,440** |"
+            },
+            "rust-crates": {
+              "v": 7880,
+              "shown": "7,880",
+              "quote": "| MQTT in, QoS 1 (with its PUBACK) | 5,114 / 5,619 | 7,880 / 9,082 | **3,077** / **3,440** |"
+            },
+            "clanker": {
+              "v": 3077,
+              "shown": "3,077",
+              "quote": "| MQTT in, QoS 1 (with its PUBACK) | 5,114 / 5,619 | 7,880 / 9,082 | **3,077** / **3,440** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T130552Z-pico-services-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 5619,
+              "shown": "5,619",
+              "quote": "| MQTT in, QoS 1 (with its PUBACK) | 5,114 / 5,619 | 7,880 / 9,082 | **3,077** / **3,440** |"
+            },
+            "rust-crates": {
+              "v": 9082,
+              "shown": "9,082",
+              "quote": "| MQTT in, QoS 1 (with its PUBACK) | 5,114 / 5,619 | 7,880 / 9,082 | **3,077** / **3,440** |"
+            },
+            "clanker": {
+              "v": 3440,
+              "shown": "3,440",
+              "quote": "| MQTT in, QoS 1 (with its PUBACK) | 5,114 / 5,619 | 7,880 / 9,082 | **3,077** / **3,440** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T132017Z-pico-services-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 4814,
+              "shown": "4,814",
+              "quote": "| MQTT: the same at QoS 1, until the program has it and the PUBACK is sent | 4,814 (4,814 to 4,814) | 8,567 (8,504 to 8,572) | 3,131 (3,022 to 3,134) |"
+            },
+            "rust-crates": {
+              "v": 8567,
+              "shown": "8,567",
+              "quote": "| MQTT: the same at QoS 1, until the program has it and the PUBACK is sent | 4,814 (4,814 to 4,814) | 8,567 (8,504 to 8,572) | 3,131 (3,022 to 3,134) |"
+            },
+            "clanker": {
+              "v": 3131,
+              "shown": "3,131",
+              "quote": "| MQTT: the same at QoS 1, until the program has it and the PUBACK is sent | 4,814 (4,814 to 4,814) | 8,567 (8,504 to 8,572) | 3,131 (3,022 to 3,134) |"
+            }
+          },
+          "source": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 5418,
+              "shown": "5,418",
+              "quote": "| MQTT: the same at QoS 1, until the program has it and the PUBACK is sent | 5,418 (5,418 to 5,418) | 10,406 (10,348 to 10,407) | 3,662 (3,521 to 3,668) |"
+            },
+            "rust-crates": {
+              "v": 10406,
+              "shown": "10,406",
+              "quote": "| MQTT: the same at QoS 1, until the program has it and the PUBACK is sent | 5,418 (5,418 to 5,418) | 10,406 (10,348 to 10,407) | 3,662 (3,521 to 3,668) |"
+            },
+            "clanker": {
+              "v": 3662,
+              "shown": "3,662",
+              "quote": "| MQTT: the same at QoS 1, until the program has it and the PUBACK is sent | 5,418 (5,418 to 5,418) | 10,406 (10,348 to 10,407) | 3,662 (3,521 to 3,668) |"
+            }
+          },
+          "source": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        }
+      ],
+      "caveat": "The Rust side's MQTT client and server do less than clanker's (no QoS 2, no session), which is in Rust's favour. On the Pico every side's code runs from RAM."
+    },
+    {
+      "id": "svc-mqtt-out-qos0",
+      "title": "MQTT: 64 bytes published at QoS 0",
+      "metric": "processor cycles, median",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip-apps",
+          "name": "lwIP 2.2.1's apps (MQTT, SNTP, mDNS, httpd)",
+          "kind": "lib"
+        },
+        {
+          "key": "rust-crates",
+          "name": "Rust crates on smoltcp 0.14 (mqttrs, sntpc, edge-mdns, httparse)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 3529,
+              "shown": "3,529",
+              "quote": "| MQTT: 64 bytes published at QoS 0, until the segment is sent | 3,529 (3,477 to 3,560) | 4,137 (4,027 to 4,196) | 1,648 (1,588 to 1,710) |"
+            },
+            "rust-crates": {
+              "v": 4137,
+              "shown": "4,137",
+              "quote": "| MQTT: 64 bytes published at QoS 0, until the segment is sent | 3,529 (3,477 to 3,560) | 4,137 (4,027 to 4,196) | 1,648 (1,588 to 1,710) |"
+            },
+            "clanker": {
+              "v": 1648,
+              "shown": "1,648",
+              "quote": "| MQTT: 64 bytes published at QoS 0, until the segment is sent | 3,529 (3,477 to 3,560) | 4,137 (4,027 to 4,196) | 1,648 (1,588 to 1,710) |"
+            }
+          },
+          "source": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 3896,
+              "shown": "3,896",
+              "quote": "| MQTT: 64 bytes published at QoS 0, until the segment is sent | 3,896 (3,868 to 3,974) | 4,769 (4,683 to 4,843) | 1,869 (1,826 to 1,968) |"
+            },
+            "rust-crates": {
+              "v": 4769,
+              "shown": "4,769",
+              "quote": "| MQTT: 64 bytes published at QoS 0, until the segment is sent | 3,896 (3,868 to 3,974) | 4,769 (4,683 to 4,843) | 1,869 (1,826 to 1,968) |"
+            },
+            "clanker": {
+              "v": 1869,
+              "shown": "1,869",
+              "quote": "| MQTT: 64 bytes published at QoS 0, until the segment is sent | 3,896 (3,868 to 3,974) | 4,769 (4,683 to 4,843) | 1,869 (1,826 to 1,968) |"
+            }
+          },
+          "source": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 4663,
+              "shown": "4,663",
+              "quote": "| MQTT out, QoS 0 | 4,663 / 5,174 | 5,572 / 6,595 | **1,756** / **2,094** |"
+            },
+            "rust-crates": {
+              "v": 5572,
+              "shown": "5,572",
+              "quote": "| MQTT out, QoS 0 | 4,663 / 5,174 | 5,572 / 6,595 | **1,756** / **2,094** |"
+            },
+            "clanker": {
+              "v": 1756,
+              "shown": "1,756",
+              "quote": "| MQTT out, QoS 0 | 4,663 / 5,174 | 5,572 / 6,595 | **1,756** / **2,094** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T130552Z-pico-services-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 5174,
+              "shown": "5,174",
+              "quote": "| MQTT out, QoS 0 | 4,663 / 5,174 | 5,572 / 6,595 | **1,756** / **2,094** |"
+            },
+            "rust-crates": {
+              "v": 6595,
+              "shown": "6,595",
+              "quote": "| MQTT out, QoS 0 | 4,663 / 5,174 | 5,572 / 6,595 | **1,756** / **2,094** |"
+            },
+            "clanker": {
+              "v": 2094,
+              "shown": "2,094",
+              "quote": "| MQTT out, QoS 0 | 4,663 / 5,174 | 5,572 / 6,595 | **1,756** / **2,094** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T132017Z-pico-services-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 3602,
+              "shown": "3,602",
+              "quote": "| MQTT: 64 bytes published at QoS 0, until the segment is sent | 3,602 (3,572 to 3,602) | 5,446 (5,446 to 5,446) | 1,806 (1,762 to 1,855) |"
+            },
+            "rust-crates": {
+              "v": 5446,
+              "shown": "5,446",
+              "quote": "| MQTT: 64 bytes published at QoS 0, until the segment is sent | 3,602 (3,572 to 3,602) | 5,446 (5,446 to 5,446) | 1,806 (1,762 to 1,855) |"
+            },
+            "clanker": {
+              "v": 1806,
+              "shown": "1,806",
+              "quote": "| MQTT: 64 bytes published at QoS 0, until the segment is sent | 3,602 (3,572 to 3,602) | 5,446 (5,446 to 5,446) | 1,806 (1,762 to 1,855) |"
+            }
+          },
+          "source": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 5417,
+              "shown": "5,417",
+              "quote": "| MQTT: 64 bytes published at QoS 0, until the segment is sent | 5,417 (5,387 to 5,417) | 6,145 (6,145 to 6,145) | 2,191 (2,106 to 2,221) |"
+            },
+            "rust-crates": {
+              "v": 6145,
+              "shown": "6,145",
+              "quote": "| MQTT: 64 bytes published at QoS 0, until the segment is sent | 5,417 (5,387 to 5,417) | 6,145 (6,145 to 6,145) | 2,191 (2,106 to 2,221) |"
+            },
+            "clanker": {
+              "v": 2191,
+              "shown": "2,191",
+              "quote": "| MQTT: 64 bytes published at QoS 0, until the segment is sent | 5,417 (5,387 to 5,417) | 6,145 (6,145 to 6,145) | 2,191 (2,106 to 2,221) |"
+            }
+          },
+          "source": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        }
+      ],
+      "caveat": "The Rust side's MQTT client and server do less than clanker's (no QoS 2, no session), which is in Rust's favour. On the Pico every side's code runs from RAM."
+    },
+    {
+      "id": "svc-sntp",
+      "title": "SNTP: the server's answer taken",
+      "metric": "processor cycles, median",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip-apps",
+          "name": "lwIP 2.2.1's apps (MQTT, SNTP, mDNS, httpd)",
+          "kind": "lib"
+        },
+        {
+          "key": "rust-crates",
+          "name": "Rust crates on smoltcp 0.14 (mqttrs, sntpc, edge-mdns, httparse)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 2104,
+              "shown": "2,104",
+              "quote": "| SNTP: the server's answer, until the program has the time | 2,104 (2,081 to 2,161) | 2,582 (2,532 to 2,656) | 1,623 (1,561 to 1,669) |"
+            },
+            "rust-crates": {
+              "v": 2582,
+              "shown": "2,582",
+              "quote": "| SNTP: the server's answer, until the program has the time | 2,104 (2,081 to 2,161) | 2,582 (2,532 to 2,656) | 1,623 (1,561 to 1,669) |"
+            },
+            "clanker": {
+              "v": 1623,
+              "shown": "1,623",
+              "quote": "| SNTP: the server's answer, until the program has the time | 2,104 (2,081 to 2,161) | 2,582 (2,532 to 2,656) | 1,623 (1,561 to 1,669) |"
+            }
+          },
+          "source": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 2246,
+              "shown": "2,246",
+              "quote": "| SNTP: the server's answer, until the program has the time | 2,246 (2,208 to 2,292) | 2,870 (2,851 to 2,934) | 1,277 (1,273 to 1,287) |"
+            },
+            "rust-crates": {
+              "v": 2870,
+              "shown": "2,870",
+              "quote": "| SNTP: the server's answer, until the program has the time | 2,246 (2,208 to 2,292) | 2,870 (2,851 to 2,934) | 1,277 (1,273 to 1,287) |"
+            },
+            "clanker": {
+              "v": 1277,
+              "shown": "1,277",
+              "quote": "| SNTP: the server's answer, until the program has the time | 2,246 (2,208 to 2,292) | 2,870 (2,851 to 2,934) | 1,277 (1,273 to 1,287) |"
+            }
+          },
+          "source": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 2190,
+              "shown": "2,190",
+              "quote": "| SNTP's answer | 2,190 / 2,414 | 2,722 / 3,319 | **1,328** / **1,452** |"
+            },
+            "rust-crates": {
+              "v": 2722,
+              "shown": "2,722",
+              "quote": "| SNTP's answer | 2,190 / 2,414 | 2,722 / 3,319 | **1,328** / **1,452** |"
+            },
+            "clanker": {
+              "v": 1328,
+              "shown": "1,328",
+              "quote": "| SNTP's answer | 2,190 / 2,414 | 2,722 / 3,319 | **1,328** / **1,452** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T130552Z-pico-services-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 2414,
+              "shown": "2,414",
+              "quote": "| SNTP's answer | 2,190 / 2,414 | 2,722 / 3,319 | **1,328** / **1,452** |"
+            },
+            "rust-crates": {
+              "v": 3319,
+              "shown": "3,319",
+              "quote": "| SNTP's answer | 2,190 / 2,414 | 2,722 / 3,319 | **1,328** / **1,452** |"
+            },
+            "clanker": {
+              "v": 1452,
+              "shown": "1,452",
+              "quote": "| SNTP's answer | 2,190 / 2,414 | 2,722 / 3,319 | **1,328** / **1,452** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T132017Z-pico-services-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 1968,
+              "shown": "1,968",
+              "quote": "| SNTP: the server's answer, until the program has the time | 1,968 (1,968 to 1,968) | 4,167 (4,167 to 4,167) | 1,405 (1,405 to 1,405) |"
+            },
+            "rust-crates": {
+              "v": 4167,
+              "shown": "4,167",
+              "quote": "| SNTP: the server's answer, until the program has the time | 1,968 (1,968 to 1,968) | 4,167 (4,167 to 4,167) | 1,405 (1,405 to 1,405) |"
+            },
+            "clanker": {
+              "v": 1405,
+              "shown": "1,405",
+              "quote": "| SNTP: the server's answer, until the program has the time | 1,968 (1,968 to 1,968) | 4,167 (4,167 to 4,167) | 1,405 (1,405 to 1,405) |"
+            }
+          },
+          "source": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 2222,
+              "shown": "2,222",
+              "quote": "| SNTP: the server's answer, until the program has the time | 2,222 (2,222 to 2,222) | 4,492 (4,492 to 4,492) | 1,556 (1,556 to 1,556) |"
+            },
+            "rust-crates": {
+              "v": 4492,
+              "shown": "4,492",
+              "quote": "| SNTP: the server's answer, until the program has the time | 2,222 (2,222 to 2,222) | 4,492 (4,492 to 4,492) | 1,556 (1,556 to 1,556) |"
+            },
+            "clanker": {
+              "v": 1556,
+              "shown": "1,556",
+              "quote": "| SNTP: the server's answer, until the program has the time | 2,222 (2,222 to 2,222) | 4,492 (4,492 to 4,492) | 1,556 (1,556 to 1,556) |"
+            }
+          },
+          "source": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        }
+      ],
+      "caveat": "The Rust side's MQTT client and server do less than clanker's (no QoS 2, no session), which is in Rust's favour. On the Pico every side's code runs from RAM."
+    },
+    {
+      "id": "svc-mdns",
+      "title": "mDNS: a question answered",
+      "metric": "processor cycles, median",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip-apps",
+          "name": "lwIP 2.2.1's apps (MQTT, SNTP, mDNS, httpd)",
+          "kind": "lib"
+        },
+        {
+          "key": "rust-crates",
+          "name": "Rust crates on smoltcp 0.14 (mqttrs, sntpc, edge-mdns, httparse)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 8757,
+              "shown": "8,757",
+              "quote": "| mDNS: a question for NAME.local asking for a unicast answer, until it is sent | 8,757 (8,677 to 8,916) | 10,850 (10,778 to 10,999) | 2,496 (2,443 to 2,634) |"
+            },
+            "rust-crates": {
+              "v": 10850,
+              "shown": "10,850",
+              "quote": "| mDNS: a question for NAME.local asking for a unicast answer, until it is sent | 8,757 (8,677 to 8,916) | 10,850 (10,778 to 10,999) | 2,496 (2,443 to 2,634) |"
+            },
+            "clanker": {
+              "v": 2496,
+              "shown": "2,496",
+              "quote": "| mDNS: a question for NAME.local asking for a unicast answer, until it is sent | 8,757 (8,677 to 8,916) | 10,850 (10,778 to 10,999) | 2,496 (2,443 to 2,634) |"
+            }
+          },
+          "source": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 9165,
+              "shown": "9,165",
+              "quote": "| mDNS: a question for NAME.local asking for a unicast answer, until it is sent | 9,165 (9,016 to 9,236) | 14,716 (14,419 to 14,833) | 2,505 (2,493 to 2,538) |"
+            },
+            "rust-crates": {
+              "v": 14716,
+              "shown": "14,716",
+              "quote": "| mDNS: a question for NAME.local asking for a unicast answer, until it is sent | 9,165 (9,016 to 9,236) | 14,716 (14,419 to 14,833) | 2,505 (2,493 to 2,538) |"
+            },
+            "clanker": {
+              "v": 2505,
+              "shown": "2,505",
+              "quote": "| mDNS: a question for NAME.local asking for a unicast answer, until it is sent | 9,165 (9,016 to 9,236) | 14,716 (14,419 to 14,833) | 2,505 (2,493 to 2,538) |"
+            }
+          },
+          "source": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 12678,
+              "shown": "12,678",
+              "quote": "| mDNS: a question answered | 12,678 / 13,364 | 10,663 / 15,503 | **2,739** / **2,885** |"
+            },
+            "rust-crates": {
+              "v": 10663,
+              "shown": "10,663",
+              "quote": "| mDNS: a question answered | 12,678 / 13,364 | 10,663 / 15,503 | **2,739** / **2,885** |"
+            },
+            "clanker": {
+              "v": 2739,
+              "shown": "2,739",
+              "quote": "| mDNS: a question answered | 12,678 / 13,364 | 10,663 / 15,503 | **2,739** / **2,885** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T130552Z-pico-services-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 13364,
+              "shown": "13,364",
+              "quote": "| mDNS: a question answered | 12,678 / 13,364 | 10,663 / 15,503 | **2,739** / **2,885** |"
+            },
+            "rust-crates": {
+              "v": 15503,
+              "shown": "15,503",
+              "quote": "| mDNS: a question answered | 12,678 / 13,364 | 10,663 / 15,503 | **2,739** / **2,885** |"
+            },
+            "clanker": {
+              "v": 2885,
+              "shown": "2,885",
+              "quote": "| mDNS: a question answered | 12,678 / 13,364 | 10,663 / 15,503 | **2,739** / **2,885** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T132017Z-pico-services-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 6627,
+              "shown": "6,627",
+              "quote": "| mDNS: a question for NAME.local asking for a unicast answer, until it is sent | 6,627 (6,627 to 6,627) | 12,622 (12,622 to 12,623) | 2,927 (2,927 to 2,981) |"
+            },
+            "rust-crates": {
+              "v": 12622,
+              "shown": "12,622",
+              "quote": "| mDNS: a question for NAME.local asking for a unicast answer, until it is sent | 6,627 (6,627 to 6,627) | 12,622 (12,622 to 12,623) | 2,927 (2,927 to 2,981) |"
+            },
+            "clanker": {
+              "v": 2927,
+              "shown": "2,927",
+              "quote": "| mDNS: a question for NAME.local asking for a unicast answer, until it is sent | 6,627 (6,627 to 6,627) | 12,622 (12,622 to 12,623) | 2,927 (2,927 to 2,981) |"
+            }
+          },
+          "source": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 7074,
+              "shown": "7,074",
+              "quote": "| mDNS: a question for NAME.local asking for a unicast answer, until it is sent | 7,074 (7,074 to 7,074) | 16,974 (16,973 to 16,974) | 2,996 (2,994 to 3,038) |"
+            },
+            "rust-crates": {
+              "v": 16974,
+              "shown": "16,974",
+              "quote": "| mDNS: a question for NAME.local asking for a unicast answer, until it is sent | 7,074 (7,074 to 7,074) | 16,974 (16,973 to 16,974) | 2,996 (2,994 to 3,038) |"
+            },
+            "clanker": {
+              "v": 2996,
+              "shown": "2,996",
+              "quote": "| mDNS: a question for NAME.local asking for a unicast answer, until it is sent | 7,074 (7,074 to 7,074) | 16,974 (16,973 to 16,974) | 2,996 (2,994 to 3,038) |"
+            }
+          },
+          "source": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        }
+      ],
+      "caveat": "The Rust side's MQTT client and server do less than clanker's (no QoS 2, no session), which is in Rust's favour. On the Pico every side's code runs from RAM."
+    },
+    {
+      "id": "svc-http",
+      "title": "HTTP: a GET answered",
+      "metric": "processor cycles, median",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip-apps",
+          "name": "lwIP 2.2.1's apps (MQTT, SNTP, mDNS, httpd)",
+          "kind": "lib"
+        },
+        {
+          "key": "rust-crates",
+          "name": "Rust crates on smoltcp 0.14 (mqttrs, sntpc, edge-mdns, httparse)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 11714,
+              "shown": "11,714",
+              "quote": "| HTTP: a GET on an open connection, until the program has answered 200 with 64 bytes and the answer is sent | 11,714 (11,636 to 11,873) | 9,935 (9,741 to 10,039) | 6,805 (6,725 to 6,940) |"
+            },
+            "rust-crates": {
+              "v": 9935,
+              "shown": "9,935",
+              "quote": "| HTTP: a GET on an open connection, until the program has answered 200 with 64 bytes and the answer is sent | 11,714 (11,636 to 11,873) | 9,935 (9,741 to 10,039) | 6,805 (6,725 to 6,940) |"
+            },
+            "clanker": {
+              "v": 6805,
+              "shown": "6,805",
+              "quote": "| HTTP: a GET on an open connection, until the program has answered 200 with 64 bytes and the answer is sent | 11,714 (11,636 to 11,873) | 9,935 (9,741 to 10,039) | 6,805 (6,725 to 6,940) |"
+            }
+          },
+          "source": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 12278,
+              "shown": "12,278",
+              "quote": "| HTTP: a GET on an open connection, until the program has answered 200 with 64 bytes and the answer is sent | 12,278 (12,108 to 12,378) | 10,649 (10,537 to 10,826) | 7,830 (7,733 to 7,946) |"
+            },
+            "rust-crates": {
+              "v": 10649,
+              "shown": "10,649",
+              "quote": "| HTTP: a GET on an open connection, until the program has answered 200 with 64 bytes and the answer is sent | 12,278 (12,108 to 12,378) | 10,649 (10,537 to 10,826) | 7,830 (7,733 to 7,946) |"
+            },
+            "clanker": {
+              "v": 7830,
+              "shown": "7,830",
+              "quote": "| HTTP: a GET on an open connection, until the program has answered 200 with 64 bytes and the answer is sent | 12,278 (12,108 to 12,378) | 10,649 (10,537 to 10,826) | 7,830 (7,733 to 7,946) |"
+            }
+          },
+          "source": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 12376,
+              "shown": "12,376",
+              "quote": "| HTTP: a GET answered | 12,376 / 13,521 | 12,058 / 13,281 | **6,853** / **8,455** |"
+            },
+            "rust-crates": {
+              "v": 12058,
+              "shown": "12,058",
+              "quote": "| HTTP: a GET answered | 12,376 / 13,521 | 12,058 / 13,281 | **6,853** / **8,455** |"
+            },
+            "clanker": {
+              "v": 6853,
+              "shown": "6,853",
+              "quote": "| HTTP: a GET answered | 12,376 / 13,521 | 12,058 / 13,281 | **6,853** / **8,455** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T130552Z-pico-services-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 13521,
+              "shown": "13,521",
+              "quote": "| HTTP: a GET answered | 12,376 / 13,521 | 12,058 / 13,281 | **6,853** / **8,455** |"
+            },
+            "rust-crates": {
+              "v": 13281,
+              "shown": "13,281",
+              "quote": "| HTTP: a GET answered | 12,376 / 13,521 | 12,058 / 13,281 | **6,853** / **8,455** |"
+            },
+            "clanker": {
+              "v": 8455,
+              "shown": "8,455",
+              "quote": "| HTTP: a GET answered | 12,376 / 13,521 | 12,058 / 13,281 | **6,853** / **8,455** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T132017Z-pico-services-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 11424,
+              "shown": "11,424",
+              "quote": "| HTTP: a GET on an open connection, until the program has answered 200 with 64 bytes and the answer is sent | 11,424 (11,424 to 11,424) | 11,964 (11,964 to 12,048) | 7,371 (7,371 to 7,424) |"
+            },
+            "rust-crates": {
+              "v": 11964,
+              "shown": "11,964",
+              "quote": "| HTTP: a GET on an open connection, until the program has answered 200 with 64 bytes and the answer is sent | 11,424 (11,424 to 11,424) | 11,964 (11,964 to 12,048) | 7,371 (7,371 to 7,424) |"
+            },
+            "clanker": {
+              "v": 7371,
+              "shown": "7,371",
+              "quote": "| HTTP: a GET on an open connection, until the program has answered 200 with 64 bytes and the answer is sent | 11,424 (11,424 to 11,424) | 11,964 (11,964 to 12,048) | 7,371 (7,371 to 7,424) |"
+            }
+          },
+          "source": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 12364,
+              "shown": "12,364",
+              "quote": "| HTTP: a GET on an open connection, until the program has answered 200 with 64 bytes and the answer is sent | 12,364 (12,364 to 12,364) | 13,187 (13,187 to 13,282) | 8,790 (8,790 to 8,822) |"
+            },
+            "rust-crates": {
+              "v": 13187,
+              "shown": "13,187",
+              "quote": "| HTTP: a GET on an open connection, until the program has answered 200 with 64 bytes and the answer is sent | 12,364 (12,364 to 12,364) | 13,187 (13,187 to 13,282) | 8,790 (8,790 to 8,822) |"
+            },
+            "clanker": {
+              "v": 8790,
+              "shown": "8,790",
+              "quote": "| HTTP: a GET on an open connection, until the program has answered 200 with 64 bytes and the answer is sent | 12,364 (12,364 to 12,364) | 13,187 (13,187 to 13,282) | 8,790 (8,790 to 8,822) |"
+            }
+          },
+          "source": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        }
+      ],
+      "caveat": "The Rust side's MQTT client and server do less than clanker's (no QoS 2, no session), which is in Rust's favour. On the Pico every side's code runs from RAM."
+    },
+    {
+      "id": "svc-flash",
+      "title": "Services firmware: flash",
+      "metric": "bytes",
+      "unit": "bytes",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip-apps",
+          "name": "lwIP 2.2.1's apps (MQTT, SNTP, mDNS, httpd)",
+          "kind": "lib"
+        },
+        {
+          "key": "rust-crates",
+          "name": "Rust crates on smoltcp 0.14 (mqttrs, sntpc, edge-mdns, httparse)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 57824,
+              "shown": "57,824",
+              "quote": "| flash: code, constants, the variables' starting values | 57,824 | 136,238 | 45,560 |"
+            },
+            "rust-crates": {
+              "v": 136238,
+              "shown": "136,238",
+              "quote": "| flash: code, constants, the variables' starting values | 57,824 | 136,238 | 45,560 |"
+            },
+            "clanker": {
+              "v": 45560,
+              "shown": "45,560",
+              "quote": "| flash: code, constants, the variables' starting values | 57,824 | 136,238 | 45,560 |"
+            }
+          },
+          "source": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 48584,
+              "shown": "48,584",
+              "quote": "| flash: code, constants, the variables' starting values | 48,584 | 98,006 | 29,800 |"
+            },
+            "rust-crates": {
+              "v": 98006,
+              "shown": "98,006",
+              "quote": "| flash: code, constants, the variables' starting values | 48,584 | 98,006 | 29,800 |"
+            },
+            "clanker": {
+              "v": 29800,
+              "shown": "29,800",
+              "quote": "| flash: code, constants, the variables' starting values | 48,584 | 98,006 | 29,800 |"
+            }
+          },
+          "source": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 58344,
+              "shown": "58,344",
+              "quote": "| flash, bytes | 58,344 / 48,624 | 132,340 / 97,172 | 48,942 / 30,054 |"
+            },
+            "rust-crates": {
+              "v": 132340,
+              "shown": "132,340",
+              "quote": "| flash, bytes | 58,344 / 48,624 | 132,340 / 97,172 | 48,942 / 30,054 |"
+            },
+            "clanker": {
+              "v": 48942,
+              "shown": "48,942",
+              "quote": "| flash, bytes | 58,344 / 48,624 | 132,340 / 97,172 | 48,942 / 30,054 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T130552Z-pico-services-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 48624,
+              "shown": "48,624",
+              "quote": "| flash, bytes | 58,344 / 48,624 | 132,340 / 97,172 | 48,942 / 30,054 |"
+            },
+            "rust-crates": {
+              "v": 97172,
+              "shown": "97,172",
+              "quote": "| flash, bytes | 58,344 / 48,624 | 132,340 / 97,172 | 48,942 / 30,054 |"
+            },
+            "clanker": {
+              "v": 30054,
+              "shown": "30,054",
+              "quote": "| flash, bytes | 58,344 / 48,624 | 132,340 / 97,172 | 48,942 / 30,054 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T132017Z-pico-services-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 63216,
+              "shown": "63,216",
+              "quote": "| flash: the image the ROM loads into RAM | 63,216 | 128,224 | 49,008 |"
+            },
+            "rust-crates": {
+              "v": 128224,
+              "shown": "128,224",
+              "quote": "| flash: the image the ROM loads into RAM | 63,216 | 128,224 | 49,008 |"
+            },
+            "clanker": {
+              "v": 49008,
+              "shown": "49,008",
+              "quote": "| flash: the image the ROM loads into RAM | 63,216 | 128,224 | 49,008 |"
+            }
+          },
+          "source": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": "On the S3 flash is the image the boot ROM loads."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 53792,
+              "shown": "53,792",
+              "quote": "| flash: the image the ROM loads into RAM | 53,792 | 101,520 | 32,544 |"
+            },
+            "rust-crates": {
+              "v": 101520,
+              "shown": "101,520",
+              "quote": "| flash: the image the ROM loads into RAM | 53,792 | 101,520 | 32,544 |"
+            },
+            "clanker": {
+              "v": 32544,
+              "shown": "32,544",
+              "quote": "| flash: the image the ROM loads into RAM | 53,792 | 101,520 | 32,544 |"
+            }
+          },
+          "source": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": "On the S3 flash is the image the boot ROM loads."
+        }
+      ],
+      "caveat": "The Rust side's MQTT client and server do less than clanker's (no QoS 2, no session), which is in Rust's favour. On the Pico every side's code runs from RAM."
+    },
+    {
+      "id": "svc-ram",
+      "title": "Services firmware: RAM",
+      "metric": "bytes",
+      "unit": "bytes",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "lwip-apps",
+          "name": "lwIP 2.2.1's apps (MQTT, SNTP, mDNS, httpd)",
+          "kind": "lib"
+        },
+        {
+          "key": "rust-crates",
+          "name": "Rust crates on smoltcp 0.14 (mqttrs, sntpc, edge-mdns, httparse)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 64808,
+              "shown": "64,808",
+              "quote": "| RAM: variables | 64,808 | 71,192 | 60,356 |"
+            },
+            "rust-crates": {
+              "v": 71192,
+              "shown": "71,192",
+              "quote": "| RAM: variables | 64,808 | 71,192 | 60,356 |"
+            },
+            "clanker": {
+              "v": 60356,
+              "shown": "60,356",
+              "quote": "| RAM: variables | 64,808 | 71,192 | 60,356 |"
+            }
+          },
+          "source": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T003828Z-h7-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 64804,
+              "shown": "64,804",
+              "quote": "| RAM: variables | 64,804 | 71,192 | 60,356 |"
+            },
+            "rust-crates": {
+              "v": 71192,
+              "shown": "71,192",
+              "quote": "| RAM: variables | 64,804 | 71,192 | 60,356 |"
+            },
+            "clanker": {
+              "v": 60356,
+              "shown": "60,356",
+              "quote": "| RAM: variables | 64,804 | 71,192 | 60,356 |"
+            }
+          },
+          "source": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004011Z-h7-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 122744,
+              "shown": "122,744",
+              "quote": "| RAM: code, constants and variables, bytes | 122,744 / 113,036 | 199,424 / 164,272 | 108,864 / 90,008 |"
+            },
+            "rust-crates": {
+              "v": 199424,
+              "shown": "199,424",
+              "quote": "| RAM: code, constants and variables, bytes | 122,744 / 113,036 | 199,424 / 164,272 | 108,864 / 90,008 |"
+            },
+            "clanker": {
+              "v": 108864,
+              "shown": "108,864",
+              "quote": "| RAM: code, constants and variables, bytes | 122,744 / 113,036 | 199,424 / 164,272 | 108,864 / 90,008 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T130552Z-pico-services-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "On the Pico this RAM holds the code and constants too, since every side's code runs from RAM."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 113036,
+              "shown": "113,036",
+              "quote": "| RAM: code, constants and variables, bytes | 122,744 / 113,036 | 199,424 / 164,272 | 108,864 / 90,008 |"
+            },
+            "rust-crates": {
+              "v": 164272,
+              "shown": "164,272",
+              "quote": "| RAM: code, constants and variables, bytes | 122,744 / 113,036 | 199,424 / 164,272 | 108,864 / 90,008 |"
+            },
+            "clanker": {
+              "v": 90008,
+              "shown": "90,008",
+              "quote": "| RAM: code, constants and variables, bytes | 122,744 / 113,036 | 199,424 / 164,272 | 108,864 / 90,008 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "run": "stage5/results/20261212T132017Z-pico-services-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "On the Pico this RAM holds the code and constants too, since every side's code runs from RAM."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "lwip-apps": {
+              "v": 67824,
+              "shown": "67,824",
+              "quote": "| RAM: variables and constants | 67,824 | 81,728 | 63,752 |"
+            },
+            "rust-crates": {
+              "v": 81728,
+              "shown": "81,728",
+              "quote": "| RAM: variables and constants | 67,824 | 81,728 | 63,752 |"
+            },
+            "clanker": {
+              "v": 63752,
+              "shown": "63,752",
+              "quote": "| RAM: variables and constants | 67,824 | 81,728 | 63,752 |"
+            }
+          },
+          "source": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final/table.md",
+          "run": "stage5/results/20261214T004203Z-s3-services-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "lwip-apps": {
+              "v": 67632,
+              "shown": "67,632",
+              "quote": "| RAM: variables and constants | 67,632 | 77,528 | 63,164 |"
+            },
+            "rust-crates": {
+              "v": 77528,
+              "shown": "77,528",
+              "quote": "| RAM: variables and constants | 67,632 | 77,528 | 63,164 |"
+            },
+            "clanker": {
+              "v": 63164,
+              "shown": "63,164",
+              "quote": "| RAM: variables and constants | 67,632 | 77,528 | 63,164 |"
+            }
+          },
+          "source": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final/table.md",
+          "run": "stage5/results/20261214T004243Z-s3-services-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        }
+      ],
+      "caveat": "The Rust side's MQTT client and server do less than clanker's (no QoS 2, no session), which is in Rust's favour. On the Pico every side's code runs from RAM."
+    },
+    {
+      "id": "wifi-radio-start",
+      "title": "WiFi: the radio started",
+      "metric": "milliseconds",
+      "unit": "ms",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "pico-sdk",
+          "name": "Pico SDK 2.3.1 (cyw43-driver 1.1.0, lwIP 2.2.1)",
+          "kind": "c"
+        },
+        {
+          "key": "embassy",
+          "name": "Embassy (cyw43 0.7.0, embassy-net 0.8.0 on smoltcp 0.12.0)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "pico-sdk": {
+              "v": 740,
+              "shown": "740",
+              "quote": "| radio started, ms | 740 | 1,197 | **466** |"
+            },
+            "embassy": {
+              "v": 1197,
+              "shown": "1,197",
+              "quote": "| radio started, ms | 740 | 1,197 | **466** |"
+            },
+            "clanker": {
+              "v": 466,
+              "shown": "466",
+              "quote": "| radio started, ms | 740 | 1,197 | **466** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Embassy built for speed, as stage 4's; median, range in the write-up."
+        }
+      ],
+      "caveat": "Medians of 4 runs (3 for the Pico SDK, whose fourth join failed), with wide ranges: the radio and the air set much of these. TCP throughput is the 4 KB window over the radio's round trip."
+    },
+    {
+      "id": "wifi-join",
+      "title": "WiFi: the network joined",
+      "metric": "seconds",
+      "unit": "s",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "pico-sdk",
+          "name": "Pico SDK 2.3.1 (cyw43-driver 1.1.0, lwIP 2.2.1)",
+          "kind": "c"
+        },
+        {
+          "key": "embassy",
+          "name": "Embassy (cyw43 0.7.0, embassy-net 0.8.0 on smoltcp 0.12.0)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "pico-sdk": {
+              "v": 2.96,
+              "shown": "2.96",
+              "quote": "| joined, s | 2.96 (2.96 to 2.96) | 3.52 (3.08 to 4.00) | 3.31 (2.96 to 4.33) |"
+            },
+            "embassy": {
+              "v": 3.52,
+              "shown": "3.52",
+              "quote": "| joined, s | 2.96 (2.96 to 2.96) | 3.52 (3.08 to 4.00) | 3.31 (2.96 to 4.33) |"
+            },
+            "clanker": {
+              "v": 3.31,
+              "shown": "3.31",
+              "quote": "| joined, s | 2.96 (2.96 to 2.96) | 3.52 (3.08 to 4.00) | 3.31 (2.96 to 4.33) |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Embassy built for speed, as stage 4's; median, range in the write-up."
+        }
+      ],
+      "caveat": "Medians of 4 runs (3 for the Pico SDK, whose fourth join failed), with wide ranges: the radio and the air set much of these. TCP throughput is the 4 KB window over the radio's round trip. The join is the access point's: 2.96 to 4.33 s on all three."
+    },
+    {
+      "id": "wifi-dhcp",
+      "title": "WiFi: an address by DHCP",
+      "metric": "milliseconds",
+      "unit": "ms",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "pico-sdk",
+          "name": "Pico SDK 2.3.1 (cyw43-driver 1.1.0, lwIP 2.2.1)",
+          "kind": "c"
+        },
+        {
+          "key": "embassy",
+          "name": "Embassy (cyw43 0.7.0, embassy-net 0.8.0 on smoltcp 0.12.0)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "pico-sdk": {
+              "v": 1831,
+              "shown": "1,831",
+              "quote": "| address by DHCP, ms | 1,831 (1,828 to 1,866) | 5,036 (35 to 10,041) | 2,041 (2,027 to 2,051) |"
+            },
+            "embassy": {
+              "v": 5036,
+              "shown": "5,036",
+              "quote": "| address by DHCP, ms | 1,831 (1,828 to 1,866) | 5,036 (35 to 10,041) | 2,041 (2,027 to 2,051) |"
+            },
+            "clanker": {
+              "v": 2041,
+              "shown": "2,041",
+              "quote": "| address by DHCP, ms | 1,831 (1,828 to 1,866) | 5,036 (35 to 10,041) | 2,041 (2,027 to 2,051) |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Embassy built for speed, as stage 4's; median, range in the write-up."
+        }
+      ],
+      "caveat": "Medians of 4 runs (3 for the Pico SDK, whose fourth join failed), with wide ranges: the radio and the air set much of these. TCP throughput is the 4 KB window over the radio's round trip. DHCP's time is the network's: a first request often goes unanswered and each side asks again on its own timer."
+    },
+    {
+      "id": "wifi-ping-least",
+      "title": "WiFi: ping to the gateway, least of 20",
+      "metric": "milliseconds",
+      "unit": "ms",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "pico-sdk",
+          "name": "Pico SDK 2.3.1 (cyw43-driver 1.1.0, lwIP 2.2.1)",
+          "kind": "c"
+        },
+        {
+          "key": "embassy",
+          "name": "Embassy (cyw43 0.7.0, embassy-net 0.8.0 on smoltcp 0.12.0)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "pico-sdk": {
+              "v": 1.32,
+              "shown": "1.32",
+              "quote": "| ping, least, ms | 1.32 (1.29 to 1.33) | 1.56 (1.53 to 2.39) | **1.15** (1.14 to 1.58) |"
+            },
+            "embassy": {
+              "v": 1.56,
+              "shown": "1.56",
+              "quote": "| ping, least, ms | 1.32 (1.29 to 1.33) | 1.56 (1.53 to 2.39) | **1.15** (1.14 to 1.58) |"
+            },
+            "clanker": {
+              "v": 1.15,
+              "shown": "1.15",
+              "quote": "| ping, least, ms | 1.32 (1.29 to 1.33) | 1.56 (1.53 to 2.39) | **1.15** (1.14 to 1.58) |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Embassy built for speed, as stage 4's; median, range in the write-up."
+        }
+      ],
+      "caveat": "Medians of 4 runs (3 for the Pico SDK, whose fourth join failed), with wide ranges: the radio and the air set much of these. TCP throughput is the 4 KB window over the radio's round trip."
+    },
+    {
+      "id": "wifi-ping-mean",
+      "title": "WiFi: ping to the gateway, mean of 20",
+      "metric": "milliseconds",
+      "unit": "ms",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "pico-sdk",
+          "name": "Pico SDK 2.3.1 (cyw43-driver 1.1.0, lwIP 2.2.1)",
+          "kind": "c"
+        },
+        {
+          "key": "embassy",
+          "name": "Embassy (cyw43 0.7.0, embassy-net 0.8.0 on smoltcp 0.12.0)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "pico-sdk": {
+              "v": 5.6,
+              "shown": "5.6",
+              "quote": "| ping, mean, ms | **5.6** (4.5 to 12.2) | 6.1 (4.0 to 8.0) | 8.8 (3.7 to 11.0) |"
+            },
+            "embassy": {
+              "v": 6.1,
+              "shown": "6.1",
+              "quote": "| ping, mean, ms | **5.6** (4.5 to 12.2) | 6.1 (4.0 to 8.0) | 8.8 (3.7 to 11.0) |"
+            },
+            "clanker": {
+              "v": 8.8,
+              "shown": "8.8",
+              "quote": "| ping, mean, ms | **5.6** (4.5 to 12.2) | 6.1 (4.0 to 8.0) | 8.8 (3.7 to 11.0) |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Embassy built for speed, as stage 4's; median, range in the write-up."
+        }
+      ],
+      "caveat": "Medians of 4 runs (3 for the Pico SDK, whose fourth join failed), with wide ranges: the radio and the air set much of these. TCP throughput is the 4 KB window over the radio's round trip. The air ranged from 1.2 to 69 ms from one ping to the next; four runs of 20 pings don't tell the three apart."
+    },
+    {
+      "id": "wifi-tcp-in",
+      "title": "WiFi: TCP, 1 MB to the Pico",
+      "metric": "KB/s",
+      "unit": "KB/s",
+      "better": "higher",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "pico-sdk",
+          "name": "Pico SDK 2.3.1 (cyw43-driver 1.1.0, lwIP 2.2.1)",
+          "kind": "c"
+        },
+        {
+          "key": "embassy",
+          "name": "Embassy (cyw43 0.7.0, embassy-net 0.8.0 on smoltcp 0.12.0)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "pico-sdk": {
+              "v": 441,
+              "shown": "441",
+              "quote": "| TCP to the Pico, KB/s | **441** (308 to 460) | 209 (181 to 266) | 394 (368 to 420) |"
+            },
+            "embassy": {
+              "v": 209,
+              "shown": "209",
+              "quote": "| TCP to the Pico, KB/s | **441** (308 to 460) | 209 (181 to 266) | 394 (368 to 420) |"
+            },
+            "clanker": {
+              "v": 394,
+              "shown": "394",
+              "quote": "| TCP to the Pico, KB/s | **441** (308 to 460) | 209 (181 to 266) | 394 (368 to 420) |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Embassy built for speed, as stage 4's; median, range in the write-up."
+        }
+      ],
+      "caveat": "Medians of 4 runs (3 for the Pico SDK, whose fourth join failed), with wide ranges: the radio and the air set much of these. TCP throughput is the 4 KB window over the radio's round trip."
+    },
+    {
+      "id": "wifi-tcp-out",
+      "title": "WiFi: TCP, 1 MB from the Pico",
+      "metric": "KB/s",
+      "unit": "KB/s",
+      "better": "higher",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "pico-sdk",
+          "name": "Pico SDK 2.3.1 (cyw43-driver 1.1.0, lwIP 2.2.1)",
+          "kind": "c"
+        },
+        {
+          "key": "embassy",
+          "name": "Embassy (cyw43 0.7.0, embassy-net 0.8.0 on smoltcp 0.12.0)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "pico-sdk": {
+              "v": 444,
+              "shown": "444",
+              "quote": "| TCP from the Pico, KB/s | **444** (408 to 514) | 311 (290 to 511) | 393 (337 to 604) |"
+            },
+            "embassy": {
+              "v": 311,
+              "shown": "311",
+              "quote": "| TCP from the Pico, KB/s | **444** (408 to 514) | 311 (290 to 511) | 393 (337 to 604) |"
+            },
+            "clanker": {
+              "v": 393,
+              "shown": "393",
+              "quote": "| TCP from the Pico, KB/s | **444** (408 to 514) | 311 (290 to 511) | 393 (337 to 604) |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Embassy built for speed, as stage 4's; median, range in the write-up."
+        }
+      ],
+      "caveat": "Medians of 4 runs (3 for the Pico SDK, whose fourth join failed), with wide ranges: the radio and the air set much of these. TCP throughput is the 4 KB window over the radio's round trip."
+    },
+    {
+      "id": "wifi-flash",
+      "title": "WiFi firmware: flash",
+      "metric": "kilobytes, without the 232.8 KB of radio binaries all three carry",
+      "unit": "KB",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "pico-sdk",
+          "name": "Pico SDK 2.3.1 (cyw43-driver 1.1.0, lwIP 2.2.1)",
+          "kind": "c"
+        },
+        {
+          "key": "embassy",
+          "name": "Embassy (cyw43 0.7.0, embassy-net 0.8.0 on smoltcp 0.12.0)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "pico-sdk": {
+              "v": 81.5,
+              "shown": "81.5",
+              "quote": "| flash | 81.5 KB | 150.7 KB | **42.8 KB** |"
+            },
+            "embassy": {
+              "v": 150.7,
+              "shown": "150.7",
+              "quote": "| flash | 81.5 KB | 150.7 KB | **42.8 KB** |"
+            },
+            "clanker": {
+              "v": 42.8,
+              "shown": "42.8",
+              "quote": "| flash | 81.5 KB | 150.7 KB | **42.8 KB** |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Embassy built for speed, as stage 4's; median, range in the write-up."
+        }
+      ],
+      "caveat": "Medians of 4 runs (3 for the Pico SDK, whose fourth join failed), with wide ranges: the radio and the air set much of these. TCP throughput is the 4 KB window over the radio's round trip. The C and Rust programs include a console over USB (the SDK's about 8 KB) that clanker's does not."
+    },
+    {
+      "id": "wifi-ram",
+      "title": "WiFi firmware: fixed memory",
+      "metric": "kilobytes",
+      "unit": "KB",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "pico-sdk",
+          "name": "Pico SDK 2.3.1 (cyw43-driver 1.1.0, lwIP 2.2.1)",
+          "kind": "c"
+        },
+        {
+          "key": "embassy",
+          "name": "Embassy (cyw43 0.7.0, embassy-net 0.8.0 on smoltcp 0.12.0)",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "pico-sdk": {
+              "v": 74.5,
+              "shown": "74.5",
+              "quote": "| memory, fixed | 74.5 KB | **31.3 KB** | 53.6 KB |"
+            },
+            "embassy": {
+              "v": 31.3,
+              "shown": "31.3",
+              "quote": "| memory, fixed | 74.5 KB | **31.3 KB** | 53.6 KB |"
+            },
+            "clanker": {
+              "v": 53.6,
+              "shown": "53.6",
+              "quote": "| memory, fixed | 74.5 KB | **31.3 KB** | 53.6 KB |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Embassy built for speed, as stage 4's; median, range in the write-up."
+        }
+      ],
+      "caveat": "Medians of 4 runs (3 for the Pico SDK, whose fourth join failed), with wide ranges: the radio and the air set much of these. TCP throughput is the 4 KB window over the radio's round trip. clanker's library keeps 4 TCP sockets of 8 KB each; this Rust program has one."
+    }
+  ]
+}

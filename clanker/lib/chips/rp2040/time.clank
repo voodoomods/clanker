@@ -1,0 +1,115 @@
+// Time on the RP2040: a count of microseconds since the chip started, 64
+// bits wide, and an alarm on it.
+
+namespace Chip;
+
+using Core;
+
+registers TIMER at 0x40054000 {
+    uint[4] ALARM at 0x10;      // writing one sets it: it asks when the count's low half is this
+    uint ARMED at 0x20;         // which alarms are set; a 1 written takes one back
+    uint TIMERAWH at 0x24;      // the count, as it is at this moment
+    uint TIMERAWL at 0x28;
+    uint INTR at 0x34;          // which alarms asked; a 1 written takes it back
+    uint INTE at 0x38;          // which of them interrupt
+    uint INTF at 0x3C;          // which ask whatever the count is
+    uint INTS at 0x40;          // which are interrupting
+}
+
+// Microseconds since the chip started. It wraps after 71 minutes: the
+// difference of two readings is right for spans up to that.
+static uint Micros() {
+    return TIMER.TIMERAWL;
+}
+
+// The same in 64 bits, which don't wrap.
+static ulong Uptime() {
+    uint high = TIMER.TIMERAWH;
+    while (true) {
+        uint low = TIMER.TIMERAWL;
+        uint again = TIMER.TIMERAWH;
+        if (again == high) return (ulong)high << 32 | low;
+        high = again;
+    }
+}
+
+// The Cortex-M0+ has no cycle counter. This is the microsecond count in
+// processor cycles, so it moves 125 at a time: good for a span of many
+// microseconds, and no finer than one.
+static uint Ticks() {
+    return TIMER.TIMERAWL * (ClockHz / 1000000);
+}
+
+// Waits at least us microseconds.
+static void Delay(uint us) {
+    uint t0 = Micros();
+    while (Micros() - t0 <= us) { }
+}
+
+static void DelayMs(uint ms) {
+    while (ms > 4000000) {
+        Delay(4000000000);
+        ms -= 4000000;
+    }
+    Delay(ms * 1000);
+}
+
+// ---- the alarm ----
+
+static uint alarmEvery;     // microseconds from one time to the next; 0 for an alarm that comes once
+static uint alarmAt;        // the count it is set for
+
+// Sets the alarm for the count at. If that moment is already past the
+// alarm asks at once: the timer compares for equality only.
+static void AlarmAt(uint at) {
+    TIMER.ALARM[0] = at;
+    if ((int)(at - TIMER.TIMERAWL) <= 0) TIMER.INTF |= 1;
+}
+
+static void AlarmStart(uint us, uint every) {
+    atomic {
+        alarmEvery = every;
+        alarmAt = TIMER.TIMERAWL + us + 1;
+        TIMER.INTF &= ~(uint)1;
+        TIMER.INTR = 1;
+        TIMER.INTE |= 1;
+        AlarmAt(alarmAt);
+    }
+    InterruptOn(IrqAlarm);
+}
+
+// The handler marked [Interrupt(IrqAlarm)] runs once, us microseconds from
+// now. It calls AlarmRang first.
+static void AlarmIn(uint us) {
+    AlarmStart(us, 0);
+}
+
+// The same every us microseconds, with no drift: each time is counted from
+// the one before, not from when the handler ran.
+static void AlarmEvery(uint us) {
+    AlarmStart(us, us);
+}
+
+static void AlarmOff() {
+    atomic {
+        TIMER.INTE &= ~(uint)1;
+        TIMER.ARMED = 1;
+        TIMER.INTF &= ~(uint)1;
+        TIMER.INTR = 1;
+    }
+}
+
+// What the alarm's handler calls first: whether it was the alarm, which is
+// then taken back and, for AlarmEvery, set for the next time.
+static bool AlarmRang() {
+    if ((TIMER.INTS & 1) == 0) return false;
+    atomic {
+        TIMER.INTF &= ~(uint)1;
+        TIMER.INTR = 1;
+        if (alarmEvery != 0) {
+            alarmAt += alarmEvery;
+            AlarmAt(alarmAt);
+        }
+    }
+    return true;
+}

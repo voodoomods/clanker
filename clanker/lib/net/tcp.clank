@@ -1,0 +1,1004 @@
+// TCP: streams of bytes that arrive whole and in order. Part of the
+// library net.clank describes.
+//
+//     int s = Net.TcpListen(80);              // or Net.TcpConnect(address, 80)
+//     ... Net.Poll(ms) ...
+//     if (Net.TcpConnected(s)) {
+//         int got = Net.TcpReceive(s, ref data, data.Length);
+//         int taken = Net.TcpSend(s, data, got);      // may be fewer than asked
+//     }
+//     if (Net.TcpEnded(s)) Net.TcpClose(s);   // the other side has no more to say
+//     if (Net.TcpWhy(s) != Net.TcpEnd.Not) Net.TcpFree(s);
+//
+// There are four sockets. A socket that listens becomes the connection
+// when somebody connects: to take several at once, listen on several
+// sockets with the same port. Each holds 4,096 bytes on the way in and as
+// many on the way out, and that is all the memory there is: TcpSend takes
+// what fits and says how much.
+//
+// What it does: the three-way opening and both ways of closing; sending
+// again after a time measured from the answers (never under 200 ms), and
+// at once after three answers that repeat; slow start and congestion
+// avoidance; one run of bytes kept when it arrives ahead of a gap; an
+// answer to every second segment, or after 40 ms; small pieces held back
+// while an answer is owed (TcpNoDelay turns that off); a probe when the
+// other side's window stays shut.
+//
+// What it does not: window scaling, selective answers, time stamps,
+// urgent data, keep-alive probes.
+
+namespace Net;
+
+const int TcpSockets = 4;
+const int TcpRoom = 4096;
+const uint TcpMssMost = 1460;
+// The most a segment to this side may carry, as told the other side: a
+// whole number of them fill the window (3 of 1,365 bytes fill 4,096). With
+// 1,460 two fill 2,920 of it, and the other side sends no piece of the
+// 1,176 left (it avoids small pieces as this side does), so every round
+// trip carried 2,920 bytes where it now carries 4,095.
+const uint TcpMssIn = (uint)TcpRoom / (((uint)TcpRoom + TcpMssMost - 1) / TcpMssMost);
+
+const uint Fin = 1;
+const uint Syn = 2;
+const uint Rst = 4;
+const uint Psh = 8;
+const uint Ack = 16;
+
+// A connection's states, in the order it can pass through them.
+const int StClosed = 0;
+const int StListen = 1;
+const int StSynSent = 2;        // this side asked,
+const int StSynGot = 3;         // or was asked and has answered
+const int StOpen = 4;
+const int StFinWait1 = 5;       // this side has no more to send: said,
+const int StFinWait2 = 6;       // and heard
+const int StCloseWait = 7;      // the other side has no more to send
+const int StClosing = 8;        // both said so at once
+const int StLastAck = 9;        // both have; the other's word on ours is awaited
+const int StTimeWait = 10;      // done; it lingers in case the last answer was lost
+
+// Why a socket is closed.
+enum TcpEnd : byte { Not, Closed, Reset, Refused, TimedOut }
+
+struct TcpConn {
+    public bool used;
+    public byte state;
+    public byte why;                // a TcpEnd, as a number
+    public bool noDelay;
+    public uint peer;
+    public uint peerPort;
+    public uint port;
+    bool listened;                  // it was listening before it was this connection
+
+    uint iss;                       // this side's first sequence number,
+    uint irs;                       // and the other's
+
+    // Sending. Places count the bytes the program gave, from 0; place p
+    // is sequence number iss + 1 + p, and the FIN comes after the last.
+    uint txPut;                     // given by the program
+    uint txTaken;                   // the other side has said it has them
+    uint txSent;                    // sent, as this side now believes
+    uint txMost;                    // the furthest ever sent
+    byte[4096] sendRoom;
+    bool synOut;
+    bool finAsked;
+    bool finOut;
+    bool finEver;
+    bool finHeard;
+    uint peerWindow;
+    uint peerWindowMost;
+    uint mss;
+    uint cwnd;
+    uint ssthresh;
+    uint repeats;                   // answers that said nothing new
+    bool recovering;
+    uint recover;
+    bool armed;                     // the timer for sending again runs
+    uint againAt;
+    uint tries;
+    uint rto;
+    uint srtt;                      // the round trip, times 8,
+    uint rttvar;                    // and how much it varies, times 4
+    bool measured;
+    bool timing;
+    uint timedEnd;
+    uint timedAt;
+    bool probing;
+    uint probeAt;
+    uint probeWait;
+
+    // Receiving, in places too.
+    uint rxPut;                     // arrived in order
+    uint rxTaken;                   // taken by the program
+    uint aheadFrom;                 // a run that arrived ahead of a gap:
+    uint aheadTo;                   // none when these are equal
+    byte[4096] recvRoom;
+    bool finCame;
+    bool ackNow;
+    bool ackOwed;
+    uint ackAt;
+    uint unanswered;                // segments since the last answer
+    uint toldTaken;                 // rxTaken when the window was last told
+
+    public void Begin(int newState, uint to, uint toPort, uint myPort) {
+        used = true;
+        state = (byte)newState;
+        why = 0;
+        noDelay = false;
+        peer = to;
+        peerPort = toPort;
+        port = myPort;
+        listened = false;
+        iss = Random();
+        irs = 0;
+        txPut = 0;
+        txTaken = 0;
+        txSent = 0;
+        txMost = 0;
+        synOut = false;
+        finAsked = false;
+        finOut = false;
+        finEver = false;
+        finHeard = false;
+        peerWindow = 0;
+        peerWindowMost = 0;
+        Mss(536);
+        ssthresh = 0x40000000;
+        repeats = 0;
+        recovering = false;
+        recover = 0;
+        armed = false;
+        tries = 0;
+        rto = 1000;
+        srtt = 0;
+        rttvar = 0;
+        measured = false;
+        timing = false;
+        probing = false;
+        rxPut = 0;
+        rxTaken = 0;
+        aheadFrom = 0;
+        aheadTo = 0;
+        finCame = false;
+        ackNow = false;
+        ackOwed = false;
+        unanswered = 0;
+        toldTaken = 0;
+    }
+
+    public void Listen() {
+        Begin(StListen, 0, 0, port);
+        listened = true;
+    }
+
+    // The most a segment to the other side carries, and with it how much
+    // may be on its way at first.
+    void Mss(uint most) {
+        if (most > TcpMssMost) most = TcpMssMost;
+        if (most < 64) most = 64;
+        mss = most;
+        cwnd = 4 * most;
+        if (cwnd > 4380) {
+            cwnd = 4380;
+            if (cwnd < 2 * most) cwnd = 2 * most;
+        }
+    }
+
+    void End(int reason) {
+        state = (byte)StClosed;
+        why = (byte)reason;
+        armed = false;
+        probing = false;
+    }
+
+    void Linger() {
+        state = (byte)StTimeWait;
+        againAt = now + 2000;
+        armed = false;
+    }
+
+    void Arm() {
+        armed = true;
+        againAt = now + rto;
+    }
+
+    uint RcvNxt() {
+        uint next = irs + 1 + rxPut;
+        if (finCame) next++;
+        return next;
+    }
+
+    uint Window() {
+        return (uint)TcpRoom - (rxPut - rxTaken);
+    }
+
+    void Sample(uint ms) {
+        if (!measured) {
+            measured = true;
+            srtt = ms << 3;
+            rttvar = ms << 1;
+        } else {
+            int err = (int)ms - (int)(srtt >> 3);
+            srtt = (uint)((int)srtt + err);
+            if (err < 0) err = -err;
+            rttvar = (uint)((int)rttvar + err - (int)(rttvar >> 2));
+        }
+        rto = (srtt >> 3) + rttvar;
+        if (rto < 200) rto = 200;
+        if (rto > 32000) rto = 32000;
+    }
+
+    // One segment onto the wire, with `count` bytes from place `from` of
+    // what the program gave. The link address is in tx already (Route).
+    void Segment(uint flags, uint seq, uint from, int count) {
+        int head = 20;
+        if ((flags & Syn) != 0) {
+            head = 24;
+            count = 0;
+        }
+        if (count < 0) count = 0;
+        if (count > 1460) count = 1460;
+        uint window = Window();
+        Put16(ref tx, DataAt, port);
+        Put16(ref tx, DataAt + 2, peerPort);
+        Put32(ref tx, DataAt + 4, seq);
+        Put32(ref tx, DataAt + 8, 0);
+        if ((flags & Ack) != 0) Put32(ref tx, DataAt + 8, RcvNxt());
+        tx[DataAt + 12] = (byte)(head << 2);
+        tx[DataAt + 13] = (byte)flags;
+        Put16(ref tx, DataAt + 14, window);
+        Put16(ref tx, DataAt + 16, 0);
+        Put16(ref tx, DataAt + 18, 0);
+        if (head == 24) {
+            tx[DataAt + 20] = 2;
+            tx[DataAt + 21] = 4;
+            Put16(ref tx, DataAt + 22, TcpMssIn);
+        }
+        uint sum = PseudoSum(address, peer, ProtoTcp, head + count);
+        // The data, where it lies in the ring: the driver sends the
+        // headers and it as two pieces, unless the ring wraps inside it
+        // (once in 4,096 bytes), when it is copied in after the headers.
+        int place = (int)(from & 4095);
+        if (count > 0 && place + count <= TcpRoom && head + count <= DataMost) {
+            sum = Sum(tx, DataAt, head, sum);       // `head` is even: the data's pairs stay pairs
+            Put16(ref tx, DataAt + 16, Check(Sum(sendRoom, place, count, sum)));
+            IpSendParts(address, peer, ProtoTcp, head, sendRoom, place, count);
+        } else {
+            int at = DataAt + head;
+            if (count > 0 && at + count <= FrameMost) OutOfRing(ref tx, at, sendRoom, from, count);
+            Put16(ref tx, DataAt + 16, Check(Sum(tx, DataAt, head + count, sum)));
+            IpSend(address, peer, ProtoTcp, head + count);
+        }
+        toldTaken = rxTaken;
+        ackNow = false;
+        ackOwed = false;
+        unanswered = 0;
+    }
+
+    // Sends whatever may be sent now.
+    public void Output() {
+        if (state == StClosed || state == StListen) return;
+        if (state == StSynSent || state == StSynGot) {
+            if (synOut || !Route(peer)) return;
+            if (tries == 0) {
+                timing = true;
+                timedAt = now;
+            }
+            uint flags = Syn;
+            if (state == StSynGot) flags |= Ack;
+            Segment(flags, iss, 0, 0);
+            synOut = true;
+            if (!armed) Arm();
+            return;
+        }
+        bool sent = false;
+        while (true) {
+            uint flight = txSent - txTaken;
+            uint window = cwnd;
+            if (peerWindow < window) window = peerWindow;
+            uint waiting = txPut - txSent;
+            uint n = waiting;
+            if (n > mss) n = mss;
+            uint room = 0;
+            if (window > flight) room = window - flight;
+            if (n > room) n = room;
+            if (n == 0) break;
+            if (n < mss) {
+                // A small piece because the window is small: only when it is half the widest the window has been.
+                if (n < waiting && n < peerWindowMost / 2) break;
+                // A small piece because there is no more: not while an answer is
+                // owed, unless the program can't add to it (the room is full; as
+                // lwIP). Held, it kept 1,176 of the 4,096 bytes from being on
+                // their way at all.
+                if (n == waiting && flight != 0 && !noDelay && !finAsked && txPut - txTaken < (uint)TcpRoom) break;
+            }
+            if (!Route(peer)) break;
+            uint flags = Ack;
+            if (n == waiting) flags |= Psh;
+            Segment(flags, iss + 1 + txSent, txSent, (int)n);
+            if (!timing && txSent == txMost) {
+                timing = true;
+                timedEnd = txSent + n;
+                timedAt = now;
+            }
+            txSent += n;
+            if ((int)(txSent - txMost) > 0) txMost = txSent;
+            if (!armed) Arm();
+            sent = true;
+        }
+        if (finAsked && !finOut && txSent == txPut && Route(peer)) {
+            Segment(Fin | Ack, iss + 1 + txPut, 0, 0);
+            finOut = true;
+            finEver = true;
+            if (!armed) Arm();
+            sent = true;
+        }
+        if (!sent && ackNow && Route(peer)) {
+            uint seq = iss + 1 + txSent;
+            if (finOut) seq++;
+            Segment(Ack, seq, 0, 0);
+        }
+    }
+
+    // The oldest segment the other side has not said it has, once more.
+    void Again() {
+        if (!Route(peer)) return;
+        uint rest = txPut - txTaken;
+        uint n = rest;
+        if (n > mss) n = mss;
+        timing = false;
+        if (n > 0) {
+            uint flags = Ack;
+            if (n == rest) flags |= Psh;
+            Segment(flags, iss + 1 + txTaken, txTaken, (int)n);
+            if ((int)(txTaken + n - txSent) > 0) txSent = txTaken + n;
+            if ((int)(txSent - txMost) > 0) txMost = txSent;
+        } else if (finEver && !finHeard) {
+            Segment(Fin | Ack, iss + 1 + txPut, 0, 0);
+            finOut = true;
+        }
+    }
+
+    // The other side has `count` more of what was sent.
+    void Acked(uint count) {
+        if (finEver && txTaken + count == txPut + 1) {
+            finHeard = true;
+            finOut = true;
+            count--;
+        }
+        txTaken += count;
+        if ((int)(txSent - txTaken) < 0) txSent = txTaken;
+        if (timing && (int)(txTaken - timedEnd) >= 0) {
+            Sample(now - timedAt);
+            timing = false;
+        }
+        tries = 0;
+        repeats = 0;
+        if (recovering) {
+            if ((int)(txTaken - recover) >= 0) {
+                recovering = false;
+                cwnd = ssthresh;
+            } else {
+                Again();        // it has only part: the next gap
+            }
+        } else if (cwnd < ssthresh) {
+            cwnd += count < mss ? count : mss;
+        } else {
+            uint over = cwnd;
+            if (over == 0) over = 1;
+            uint more = mss * mss / over;
+            if (more == 0) more = 1;
+            cwnd += more;
+        }
+        if (cwnd > 0x100000) cwnd = 0x100000;
+        if (txTaken == txMost && (!finEver || finHeard)) armed = false;
+        else Arm();
+        if (finHeard) {
+            if (state == StFinWait1) state = (byte)StFinWait2;
+            else if (state == StClosing) Linger();
+            else if (state == StLastAck) End(1);
+        }
+    }
+
+    // An answer that says nothing new while bytes are on their way: after
+    // three, the oldest segment is taken for lost.
+    void Repeated() {
+        repeats++;
+        if (repeats == 3 && !recovering) {
+            ssthresh = (txSent - txTaken) / 2;
+            if (ssthresh < 2 * mss) ssthresh = 2 * mss;
+            recovering = true;
+            recover = txMost;
+            Again();
+            cwnd = ssthresh + 3 * mss;
+        } else if (repeats > 3 && recovering) {
+            cwnd += mss;
+        }
+    }
+
+    // `n` bytes of frame[at ..] that belong `off` places after the next
+    // one expected (before it, if negative).
+    void Store(in byte[] frame, int at, int n, int off)
+        requires 0 <= at && at <= frame.Length
+        requires 0 <= n && n <= frame.Length
+        requires at + n <= frame.Length
+    {
+        int skip = 0;
+        if (off < 0) skip = -off;
+        if (skip < 0 || skip >= n) {
+            ackNow = true;
+            return;
+        }
+        uint place = rxPut + (uint)(off + skip);
+        int length = n - skip;
+        int fits = (int)(rxTaken + (uint)TcpRoom - place);
+        if (fits <= 0) {
+            ackNow = true;
+            return;
+        }
+        if (length > fits) length = fits;
+        if (length > TcpRoom) length = TcpRoom;     // never: what fits is less
+        int last = at + n;
+        int first = last - length;
+        if (first < at) first = at;
+        IntoRing(ref recvRoom, place, frame, first, last - first);
+        uint end = place + (uint)length;
+        if (place == rxPut) {
+            rxPut = end;
+            if (aheadFrom != aheadTo) {
+                // Something waits ahead: this may have closed the gap.
+                if ((int)(rxPut - aheadFrom) >= 0) {
+                    if ((int)(aheadTo - rxPut) > 0) rxPut = aheadTo;
+                    aheadFrom = 0;
+                    aheadTo = 0;
+                }
+                ackNow = true;
+            } else {
+                unanswered++;
+                if (unanswered >= 2) {
+                    ackNow = true;
+                } else if (!ackOwed) {
+                    ackOwed = true;
+                    ackAt = now + 40;
+                }
+            }
+        } else {
+            if (aheadFrom == aheadTo) {
+                aheadFrom = place;
+                aheadTo = end;
+            } else if ((int)(place - aheadTo) <= 0 && (int)(end - aheadFrom) >= 0) {
+                if ((int)(place - aheadFrom) < 0) aheadFrom = place;
+                if ((int)(end - aheadTo) > 0) aheadTo = end;
+            }
+            // A second run apart from the first is not kept: it will be sent again.
+            ackNow = true;
+        }
+    }
+
+    // Somebody connects to this listening socket.
+    public void Accept(uint from, uint fromPort, uint seq, uint most, uint window) {
+        Begin(StSynGot, from, fromPort, port);
+        listened = true;
+        irs = seq;
+        Mss(most);
+        peerWindow = window;
+        peerWindowMost = window;
+        Output();
+    }
+
+    // A segment for this connection: its header is at frame[at], `head`
+    // bytes long, and `n` bytes of data follow.
+    public void In(in byte[] frame, int at, int head, int n, uint seq, uint ack, uint flags, uint window)
+        requires 0 <= at && 20 <= head && 0 <= n && at + head + n <= frame.Length
+    {
+        if (state == StSynSent) {
+            bool good = (flags & Ack) != 0 && ack == iss + 1;
+            if ((flags & Ack) != 0 && !good) {
+                if ((flags & Rst) == 0) TcpReset(peer, peerPort, port, ack, 0, Rst);
+                return;
+            }
+            if ((flags & Rst) != 0) {
+                if (good) End(3);
+                return;
+            }
+            if ((flags & Syn) == 0) return;
+            irs = seq;
+            Mss(TcpMssOf(frame, at, head));
+            peerWindow = window;
+            peerWindowMost = window;
+            if (good) {
+                state = (byte)StOpen;
+                armed = false;
+                tries = 0;
+                if (timing) Sample(now - timedAt);
+                timing = false;
+                ackNow = true;
+            } else {
+                state = (byte)StSynGot;     // both asked at once
+                synOut = false;
+            }
+            Output();
+            return;
+        }
+
+        // Is it where this side expects the next one, or at least inside the window?
+        int off = (int)(seq - RcvNxt());
+        int room = (int)Window();
+        bool fits;
+        if (n == 0) fits = off == 0 || (off > 0 && off < room);
+        else fits = off < room && off + n > 0;
+        if (!fits) {
+            if ((flags & Rst) != 0) return;
+            if (state == StSynGot) synOut = false;      // the SYN again: the answer again
+            ackNow = true;
+            Output();
+            return;
+        }
+        if ((flags & Rst) != 0) {
+            if (state == StSynGot && listened) Listen();
+            else End(state == StSynGot ? 3 : 2);
+            return;
+        }
+        if ((flags & Syn) != 0) {
+            ackNow = true;
+            Output();
+            return;
+        }
+        if ((flags & Ack) == 0) return;
+
+        if (state == StSynGot) {
+            if (ack != iss + 1) {
+                TcpReset(peer, peerPort, port, ack, 0, Rst);
+                return;
+            }
+            state = (byte)StOpen;
+            armed = false;
+            tries = 0;
+            if (timing) Sample(now - timedAt);
+            timing = false;
+            peerWindow = window;
+            peerWindowMost = window;
+        }
+
+        int acked = (int)(ack - (iss + 1 + txTaken));
+        int most = (int)(txMost - txTaken);
+        if (finEver) most++;
+        if (acked > most) {
+            ackNow = true;      // it has what was never sent: told where things stand
+            Output();
+            return;
+        }
+        if (acked > 0) {
+            Acked((uint)acked);
+        } else if (acked == 0 && n == 0 && (flags & Fin) == 0 && window == peerWindow && txSent != txTaken) {
+            Repeated();
+        }
+        if (acked >= 0) {
+            peerWindow = window;
+            if (window > peerWindowMost) peerWindowMost = window;
+        }
+        if (state == StClosed) return;
+
+        if (n > 0 && !finCame && (state == StOpen || state == StFinWait1 || state == StFinWait2)) {
+            Store(frame, at + head, n, off);
+        }
+        // The other side's last word counts once everything before it is here.
+        if ((flags & Fin) != 0 && !finCame && state >= StOpen && seq + (uint)n == irs + 1 + rxPut) {
+            finCame = true;
+            ackNow = true;
+            if (state == StOpen) state = (byte)StCloseWait;
+            else if (state == StFinWait1) state = (byte)StClosing;
+            else if (state == StFinWait2) Linger();
+        }
+        Output();
+    }
+
+    // What time does by itself.
+    public void Tick() {
+        if (state == StClosed || state == StListen) return;
+        if (state == StTimeWait && Due(againAt)) {
+            End(1);
+            return;
+        }
+        if (armed && Due(againAt)) {
+            tries++;
+            bool opening = state == StSynSent || state == StSynGot;
+            uint most = 8;
+            if (opening) most = 5;
+            if (tries > most) {
+                if (!opening && Route(peer)) Segment(Rst | Ack, iss + 1 + txSent, 0, 0);
+                if (state == StSynGot && listened) Listen();
+                else End(4);
+                return;
+            }
+            timing = false;
+            if (opening) {
+                synOut = false;
+            } else {
+                ssthresh = (txSent - txTaken) / 2;
+                if (ssthresh < 2 * mss) ssthresh = 2 * mss;
+                cwnd = mss;
+                recovering = false;
+                repeats = 0;
+                txSent = txTaken;       // from the oldest again
+                if (!finHeard) finOut = false;
+            }
+            uint wait = rto << tries;
+            if (wait > 32000) wait = 32000;
+            againAt = now + wait;
+        }
+        if (ackOwed && Due(ackAt)) ackNow = true;
+        // The other side's window is shut and nothing is on its way: a byte
+        // now and then makes it say when it opens.
+        if (state >= StOpen && state != StTimeWait && peerWindow == 0 && txPut != txTaken && txSent == txTaken) {
+            if (!probing) {
+                probing = true;
+                probeWait = rto;
+                probeAt = now + probeWait;
+            } else if (Due(probeAt)) {
+                if (Route(peer)) {
+                    Segment(Ack, iss + 1 + txTaken, txTaken, 1);
+                    if (txMost == txTaken) txMost = txTaken + 1;
+                }
+                probeWait *= 2;
+                if (probeWait > 10000) probeWait = 10000;
+                probeAt = now + probeWait;
+            }
+        } else {
+            probing = false;
+        }
+        Output();
+    }
+
+    // From the program: bytes to send. How many were taken.
+    public int Give(in byte[] data, int count)
+        requires 0 <= count && count <= data.Length
+    {
+        if (!CanSend()) return 0;
+        int n = Hold(data, count);
+        Output();
+        return n;
+    }
+
+    // The same, but nothing goes yet: more is coming, to go with these.
+    public int Hold(in byte[] data, int count)
+        requires 0 <= count && count <= data.Length
+    {
+        if (!CanSend()) return 0;
+        int free = TcpRoom - (int)(txPut - txTaken);
+        if (count > free) count = free;
+        if (count > TcpRoom) count = TcpRoom;       // never: what is free is less
+        if (count > 0) IntoRing(ref sendRoom, txPut, data, 0, count);
+        txPut += (uint)count;
+        return count;
+    }
+
+    // To the program: bytes that arrived, `most` at most. How many.
+    public int Take(ref byte[] data, int most) {
+        return TakeAt(ref data, 0, most);
+    }
+
+    // The same, put from data[at] on.
+    public int TakeAt(ref byte[] data, int at, int most)
+        requires 0 <= at && at <= data.Length
+    {
+        int n = (int)(rxPut - rxTaken);
+        if (n > most) n = most;
+        if (n > data.Length - at) n = data.Length - at;
+        if (n <= 0) return 0;
+        if (n > 4096) n = 4096;
+        OutOfRing(ref data, at, recvRoom, rxTaken, n);
+        rxTaken += (uint)n;
+        // The window has opened by a quarter of the room since the other side
+        // was last told: it is told (lwIP's threshold). A segment's worth was
+        // too much: reads of 1,460 bytes of segments of 1,365 open 1,270 at a
+        // time, and the other side was left told room for 2 of the 3.
+        uint opened = rxTaken - toldTaken;
+        if (opened >= (uint)TcpRoom / 4 && (state == StOpen || state == StFinWait1 || state == StFinWait2)) {
+            ackNow = true;
+            Output();
+        }
+        return n;
+    }
+
+    public bool CanSend() {
+        return (state == StOpen || state == StCloseWait) && !finAsked;
+    }
+
+    public int SendRoom() {
+        if (!CanSend()) return 0;
+        return TcpRoom - (int)(txPut - txTaken);
+    }
+
+    public int Waiting() {
+        return (int)(rxPut - rxTaken);
+    }
+
+    public int Unacked() {
+        return (int)(txPut - txTaken);
+    }
+
+    public bool Ended() {
+        return (finCame || state == StClosed) && rxPut == rxTaken;
+    }
+
+    // No more to send: the other side is told after what is still to go.
+    public void Close() {
+        if (state == StOpen) state = (byte)StFinWait1;
+        else if (state == StCloseWait) state = (byte)StLastAck;
+        else if (state == StListen || state == StSynSent || state == StSynGot) {
+            End(1);
+            return;
+        } else return;
+        finAsked = true;
+        Output();
+    }
+
+    // The socket is given back. A connection still open is cut short, and
+    // the other side told.
+    public void Free() {
+        if (state >= StSynGot && state != StTimeWait && Route(peer)) Segment(Rst | Ack, iss + 1 + txSent, 0, 0);
+        state = (byte)StClosed;
+        used = false;
+    }
+}
+
+static TcpConn[4] tcp;
+
+static void TcpStart() {
+    for (int s = 0; s < TcpSockets; s++) {
+        tcp[s].used = false;
+        tcp[s].state = 0;
+    }
+}
+
+static int TcpSpare() {
+    for (int s = 0; s < TcpSockets; s++) {
+        if (!tcp[s].used) return s;
+    }
+    return -1;
+}
+
+// A socket that waits for somebody to connect to `port`. -1: all four
+// sockets are in use.
+static int TcpListen(uint port)
+    requires 1 <= port && port <= 65535
+{
+    int s = TcpSpare();
+    if (s < 0) return -1;
+    tcp[s].port = port;
+    tcp[s].Listen();
+    return s;
+}
+
+// A socket that connects to a port of `to`. -1: no socket is free, or
+// this host has no address yet. TcpConnected says when it is through, and
+// TcpWhy if it never will be.
+static int TcpConnect(uint to, uint toPort)
+    requires 1 <= toPort && toPort <= 65535
+{
+    int s = TcpSpare();
+    if (s < 0 || address == 0) return -1;
+    uint port = 0;
+    while (port == 0) {
+        port = 49152 + (Random() & 16383);
+        for (int i = 0; i < TcpSockets; i++) {
+            if (tcp[i].used && tcp[i].port == port) port = 0;
+        }
+    }
+    tcp[s].Begin(StSynSent, to, toPort, port);
+    tcp[s].Output();
+    return s;
+}
+
+// Whether bytes can be sent: it is open, and this side has not closed it.
+static bool TcpConnected(int s)
+    requires 0 <= s && s < TcpSockets
+{
+    return tcp[s].used && tcp[s].CanSend();
+}
+
+static int TcpSend(int s, in byte[] data, int count)
+    requires 0 <= s && s < TcpSockets
+    requires 0 <= count && count <= data.Length
+{
+    if (!tcp[s].used) return 0;
+    return tcp[s].Give(data, count);
+}
+
+// The same as TcpSend, but the bytes wait to go with the next TcpSend's
+// (or until Poll): a message's head and its body leave in one segment.
+static int TcpSendMore(int s, in byte[] data, int count)
+    requires 0 <= s && s < TcpSockets
+    requires 0 <= count && count <= data.Length
+{
+    if (!tcp[s].used) return 0;
+    return tcp[s].Hold(data, count);
+}
+
+static int TcpReceive(int s, ref byte[] data, int most)
+    requires 0 <= s && s < TcpSockets
+{
+    if (!tcp[s].used) return 0;
+    return tcp[s].Take(ref data, most);
+}
+
+// The same as TcpReceive, put from data[at] on.
+static int TcpReceiveAt(int s, ref byte[] data, int at, int most)
+    requires 0 <= s && s < TcpSockets
+    requires 0 <= at && at <= data.Length
+{
+    if (!tcp[s].used) return 0;
+    return tcp[s].TakeAt(ref data, at, most);
+}
+
+// How many bytes TcpSend would take now.
+static int TcpSendRoom(int s)
+    requires 0 <= s && s < TcpSockets
+{
+    return tcp[s].used ? tcp[s].SendRoom() : 0;
+}
+
+// How many bytes wait for TcpReceive.
+static int TcpWaiting(int s)
+    requires 0 <= s && s < TcpSockets
+{
+    return tcp[s].used ? tcp[s].Waiting() : 0;
+}
+
+// How many bytes sent the other side has yet to say it has.
+static int TcpUnacked(int s)
+    requires 0 <= s && s < TcpSockets
+{
+    return tcp[s].used ? tcp[s].Unacked() : 0;
+}
+
+// Nothing more will arrive, and what did has been taken.
+static bool TcpEnded(int s)
+    requires 0 <= s && s < TcpSockets
+{
+    return tcp[s].used && tcp[s].Ended();
+}
+
+static TcpEnd TcpWhy(int s)
+    requires 0 <= s && s < TcpSockets
+{
+    return (TcpEnd)tcp[s].why;
+}
+
+static void TcpNoDelay(int s, bool on)
+    requires 0 <= s && s < TcpSockets
+{
+    tcp[s].noDelay = on;
+}
+
+static void TcpClose(int s)
+    requires 0 <= s && s < TcpSockets
+{
+    if (tcp[s].used) tcp[s].Close();
+}
+
+static void TcpFree(int s)
+    requires 0 <= s && s < TcpSockets
+{
+    if (tcp[s].used) tcp[s].Free();
+}
+
+// The socket is given back without a word to the other side. Only for one
+// whose FIN the other side has said it has (FIN_WAIT_2): it has everything,
+// and Linux drops such a socket the same way when it waits too long. Any
+// other is freed as TcpFree does, the other side told.
+static void TcpForget(int s)
+    requires 0 <= s && s < TcpSockets
+{
+    if (tcp[s].state != (byte)StFinWait2) {
+        TcpFree(s);
+        return;
+    }
+    tcp[s].state = (byte)StClosed;
+    tcp[s].used = false;
+}
+
+// Where the connection is: one of the St constants (StClosed if the socket
+// isn't used).
+static int TcpState(int s)
+    requires 0 <= s && s < TcpSockets
+{
+    return tcp[s].used ? (int)tcp[s].state : StClosed;
+}
+
+// The most a segment to the other side may carry: what its SYN said, or
+// 536 if it said nothing.
+static uint TcpMssOf(in byte[] frame, int at, int head)
+    requires 0 <= at && at <= frame.Length
+    requires 20 <= head && head <= frame.Length
+    requires at + head <= frame.Length
+{
+    int o = at + 20;
+    int end = at + head;
+    while (o < end) {
+        uint kind = frame[o];
+        if (kind == 0) break;
+        if (kind == 1) {
+            o++;
+            continue;
+        }
+        if (o + 1 >= end) break;
+        int n = frame[o + 1];
+        if (n < 2 || o + n > end) break;
+        if (kind == 2 && n == 4) return Get16(frame, o + 2);
+        o += n;
+    }
+    return 536;
+}
+
+// A segment that is nobody's: the sender is told there is no such
+// connection.
+static void TcpReset(uint to, uint toPort, uint fromPort, uint seq, uint ack, uint flags) {
+    if (!Route(to)) return;
+    Put16(ref tx, DataAt, fromPort);
+    Put16(ref tx, DataAt + 2, toPort);
+    Put32(ref tx, DataAt + 4, seq);
+    Put32(ref tx, DataAt + 8, ack);
+    tx[DataAt + 12] = 0x50;
+    tx[DataAt + 13] = (byte)flags;
+    Put16(ref tx, DataAt + 14, 0);
+    Put16(ref tx, DataAt + 16, 0);
+    Put16(ref tx, DataAt + 18, 0);
+    Put16(ref tx, DataAt + 16, Check(Sum(tx, DataAt, 20, PseudoSum(address, to, ProtoTcp, 20))));
+    IpSend(address, to, ProtoTcp, 20);
+}
+
+static void TcpIn(in byte[] frame, int at, int count, uint from, uint to)
+    requires 0 <= at && at <= frame.Length
+    requires 0 <= count && count <= frame.Length
+    requires at + count <= frame.Length
+{
+    if (count < 20) {
+        badFrames++;
+        return;
+    }
+    int head = (frame[at + 12] >> 4) * 4;
+    if (head < 20 || head > count || Check(Sum(frame, at, count, PseudoSum(from, to, ProtoTcp, count))) != 0) {
+        badFrames++;
+        return;
+    }
+    if (to != address || address == 0) return;
+    uint fromPort = Get16(frame, at);
+    uint port = Get16(frame, at + 2);
+    uint seq = Get32(frame, at + 4);
+    uint ack = Get32(frame, at + 8);
+    uint flags = frame[at + 13];
+    uint window = Get16(frame, at + 14);
+    int n = count - head;
+    int listener = -1;
+    for (int s = 0; s < TcpSockets; s++) {
+        if (!tcp[s].used || tcp[s].port != port) continue;
+        if (tcp[s].state == StListen) {
+            if (listener < 0) listener = s;
+        } else if (tcp[s].state != StClosed && tcp[s].peer == from && tcp[s].peerPort == fromPort) {
+            tcp[s].In(frame, at, head, n, seq, ack, flags, window);
+            return;
+        }
+    }
+    if (listener >= 0 && (flags & (Syn | Ack | Rst)) == Syn) {
+        tcp[listener].Accept(from, fromPort, seq, TcpMssOf(frame, at, head), window);
+        return;
+    }
+    if ((flags & Rst) != 0) return;
+    if ((flags & Ack) != 0) {
+        TcpReset(from, fromPort, port, ack, 0, Rst);
+    } else {
+        uint next = seq + (uint)n;
+        if ((flags & Syn) != 0) next++;
+        if ((flags & Fin) != 0) next++;
+        TcpReset(from, fromPort, port, 0, next, Rst | Ack);
+    }
+}
+
+static void TcpPoll() {
+    for (int s = 0; s < TcpSockets; s++) {
+        if (tcp[s].used) tcp[s].Tick();
+    }
+}

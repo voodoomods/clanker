@@ -1,0 +1,25 @@
+// Hello: the board says what it is, and counts to five.
+//
+//     clanker build examples/mcu/arduino-uno/hello.clank --board arduino-uno --elf hello.elf
+//     clanker build examples/mcu/arduino-uno/hello.clank --board arduino-nano --elf hello.elf
+//
+// The console is on before Main starts: the chip's serial port, which an
+// Uno or a Nano brings to its USB socket, at 115,200 baud. There is no
+// Serial.begin. Open the board's port at that speed in any serial
+// terminal to read it.
+//
+// `$"..."` puts values in a text. The compiler turns it into one Print
+// call for each piece, so nothing reads a format while the chip runs.
+//
+// On this chip every text in quotes is kept in RAM, because the
+// processor can't read flash as memory: these few lines take some of the
+// Uno's 2 KB. A program that returns from Main ends there, and the chip
+// sleeps.
+
+void Main() {
+    Print("hello from an ATmega328P\n");
+    Print($"its clock is {ClockHz / 1000000} MHz\n");
+    for (byte i = 1; i <= 5; i++) {
+        Print($"{i}\n");
+    }
+}

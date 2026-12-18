@@ -1,0 +1,41 @@
+{
+ "gpu": "sm_75",
+ "kernels": [
+  {
+   "name": "Saxpy",
+   "group": [
+    64
+   ],
+   "params": [
+    {
+     "name": "a",
+     "type": "float",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "x",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "y",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  }
+ ],
+ "places": [
+  [
+   "saxpy.clank",
+   6,
+   3
+  ]
+ ]
+}

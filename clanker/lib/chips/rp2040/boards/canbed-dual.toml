@@ -1,0 +1,26 @@
+# Longan Labs CANBed Dual (sold by Seeed Studio): an RP2040 with 2 MB of
+# flash (GD25Q16E) and a 12 MHz crystal, and beside it a second chip, a
+# GD32, that runs the board's two CAN buses and answers the RP2040 over
+# I2C. The pins are from Longan's schematic (CANBedDualGd.sch,
+# github.com/Longan-Labs/EAGLE_CANBED_DUAL, 2022-07-20); the board on the
+# bench is a V1.1.
+name = "CANBed Dual"
+usb = ["2e8a:0003"]
+tried = "on the board, 2026-12-13: the chip's programs at -O2 and -Os (python tests/rp2040.py --board canbed-dual), the two that ask the GD32 for its CAN buses among them; frames crossed between the two buses at 20,000 and 50,000 bits a second (10 of 10 each way); few from 62,500 and none from 100,000, cause not known (the 120 ohm switches unchecked). The GD32 runs Longan's firmware; clanker loads nothing on it."
+
+[pins]
+Led = 18            # the blue one, through 1 kOhm to ground
+Tx = 0              # UART 0, the console: the header's TX and RX
+Rx = 1
+Sda = 12            # I2C 0, on the header
+Scl = 13
+Sck = 2             # SPI 0, on the six-pin header
+Mosi = 3
+Miso = 4
+CanSda = 6          # I2C 1, to the GD32 (its PB7 and PB6), pulled up on the board
+CanScl = 7
+CanTx = 8           # UART 1, to the GD32's PA10 and PA9
+CanRx = 9
+
+[flags]
+LedLitLow = false

@@ -1,0 +1,258 @@
+// The ESP32-S3's DMA: its five channels move bytes by themselves, between
+// two places in memory or between memory and a device, while the program
+// does something else.
+//
+// A channel is 0 to 4, and has a side that gives bytes and a side that
+// takes them: a copy in memory uses both, and an SPI can use the two
+// sides of one channel or of two. What a channel moves is described to it
+// by a short list in memory, 4,092 bytes an item, and the library keeps
+// four items a side: one start moves 16,368 bytes at most. The registers,
+// their bits and the order are ESP-IDF's (soc/gdma_reg.h, hal/gdma_ll.h,
+// async_memcpy_gdma.c, spi_hal_iram.c).
+
+namespace Chip;
+
+const int DmaChannels = 5;
+const uint DmaMost = 16368;
+
+const int IrqDma = 5;               // the processor's line DmaTell gives the DMA
+const int SourceDma0 = 66;          // the taking side of channel 0, as InterruptRoute takes it
+
+registers DmaPair {
+    uint IN_CONF0 at 0x00 {     // the side that takes
+        bool IN_RST at 0;
+        bool MEM_TRANS_EN at 4; // what it takes is what its other side gives
+    }
+    uint IN_CONF1 at 0x04 {
+        bool IN_CHECK_OWNER at 12;
+        uint IN_EXT_MEM_BK_SIZE at 14:13;   // into PSRAM: blocks of 16, 32 or 64 bytes
+    }
+    uint IN_INT_RAW at 0x08;    // bit 1 the end; bits 2 to 4 its list was wrong or too short
+    uint IN_INT_ENA at 0x10;
+    uint IN_INT_CLR at 0x14;
+    uint IN_LINK at 0x20 {
+        uint ADDR at 19:0;      // where its list is: the address's low 20 bits
+        bool STOP at 21;
+        bool START at 22;
+    }
+    uint IN_PERI_SEL at 0x48;   // the device it takes from
+    uint OUT_CONF0 at 0x60 {    // the side that gives
+        bool OUT_RST at 0;
+        bool OUT_EOF_MODE at 3;
+    }
+    uint OUT_INT_RAW at 0x68;   // bit 2 its list was wrong
+    uint OUT_INT_CLR at 0x74;
+    uint OUT_LINK at 0x80 {
+        uint ADDR at 19:0;
+        bool START at 21;
+    }
+    uint OUT_PERI_SEL at 0xA8;  // the device it gives to
+    uint LAST at 0xBC;
+}
+
+registers GDMA at 0x6003F000 {
+    DmaPair[5] CH at 0x000;
+}
+
+// The lists: four items of three words for each side of each channel. An
+// item is how many bytes, where they are, and where the next item is.
+static uint[60] dmaGives;
+static uint[60] dmaTakes;
+
+static void DmaOn() {
+    atomic {
+        SYSTEM.PERIP_CLK_EN1.DMA_CLK_EN = true;
+        SYSTEM.PERIP_RST_EN1.DMA_RST = true;
+        SYSTEM.PERIP_RST_EN1.DMA_RST = false;
+    }
+}
+
+// Writes a side's list for count bytes at an address, and says where the
+// list is.
+static uint DmaList(ref uint[] list, int channel, uint at, uint count, bool gives)
+    requires 0 <= channel && channel < DmaChannels
+    requires count <= DmaMost
+    requires list.Length >= DmaChannels * 12
+{
+    int item = channel * 12;
+    uint first = list.Address + (uint)item * 4;
+    while (true) {
+        uint part = count < 4092 ? count : 4092;
+        count -= part;
+        // The size, for the side that gives also how many of them count
+        // and, on the last item, that it is the last; and that the item
+        // is the DMA's.
+        uint word = part | 0x80000000;
+        if (gives) word |= part << 12;
+        if (gives && count == 0) word |= 0x40000000;
+        list[item] = word;
+        list[item + 1] = at;
+        list[item + 2] = count == 0 ? 0 : list.Address + (uint)(item + 3) * 4;
+        if (count == 0) break;
+        at += part;
+        item += 3;
+    }
+    return first;
+}
+
+static void DmaTakeFrom(int channel, uint device, bool memory, uint list)
+    requires 0 <= channel && channel < DmaChannels
+{
+    GDMA.CH[channel].IN_CONF0 = 1;
+    GDMA.CH[channel].IN_CONF0 = memory ? (uint)0x10 : 0;
+    GDMA.CH[channel].IN_PERI_SEL = device;
+    GDMA.CH[channel].IN_INT_CLR = 0x3FF;
+    GDMA.CH[channel].IN_LINK.ADDR = list;
+    GDMA.CH[channel].IN_LINK.START = true;
+}
+
+static void DmaGiveTo(int channel, uint device, uint list)
+    requires 0 <= channel && channel < DmaChannels
+{
+    GDMA.CH[channel].OUT_CONF0 = 9;
+    GDMA.CH[channel].OUT_CONF0 = 8;
+    GDMA.CH[channel].OUT_PERI_SEL = device;
+    GDMA.CH[channel].OUT_INT_CLR = 0xFF;
+    GDMA.CH[channel].OUT_LINK.ADDR = list;
+    GDMA.CH[channel].OUT_LINK.START = true;
+}
+
+// Starts moving count bytes, DmaMost at most, from one address to
+// another, and returns while they move. Between its two sides the channel
+// borrows the number of a device that has no DMA of its own in this
+// library (9 down to 5, for channels 0 to 4).
+static void DmaMove(int channel, uint from, uint to, uint count)
+    requires 0 <= channel && channel < DmaChannels
+{
+    if (count == 0) return;
+    if (count > DmaMost) count = DmaMost;
+    uint takes = DmaList(ref dmaTakes, channel, to, count, false);
+    uint gives = DmaList(ref dmaGives, channel, from, count, true);
+    DeviceMemory();
+    DmaTakeFrom(channel, (uint)(9 - channel), true, takes);
+    DmaGiveTo(channel, (uint)(9 - channel), gives);
+}
+
+// Starts copying the first array into the second, as many bytes as the
+// shorter has and DmaMost at most, and returns while they move.
+static void DmaCopyStart(int channel, in byte[] from, ref byte[] to)
+    requires 0 <= channel && channel < DmaChannels
+{
+    uint n = (uint)(from.Length < to.Length ? from.Length : to.Length);
+    DmaMove(channel, from.Address, to.Address, n);
+}
+
+// Whether a channel's taking side is still at it. What it filled is read
+// after this said no.
+static bool DmaBusy(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    DeviceMemory();
+    if (GDMA.CH[channel].IN_LINK.ADDR == 0) return false;
+    return (GDMA.CH[channel].IN_INT_RAW & 0x1E) == 0;
+}
+
+// Whether the channel's last move stopped on an error.
+static bool DmaWrong(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    return (GDMA.CH[channel].IN_INT_RAW & 0x1C) != 0 || (GDMA.CH[channel].OUT_INT_RAW & 4) != 0;
+}
+
+// Copies the first array into the second, as many bytes as the shorter
+// has, and waits for the last. False if the chip reported an error.
+static bool DmaCopy(int channel, in byte[] from, ref byte[] to)
+    requires 0 <= channel && channel < DmaChannels
+{
+    uint n = (uint)(from.Length < to.Length ? from.Length : to.Length);
+    uint at = 0;
+    while (at < n) {
+        uint part = n - at < DmaMost ? n - at : DmaMost;
+        DmaMove(channel, from.Address + at, to.Address + at, part);
+        while (DmaBusy(channel)) { }
+        if (DmaWrong(channel)) return false;
+        at += part;
+    }
+    return true;
+}
+
+// The handler's: the channel is at rest and asks no more.
+static void DmaTold(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    GDMA.CH[channel].IN_LINK.ADDR = 0;
+    GDMA.CH[channel].IN_INT_CLR = 2;
+}
+
+// The DMA's interrupt (IrqDma) when the channel's taking side has the
+// last byte, or not. Its handler calls DmaTold.
+static void DmaTell(int channel, bool on)
+    requires 0 <= channel && channel < DmaChannels
+{
+    if (on && !DmaBusy(channel)) DmaTold(channel);      // an end from before is not one to tell of
+    GDMA.CH[channel].IN_INT_ENA = on ? (uint)2 : 0;
+    if (on) {
+        InterruptRoute(SourceDma0 + channel, IrqDma);
+        InterruptOn(IrqDma);
+    }
+}
+
+// Starts sending the first array while the second fills with what comes
+// in, as many bytes as the shorter has and DmaMost at most, through the
+// giving side of one channel and the taking side of another or of the
+// same, and returns while they move. SpiDmaEnd follows when SpiDmaBusy
+// says no.
+static void SpiDmaStart(Spi s, int sendChannel, int takeChannel, in byte[] send, ref byte[] take)
+    requires 0 <= sendChannel && sendChannel < DmaChannels
+    requires 0 <= takeChannel && takeChannel < DmaChannels
+{
+    uint n = (uint)(send.Length < take.Length ? send.Length : take.Length);
+    if (n > DmaMost) n = DmaMost;
+    if (n == 0) return;
+    uint device = s == SPI2 ? (uint)0 : 1;
+    uint takes = DmaList(ref dmaTakes, takeChannel, take.Address, n, false);
+    uint gives = DmaList(ref dmaGives, sendChannel, send.Address, n, true);
+    DeviceMemory();
+    s.DMA_INT_CLR = 0x1003;
+    s.MS_DLEN = n * 8 - 1;
+    s.DMA_CONF.RX_AFIFO_RST = true;
+    s.DMA_CONF.RX_AFIFO_RST = false;
+    s.DMA_CONF.DMA_RX_ENA = true;
+    DmaTakeFrom(takeChannel, device, false, takes);
+    s.DMA_CONF.BUF_AFIFO_RST = true;
+    s.DMA_CONF.BUF_AFIFO_RST = false;
+    s.DMA_CONF.DMA_AFIFO_RST = true;
+    s.DMA_CONF.DMA_AFIFO_RST = false;
+    s.DMA_CONF.DMA_TX_ENA = true;
+    DmaGiveTo(sendChannel, device, gives);
+    s.CMD.UPDATE = true;
+    while (s.CMD.UPDATE) { }
+    s.CMD.USR = true;
+}
+
+static bool SpiDmaBusy(Spi s, int sendChannel, int takeChannel)
+    requires 0 <= sendChannel && sendChannel < DmaChannels
+    requires 0 <= takeChannel && takeChannel < DmaChannels
+{
+    DeviceMemory();
+    if (!s.DMA_CONF.DMA_RX_ENA) return false;
+    return s.CMD.USR || (GDMA.CH[takeChannel].IN_INT_RAW & 0x1E) == 0;
+}
+
+// Gives the SPI back to SpiByte and the others.
+static void SpiDmaEnd(Spi s, int sendChannel, int takeChannel) {
+    s.DMA_CONF = 0;
+}
+
+// Sends the first array while filling the second with what comes in,
+// through the DMA, and waits for the last byte. False if the chip
+// reported an error.
+static bool SpiSwapDma(Spi s, int sendChannel, int takeChannel, in byte[] send, ref byte[] take)
+    requires 0 <= sendChannel && sendChannel < DmaChannels
+    requires 0 <= takeChannel && takeChannel < DmaChannels
+{
+    SpiDmaStart(s, sendChannel, takeChannel, send, ref take);
+    while (SpiDmaBusy(s, sendChannel, takeChannel)) { }
+    SpiDmaEnd(s, sendChannel, takeChannel);
+    return !DmaWrong(sendChannel) && !DmaWrong(takeChannel);
+}

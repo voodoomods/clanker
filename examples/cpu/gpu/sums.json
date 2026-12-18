@@ -1,0 +1,39 @@
+{
+ "gpu": "sm_75",
+ "kernels": [
+  {
+   "name": "GroupSums",
+   "group": [
+    256
+   ],
+   "params": [
+    {
+     "name": "values",
+     "type": "int[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "sums",
+     "type": "int[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  }
+ ],
+ "places": [
+  [
+   "sums.clank",
+   18,
+   1
+  ],
+  [
+   "sums.clank",
+   9,
+   3
+  ]
+ ]
+}

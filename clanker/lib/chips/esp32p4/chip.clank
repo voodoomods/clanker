@@ -1,0 +1,476 @@
+// The ESP32-P4 with nothing underneath: its watchdogs, clock, interrupt
+// controller and console. For revision 3 of the chip and later.
+//
+// The chip's ROM loads a clanker firmware into RAM, from where ESP-IDF's
+// boot loader would be (0x2000 in flash), and starts it on the first of
+// the two fast cores with the processor at 200 MHz (its 400 MHz PLL over
+// 2; the devices' bus at 100 MHz), the watchdogs running, and UART 0 and
+// the USB port set up for the ROM's own messages. The second core is held
+// where it is: a clanker program runs on one. Boot takes it from there:
+// the watchdogs off, the interrupt controller cleared, the timer counting.
+//
+// The clock stays where the ROM put it. The chip can run at 400 MHz, and
+// ESP-IDF does: after it has set the core's supply from the chip's fuses
+// and started the part that keeps adjusting it (pmu_init.c, pmu_pvt.c),
+// which it says a chip needs to be stable there. That part isn't written
+// here yet, so neither is the last step to 400 MHz.
+//
+// The console is UART 0 (GPIO 37 and 38, the pins a board's USB bridge is
+// on), 115,200 baud; or, with `console=usb`, the chip's own USB port (its
+// USB Serial/JTAG device), for a board that brings that one out.
+//
+// The registers and their offsets are ESP-IDF 6.1's (soc/esp32p4/register/
+// hw_ver3: hp_sys_clkrst_reg.h, uart_reg.h and the rest), and what the
+// clock code does and in which order is its rtc_clk.c and clk_tree_ll.h.
+//
+// Not here yet: the second core, the 400 MHz clock, the memory outside the
+// chip (PSRAM), and code run from flash (a firmware is loaded whole into
+// the 768 KB of RAM, of which it uses the upper 512 KB).
+
+namespace Chip;
+
+using Console;
+global using Chip;          // a program names what is here without `Chip.`
+
+const uint ClockHz = 200000000;     // the processor's clock: what the ROM leaves (measured on a revision 3.2 chip)
+const uint BusHz = 100000000;       // the devices' bus
+const uint CrystalHz = 40000000;
+const uint TimerHz = ClockHz;       // what the processor's cycle counter counts
+
+const int IrqMost = 32;             // the lines the devices are routed to are 0 to 31
+
+// ---- registers ----
+// The chip's USB Serial/JTAG device: what the console writes goes into a
+// 64-byte buffer, which the computer takes when it asks for it (ESP-IDF's
+// usb_serial_jtag_ll.h).
+registers USB_SERIAL_JTAG at 0x500D2000 {
+    uint EP1 at 0x00;           // a byte for the computer, written here; one from it, read
+    uint EP1_CONF at 0x04 {
+        bool WR_DONE at 0;      // send what is in the buffer now
+        bool IN_FREE at 1;      // there is room in the buffer
+        bool OUT_AVAIL at 2;    // a byte from the computer, to read from EP1
+    }
+    uint INT_RAW at 0x08 {
+        bool IN_TOKEN at 8;     // the computer asked for what the buffer has: something is reading
+    }
+    uint INT_CLR at 0x14;       // a 1 takes that bit of INT_RAW back
+}
+
+// A UART (uart.clank has the four besides the console's). Its settings
+// are written here and reach the part of it that runs on its own clock
+// when REG_UPDATE is written 1, which reads back 1 until they have.
+registers Uart {
+    uint FIFO at 0x00;          // a byte to send, or the one that arrived first
+    uint INT_RAW at 0x04;       // 0: bytes arrived; 8: and no more for a while; 2, 3, 4, 7: parity, framing, overrun, break
+    uint INT_ENA at 0x0C;       // which of those interrupt
+    uint INT_CLR at 0x10;       // a 1 takes that bit back
+    uint CLKDIV at 0x14 {       // the baud rate's divider
+        uint CLKDIV at 11:0;    // whole part
+        uint FRAG at 23:20;     // and 16ths
+    }
+    uint STATUS at 0x1C {
+        uint RXFIFO_CNT at 7:0;         // bytes that arrived and wait
+        uint TXFIFO_CNT at 23:16;       // bytes waiting to be sent
+    }
+    uint CONF0 at 0x20 {
+        bool PARITY at 0;       // the check bit is odd
+        bool PARITY_EN at 1;
+        uint BIT_NUM at 3:2;    // bits in a byte, less 5
+        uint STOP_BIT_NUM at 5:4;       // 1 is one stop bit, 3 is two
+        bool LOOPBACK at 12;    // what it sends is what it receives, inside the chip
+        bool RXFIFO_RST at 22;
+        bool TXFIFO_RST at 23;
+    }
+    uint CONF1 at 0x24 {
+        uint RXFIFO_FULL_THRHD at 7:0;  // how many bytes waiting ask
+    }
+    uint IDLE_CONF at 0x48 {
+        uint TX_IDLE_NUM at 19:10;      // bits' time of idle line the sender leaves between sends
+    }
+    uint TOUT_CONF at 0x64 {
+        bool RX_TOUT_EN at 0;
+        uint RX_TOUT_THRHD at 11:2;     // how long without a byte asks, in bytes' time
+    }
+    uint FSM_STATUS at 0x70 {
+        uint ST_UTX_OUT at 7:4;         // 0: the sender is idle
+    }
+    uint CLK_CONF at 0x88 {
+        bool TX_SCLK_EN at 24;
+        bool RX_SCLK_EN at 25;
+    }
+    uint REG_UPDATE at 0x98;
+}
+
+Uart UART0 at 0x500CA000;
+
+// The watchdog in the low-power part, which survives everything else, and
+// the one beside it that restarts a chip whose clock stopped.
+registers LP_WDT at 0x50116000 {
+    uint CONFIG0 at 0x00;
+    uint WPROTECT at 0x18;
+    uint SWD_CONFIG at 0x1C {
+        bool SWD_DISABLE at 30;
+    }
+    uint SWD_WPROTECT at 0x20;
+}
+
+// A timer group: there are two, each with two timers (time.clank) and a
+// watchdog.
+registers TimerGroup {
+    uint T0CONFIG at 0x00 {
+        bool ALARM_EN at 10;            // the alarm compares; the chip clears it when it rings
+        uint DIVIDER at 28:13;          // the timer's clock over this
+        bool AUTORELOAD at 29;
+        bool INCREASE at 30;
+        bool EN at 31;
+    }
+    uint T0LO at 0x04;          // the count's copy
+    uint T0HI at 0x08;
+    uint T0UPDATE at 0x0C;      // a write of bit 31 copies the count
+    uint T0ALARMLO at 0x10;
+    uint T0ALARMHI at 0x14;
+    uint T0LOADLO at 0x18;
+    uint T0LOADHI at 0x1C;
+    uint T0LOAD at 0x20;        // a write sets the count to T0LOAD's
+    uint T1CONFIG at 0x24 {     // the second timer, the same: the tasks' (tasks.clank)
+        bool ALARM_EN at 10;
+        uint DIVIDER at 28:13;
+        bool AUTORELOAD at 29;
+        bool INCREASE at 30;
+        bool EN at 31;
+    }
+    uint T1LO at 0x28;
+    uint T1HI at 0x2C;
+    uint T1UPDATE at 0x30;
+    uint T1ALARMLO at 0x34;
+    uint T1ALARMHI at 0x38;
+    uint T1LOADLO at 0x3C;
+    uint T1LOADHI at 0x40;
+    uint T1LOAD at 0x44;
+    uint WDTCONFIG0 at 0x48;    // bit 22: take the watchdog's new settings
+    uint WDTFEED at 0x60;
+    uint WDTWPROTECT at 0x64;
+    uint INT_ENA at 0x70;       // bit 0: timer 0's alarm interrupts; bit 1: timer 1's
+    uint INT_RAW at 0x74;
+    uint INT_ST at 0x78;
+    uint INT_CLR at 0x7C;
+    uint REGCLK at 0xFC;        // bit 31: the registers' clock stays on
+}
+
+TimerGroup TIMG0 at 0x500C2000;
+TimerGroup TIMG1 at 0x500C3000;
+
+// The part that hands the fast devices their clocks and resets: a
+// device's registers have a clock of their own (the _APB_ and _SYS_ bits),
+// and so does what it does (its CLK_EN, with a source and a divider). A
+// device's RST_EN holds it in reset while it is 1.
+registers HP_SYS_CLKRST at 0x500E6000 {
+    uint SOC_CLK_CTRL1 at 0x18 {
+        bool GPSPI2_SYS_CLK_EN at 0;
+        bool GPSPI3_SYS_CLK_EN at 1;
+        uint UART_SYS_CLK_EN at 22:18;  // a bit a UART, UART0's lowest
+    }
+    uint SOC_CLK_CTRL2 at 0x1C {        // the devices' register clocks
+        bool INTRMTX_APB_CLK_EN at 4;
+        bool ADC_APB_CLK_EN at 5;
+        bool UART0_APB_CLK_EN at 7;
+        uint UART_APB_CLK_EN at 11:7;   // a bit a UART, UART0's lowest
+        bool I2C0_APB_CLK_EN at 12;
+        bool I2C1_APB_CLK_EN at 13;
+        bool GPSPI2_APB_CLK_EN at 19;
+        bool GPSPI3_APB_CLK_EN at 20;
+        bool TIMERGRP0_APB_CLK_EN at 21;
+        bool SYSTIMER_APB_CLK_EN at 23;
+        bool PCNT_APB_CLK_EN at 30;
+    }
+    uint SOC_CLK_CTRL3 at 0x20 {
+        bool LEDC_APB_CLK_EN at 0;
+    }
+    uint PERI_CLK_CTRL10 at 0x40 {
+        bool I2C0_CLK_SRC_SEL at 0;     // 0: the crystal
+        bool I2C0_CLK_EN at 1;
+        uint I2C0_CLK_DIV_NUM at 9:2;   // its clock over this and 1
+        bool I2C1_CLK_SRC_SEL at 26;
+        bool I2C1_CLK_EN at 27;
+    }
+    uint PERI_CLK_CTRL11 at 0x44 {
+        uint I2C1_CLK_DIV_NUM at 7:0;
+    }
+    // UARTn's clock is in word n (its source, 0 the crystal, and its
+    // enable), and its divider less one in word n + 1. (The first word's
+    // low bits are the LCD's, and the last word's high bits the CAN
+    // devices': a UART's are only these.)
+    uint[6] PERI_CLK_CTRL11X at 0x68 {
+        uint UART_SCLK_DIV_NUM at 7:0;  // the clock of the UART before this word's, over this and 1
+        uint UART_CLK_SRC_SEL at 25:24;
+        bool UART_CLK_EN at 26;
+    }
+    uint PERI_CLK_CTRL116 at 0x80 {
+        uint GPSPI2_CLK_SRC_SEL at 2:0; // 0: the crystal
+        bool GPSPI2_HS_CLK_EN at 3;
+        uint GPSPI2_HS_CLK_DIV_NUM at 11:4;
+        uint GPSPI2_MST_CLK_DIV_NUM at 19:12;   // the clock the SPI is given, over this and 1
+        bool GPSPI2_MST_CLK_EN at 20;
+        uint GPSPI3_CLK_SRC_SEL at 23:21;
+        bool GPSPI3_HS_CLK_EN at 24;
+    }
+    uint PERI_CLK_CTRL117 at 0x84 {
+        uint GPSPI3_HS_CLK_DIV_NUM at 7:0;
+        uint GPSPI3_MST_CLK_DIV_NUM at 15:8;
+        bool GPSPI3_MST_CLK_EN at 16;
+    }
+    uint PERI_CLK_CTRL20 at 0x94 {
+        uint TIMERGRP0_T0_SRC_SEL at 23:22;     // 0: the crystal
+        bool TIMERGRP0_T0_CLK_EN at 24;
+        uint TIMERGRP0_T1_SRC_SEL at 26:25;
+        bool TIMERGRP0_T1_CLK_EN at 27;
+    }
+    uint PERI_CLK_CTRL22 at 0x9C {
+        uint LEDC_CLK_SRC_SEL at 1:0;   // 0: the crystal
+        bool LEDC_CLK_EN at 2;
+        uint ADC_CLK_SRC_SEL at 31:30;  // 0: the crystal
+    }
+    uint PERI_CLK_CTRL23 at 0xA0 {
+        bool ADC_CLK_EN at 0;
+        uint ADC_CLK_DIV_NUM at 8:1;
+    }
+    uint PERI_CLK_CTRL24 at 0xA4 {
+        uint ADC_SAR1_CLK_DIV_NUM at 7:0;
+        uint ADC_SAR2_CLK_DIV_NUM at 15:8;
+    }
+    uint HP_RST_EN1 at 0xC4 {
+        bool RST_EN_TIMERGRP0 at 6;     // held in reset
+        uint RST_EN_UART_CORE at 12:8;  // a bit a UART, UART0's lowest
+        uint RST_EN_UART_APB at 17:13;
+        bool RST_EN_I2C1 at 21;
+        bool RST_EN_I2C0 at 22;
+        bool RST_EN_LEDC at 29;
+        bool RST_EN_PCNT at 30;
+    }
+    uint HP_RST_EN2 at 0xC8 {
+        bool RST_EN_SPI2 at 7;
+        bool RST_EN_SPI3 at 8;
+        bool RST_EN_ADC at 10;
+    }
+}
+
+// The interrupt controller (a CLIC): a word for each of the processor's
+// interrupts. The devices' lines are numbers 16 to 47 of them. In a word:
+// bit 0, it is asking; bit 8, it is on; bit 16, the processor takes the
+// handler's address from the table itself; bits 17 and 18, 0 for "as long
+// as the device asks"; bits 22 and 23, 3 for machine mode; bits 24 to 31,
+// the level (which interrupts which: the top three bits count).
+registers CLIC at 0x20801000 {
+    uint[48] CTRL at 0x000;
+}
+
+const int ClicFirst = 16;               // the number of line 0
+const uint ClicOff = 0x3FC10000;        // machine mode, the lowest level, from the table
+const uint ClicOn = 0x3FC10100;         // and on
+
+// Which of the processor's lines each device's interrupt goes to: a word a
+// device (pins.clank has their numbers), holding the line's number.
+registers ROUTES at 0x500D6000 {
+    uint[128] MAP at 0x000;
+}
+
+const int SourceMost = 128;             // the devices' interrupts that can be routed here are 0 to 127
+
+// ---- what the compiler supplies ----
+extern void DeviceMemory();     // no instruction: a device reads and writes memory by itself from here
+extern void Wait();             // sleeps until an interrupt
+extern void InterruptsOff();    // none is taken until InterruptsOn; they stay pending
+extern void InterruptsOn();
+// About the cores: how many the program's tasks run on, and the one this
+// runs on. (One and 0: clanker runs on this chip's first fast core.)
+extern int Cores();
+extern int ThisCore();
+extern uint TrapCause();        // why the processor left the program: mcause
+extern uint TrapAt();           // and where: mepc
+extern uint TrapAddress();      // and the address or instruction that did it: mtval
+extern uint ReadCycles();       // the processor's cycle counter
+// About the build: whether the console is the chip's own USB port
+// (`console=usb`), and whether the firmware waits before Main for a
+// program on the computer to read it (`console_wait=open`).
+extern uint ConsoleUsb();
+extern uint ConsoleWaits();
+
+// ---- interrupts ----
+// A line is one of the 32 the devices are routed to. Its handler is the
+// function marked [Interrupt(line)]; InterruptRoute says which device asks
+// on it.
+static void InterruptOn(int irq)
+    requires 0 <= irq && irq < IrqMost
+{
+    CLIC.CTRL[ClicFirst + irq] = ClicOn;
+}
+
+static void InterruptOff(int irq)
+    requires 0 <= irq && irq < IrqMost
+{
+    CLIC.CTRL[ClicFirst + irq] = ClicOff;
+}
+
+// The device whose interrupt is number `source` asks on this line from
+// now on.
+static void InterruptRoute(int source, int irq)
+    requires 0 <= source && source < SourceMost
+    requires 0 <= irq && irq < IrqMost
+{
+    ROUTES.MAP[source] = (uint)(ClicFirst + irq);
+}
+
+// ---- time ----
+// Processor cycles since the chip started. It wraps: the difference of two
+// readings is right for spans up to 2^32 cycles.
+static uint Ticks() {
+    return ReadCycles();
+}
+
+// A wait of at least so many cycles.
+static void Spin(uint cycles) {
+    uint t0 = Ticks();
+    while (Ticks() - t0 < cycles) { }
+}
+
+// ---- watchdogs ----
+// The ROM starts with three: one in the low-power part and the one beside
+// it, and one in timer group 0, which restart a chip whose boot loader
+// hangs. Each register takes a write only after a key.
+static void WatchdogsOff() {
+    LP_WDT.WPROTECT = 0x50D83AA1;
+    LP_WDT.CONFIG0 = 0;
+    LP_WDT.WPROTECT = 0;
+    LP_WDT.SWD_WPROTECT = 0x50D83AA1;
+    LP_WDT.SWD_CONFIG.SWD_DISABLE = true;
+    LP_WDT.SWD_WPROTECT = 0;
+    TIMG0.WDTWPROTECT = 0x50D83AA1;
+    TIMG0.WDTCONFIG0 = 0;
+    TIMG0.WDTCONFIG0 = (uint)1 << 22;
+    TIMG0.WDTWPROTECT = 0;
+}
+
+// ---- the console ----
+// The cycles a write waits for room before taking the computer to be
+// gone: 100 ms. Until there is room again, what is written is dropped
+// rather than waited for, as ESP-IDF's console does, so that a program
+// with no one reading it runs on.
+const uint UsbPatience = ClockHz / 10;
+static bool usbGone;
+
+// Writes count bytes of s, from s[start] on, to the console.
+static void Write(in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length
+    requires start + count <= s.Length
+{
+    if (ConsoleUsb() != 0) {
+        for (int i = 0; i < count; i++) {
+            if (!UsbRoom()) return;
+            USB_SERIAL_JTAG.EP1 = s[start + i];
+        }
+        USB_SERIAL_JTAG.EP1_CONF.WR_DONE = true;
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        // Room in the 128 bytes that wait to be sent.
+        while (UART0.STATUS.TXFIFO_CNT >= 126) { }
+        UART0.FIFO = s[start + i];
+    }
+}
+
+// Whether there is room for a byte, waiting for it (and sending what is
+// there) unless the computer has been found gone.
+static bool UsbRoom() {
+    if (USB_SERIAL_JTAG.EP1_CONF.IN_FREE) {
+        usbGone = false;
+        return true;
+    }
+    if (usbGone) return false;
+    USB_SERIAL_JTAG.EP1_CONF.WR_DONE = true;
+    uint from = Ticks();
+    while (!USB_SERIAL_JTAG.EP1_CONF.IN_FREE) {
+        if (Ticks() - from > UsbPatience) {
+            usbGone = true;
+            return false;
+        }
+    }
+    return true;
+}
+
+// On the chip's own USB, what is printed before a program on the computer
+// reads the port is lost. This waits until one does: until the computer
+// has asked for the buffer several times in a row, which it does only
+// while something has the port open. On UART 0 it returns at once.
+static void ConsoleWaitOpen() {
+    if (ConsoleUsb() == 0) return;
+    int asked = 0;
+    while (asked < 3) {
+        USB_SERIAL_JTAG.INT_CLR = (uint)1 << 8;
+        Spin(ClockHz / 50);             // 20 ms: a computer that reads asks every millisecond
+        asked = USB_SERIAL_JTAG.INT_RAW.IN_TOKEN ? asked + 1 : 0;
+    }
+    usbGone = false;
+}
+
+// Until what was written has left the chip: nothing waiting, and the
+// sender idle (on USB: the computer has taken the buffer, or is gone).
+static void ConsoleFlush() {
+    if (ConsoleUsb() != 0) {
+        USB_SERIAL_JTAG.EP1_CONF.WR_DONE = true;
+        UsbRoom();
+        return;
+    }
+    while (UART0.STATUS.TXFIFO_CNT != 0) { }
+    while (UART0.FSM_STATUS.ST_UTX_OUT != 0) { }
+}
+
+// ---- start and end ----
+static void Boot() {
+    WatchdogsOff();
+    // Every line off and no device routed anywhere, whatever the ROM left;
+    // then the processor takes interrupts.
+    for (int irq = 0; irq < IrqMost; irq++) InterruptOff(irq);
+    TimeOn();
+    InterruptsOn();
+    if (ConsoleWaits() != 0) ConsoleWaitOpen();
+}
+
+// The line number in what a failed check prints (Console.StopAt). Through
+// PrintLong, which a program that prints a number has already.
+static void StopLine(int line) { PrintLong(line); }
+
+// PrintInt and PrintUInt go through PrintLong too (Console): a firmware
+// that prints whole numbers then carries one routine for them, not one
+// for 32 bits and one for 64.
+const bool DecimalsByLong = true;
+
+// The end of a program that has nothing left to do, and what the startup
+// code calls when Main returns: the chip sleeps, and its interrupts go on
+// being handled.
+static void Finish() {
+    ConsoleFlush();
+    while (true) Wait();
+}
+
+static void Halt() {
+    ConsoleFlush();
+    InterruptsOff();
+    while (true) { }
+}
+
+// For a program on two cores, which this chip's library doesn't have yet.
+static void OtherStill() { }
+
+// Where every exception goes, and every interrupt that has no handler. It
+// says which one and where, and stops.
+static void Fault() {
+    Print("\nfault ");
+    PrintLong(TrapCause() & 0x80000FFF);
+    Print(" at ");
+    PrintLong(TrapAt());
+    Print(", address ");
+    PrintLong(TrapAddress());
+    Print(": the program has stopped\n");
+    Halt();
+}

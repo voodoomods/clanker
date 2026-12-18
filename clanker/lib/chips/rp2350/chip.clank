@@ -1,0 +1,640 @@
+// The RP2350 (Raspberry Pi Pico 2 and Pico 2 W), on its Arm cores: its
+// clock, its flash, its console, and what the firmware's startup code calls
+// before the program's Main.
+//
+// The sequences are the ones Raspberry Pi's SDK runs before main (crt0.S,
+// boot2_w25q080.S, runtime_init_early_resets, runtime_init_clocks,
+// uart_init): the same registers end with the same values. What is left out
+// is what those do for cases that are not this one, and the second PLL and
+// the clocks it feeds (USB, the converter), which nothing here uses.
+//
+// The console is UART0 on pins GP0 (out) and GP1 (in), 115200 baud. A Pico
+// on a desk has nothing listening there and no debug probe, so the library
+// also keeps what was printed, and Finish stores it in flash and restarts
+// the chip in its boot ROM's USB mode, where picotool reads it:
+//
+//     picotool save -r 0x101f0000 0x101f2000 console.bin
+//
+// Without a probe a program that hangs leaves a Pico that answers nothing,
+// until someone holds its button while plugging it in. Guard is for that: it
+// restarts the chip if the program is still running after a while, and Boot
+// then stores what the program had printed and goes to USB mode. Boot uses
+// it for itself, and so does Finish.
+
+namespace Chip;
+
+using Core;
+using Console;
+global using Chip;          // a program names what is here without `Chip.`
+
+const uint ClockHz = 150000000;     // the processor's clock after Boot
+const uint TimerHz = 150000000;     // what the PWM counters count at after Boot
+const int PriorityBits = 4;         // 16 levels of interrupt priority
+const int IrqMost = 52;          // the chip's interrupt lines are 0 to 51
+
+// Interrupt lines, as [Interrupt(...)] and InterruptOn take them.
+const int IrqAlarm = 0;             // the alarm (AlarmIn, AlarmEvery): the timer's first
+const int IrqPwmWrap = 8;
+const int IrqPins = 21;             // a watched pin changed (PinWatch)
+const int IrqFifo = 25;             // the other core sent a word (clanker/lib/chips/rp2350/cores.clank)
+const int IrqDoorbell = 26;         // the other core rang
+const int IrqUart0 = 33;
+const int IrqUart1 = 34;
+const int IrqSpare0 = 46;           // 46 to 51 belong to no device: a program pends them itself
+
+// Where Finish puts the console in flash: 8 KB, past the end of the largest
+// program the linker script allows. ConsoleRam is where it is collected,
+// the last 8 KB of the main RAM, past the stack's first address.
+const uint ConsoleFlash = 0x001F0000;
+const uint ConsoleRam = 0x20080000;
+const uint ConsoleSize = 8184;
+const uint ConsoleMark = 0x6B6E6C63;        // "clnk"
+
+registers RESETS at 0x40020000 {
+    uint RESET at 0x0 {         // one bit a block: 1 holds it in reset
+        bool ADC at 0;
+        bool PLL_SYS at 14;
+        bool PLL_USB at 15;
+    }
+    uint DONE at 0x8 {          // 1: the block is out of reset and ready
+        bool ADC at 0;
+        bool PLL_SYS at 14;
+        bool PLL_USB at 15;
+    }
+}
+
+registers CLOCKS at 0x40010000 {
+    uint REF_CTRL at 0x30 {     // the reference clock
+        uint SRC at 1:0;        // its source: 2 is the crystal
+    }
+    uint REF_DIV at 0x34;
+    uint REF_SELECTED at 0x38;  // one bit a source: the one in use
+    uint SYS_CTRL at 0x3C {     // the system clock
+        uint SRC at 0:0;        // its source: 0 the reference clock, 1 the auxiliary one
+        uint AUXSRC at 7:5;     // the auxiliary one: 0 is the system PLL
+    }
+    uint SYS_DIV at 0x40;
+    uint SYS_SELECTED at 0x44;
+    uint PERI_CTRL at 0x48 {    // the peripherals' clock
+        uint AUXSRC at 7:5;     // its source: 0 is the system clock
+        bool ENABLE at 11;
+    }
+    uint PERI_DIV at 0x4C;
+    uint ADC_CTRL at 0x6C {     // the converter's clock
+        uint AUXSRC at 7:5;     // its source: 0 is the USB PLL
+        bool ENABLE at 11;
+    }
+    uint RESUS_CTRL at 0x84;    // restarting the system clock if it stops
+}
+
+registers XOSC at 0x40048000 {
+    uint CTRL at 0x0;
+    uint STATUS at 0x4 {
+        bool STABLE at 31;      // the crystal is running and stable
+    }
+    uint STARTUP at 0xC;        // how long to wait for that, in 256 cycles of it
+}
+
+// A PLL: there are two, and the system clock comes from the first.
+registers Pll {
+    uint CS at 0x0 {
+        uint REFDIV at 5:0;     // the input's divider
+        bool LOCK at 31;
+    }
+    uint PWR at 0x4 {           // 1 turns the part off
+        bool PD at 0;           // all of it
+        bool POSTDIVPD at 3;    // the output dividers
+        bool VCOPD at 5;        // the oscillator
+    }
+    uint FBDIV at 0x8;          // the multiplier
+    uint PRIM at 0xC {          // the two output dividers
+        uint POSTDIV2 at 14:12;
+        uint POSTDIV1 at 18:16;
+    }
+}
+
+Pll PLL_SYS at 0x40050000;
+Pll PLL_USB at 0x40058000;
+
+// A tick: there is one for each device that counts time.
+registers Tick {
+    uint CTRL at 0x0 {
+        bool ENABLE at 0;       // the tick runs
+    }
+    uint CYCLES at 0x4;             // one tick every so many cycles of the reference clock
+}
+
+Tick TICK_TIMER0 at 0x40108018;
+Tick TICK_WATCHDOG at 0x40108030;
+
+registers WATCHDOG at 0x400D8000 {
+    uint CTRL at 0x0 {
+        uint PAUSE at 26:24;    // it stops while a debugger has the chip
+        bool ENABLE at 30;      // it counts
+    }
+    uint LOAD at 0x4;           // ticks (microseconds) until it restarts the chip
+    uint REASON at 0x8 {
+        bool TIMER at 0;        // the last restart was the watchdog's
+    }
+    uint[8] SCRATCH at 0xC;     // eight words a restart leaves alone
+}
+
+registers PSM at 0x40018000 {
+    uint FRCE_OFF at 0x4;       // the parts held in reset, one bit a part
+    uint WDSEL at 0x8;          // what a watchdog restart resets, one bit a part
+}
+// The same registers where a write sets the bits written 1, and where it
+// clears them.
+registers PSM_SET at 0x4001A000 {
+    uint FRCE_OFF at 0x4;
+}
+registers PSM_CLR at 0x4001B000 {
+    uint FRCE_OFF at 0x4;
+}
+const uint PsmCore1 = 1 << 24;  // the second core
+
+// The devices a pin can belong to.
+enum PinFunction : byte { Spi = 1, Uart = 2, I2c = 3, Pwm = 4, Sio = 5, Pio0 = 6, Pio1 = 7, Pio2 = 8, None = 31 }
+
+// What a pin is used for: there are 48, and the Pico 2 W's chip has 0 to 29.
+const int Pins = 48;
+
+registers IoPin {
+    uint STATUS at 0x0 {
+        bool INFROMPAD at 17;   // what the pin reads
+    }
+    uint CTRL at 0x4 {
+        PinFunction FUNCSEL at 4:0;     // which device has the pin
+        uint OUTOVER at 13:12;          // what it drives: 0 the device's, 1 its opposite, 2 low, 3 high
+        uint OEOVER at 15:14;           // whether it drives: 0 the device says, 2 never, 3 always
+        uint INOVER at 17:16;           // what devices read of it: 0 the pin, 1 its opposite, 2 low, 3 high
+    }
+}
+
+registers IO_BANK0 at 0x40028000 {
+    IoPin[48] GPIO at 0x000;
+    // Four bits a pin, eight pins a register: the pin is low, is high, fell,
+    // rose. INTR is what happened, and a 1 written to "fell" or "rose" takes
+    // it back; INTE is which of them interrupt; INTS is the two together.
+    uint[6] INTR at 0x230;
+    uint[6] PROC0_INTE at 0x248;
+    uint[6] PROC0_INTS at 0x278;
+}
+
+// The pins' electrical side.
+registers PADS_BANK0 at 0x40038000 {
+    uint[48] GPIO at 0x4 {
+        bool SLEWFAST at 0;     // its edges as fast as they go
+        bool SCHMITT at 1;      // its input with hysteresis
+        bool PDE at 2;          // pulled down
+        bool PUE at 3;          // pulled up
+        uint DRIVE at 5:4;      // its strength: 0 is 2 mA, 1 4 mA, 2 8 mA, 3 12 mA
+        bool IE at 6;           // input on
+        bool OD at 7;           // output off
+        bool ISO at 8;          // cut off from the pin
+    }
+}
+
+// The pins as the program drives and reads them: one bit a pin, pins 32
+// and up in the registers named HI. SET, CLR and XOR change the pins whose
+// bit is written 1, in one write.
+registers SIO at 0xD0000000 {
+    uint CPUID at 0x00;         // 0 read on the first core, 1 on the second
+    uint GPIO_IN at 0x04;
+    uint GPIO_HI_IN at 0x08;
+    uint GPIO_OUT at 0x10;
+    uint GPIO_HI_OUT at 0x14;
+    uint GPIO_OUT_SET at 0x18;
+    uint GPIO_HI_OUT_SET at 0x1C;
+    uint GPIO_OUT_CLR at 0x20;
+    uint GPIO_HI_OUT_CLR at 0x24;
+    uint GPIO_OUT_XOR at 0x28;
+    uint GPIO_HI_OUT_XOR at 0x2C;
+    uint GPIO_OE at 0x30;       // which pins drive
+    uint GPIO_HI_OE at 0x34;
+    uint GPIO_OE_SET at 0x38;
+    uint GPIO_HI_OE_SET at 0x3C;
+    uint GPIO_OE_CLR at 0x40;
+    uint GPIO_HI_OE_CLR at 0x44;
+    // Words from one core to the other, four waiting at most each way.
+    uint FIFO_ST at 0x50 {
+        bool VLD at 0;          // a word from the other core waits
+        bool RDY at 1;          // there is room for one to it
+        bool WOF at 2;          // one was written with no room; a 1 written clears it
+        bool ROE at 3;          // one was read with none waiting; the same
+    }
+    uint FIFO_WR at 0x54;
+    uint FIFO_RD at 0x58;
+    uint DOORBELL_OUT_SET at 0x180;     // a 1 written rings at the other core (IrqDoorbell there)
+    uint DOORBELL_IN_CLR at 0x18C;      // a 1 written stops this core's ringing
+}
+
+// A UART (ARM's PL011): there are two.
+registers Uart {
+    uint DR at 0x00;            // a byte to send, or the one that arrived first
+    uint RSR at 0x04;           // what went wrong with it; any write takes that back
+    uint FR at 0x18 {
+        bool BUSY at 3;         // still sending
+        bool RXFE at 4;         // nothing has arrived
+        bool TXFF at 5;         // no room for another byte
+    }
+    uint IBRD at 0x24;          // the baud rate's divider: whole part
+    uint FBRD at 0x28;          // and 64ths
+    uint LCR_H at 0x2C {
+        bool PEN at 1;          // a check bit with each byte
+        bool EPS at 2;          // an even one
+        bool STP2 at 3;         // two stop bits
+        bool FEN at 4;          // the queues on
+        uint WLEN at 6:5;       // bits in a byte, less 5
+    }
+    uint CR at 0x30 {
+        bool UARTEN at 0;
+        bool LBE at 7;          // what it sends is what it receives, inside the chip
+        bool TXE at 8;          // it sends
+        bool RXE at 9;          // it receives
+    }
+    uint IFLS at 0x34;          // how full the queues are when they ask: 0 is an eighth
+    uint IMSC at 0x38;          // which of the bits below interrupt
+    uint RIS at 0x3C;           // 4: bytes arrived; 6: and no more for 32 bits; 7 to 10: framing, parity, break, overrun
+    uint ICR at 0x44;           // a 1 takes that bit back
+}
+
+Uart UART0 at 0x40070000;
+Uart UART1 at 0x40078000;
+
+// The first PWM counter of twelve: a 16-bit count at the processor's clock.
+registers PWM at 0x400A8000 {
+    uint CSR at 0x00;           // bit 0: it counts
+    uint DIV at 0x04;           // counts once every so many cycles, in 16ths
+    uint CTR at 0x08;           // the count
+    uint TOP at 0x10;           // the count after which it starts again from 0: a wrap
+    uint INTR at 0xF4;          // bit 0: counter 0 wrapped; writing 1 takes it back
+    uint INTE at 0xF8;          // bit 0: counter 0's wrap interrupts
+    uint INTF at 0xFC;          // bit 0: interrupts as if it had wrapped, until taken back
+}
+
+// The flash's interface: what turns reads of 0x10000000 and up into reads
+// of the flash chip, and a direct mode for talking to the chip by hand.
+registers QMI at 0x400D0000 {
+    uint DIRECT_CSR at 0x00 {
+        bool EN at 0;           // direct mode
+        bool BUSY at 1;
+        bool AUTO_CS0N at 6;    // the chip is selected for as long as there is something to send
+        uint CLKDIV at 29:22;
+    }
+    uint DIRECT_TX at 0x04;
+    uint DIRECT_RX at 0x08;
+    uint M0_TIMING at 0x0C;
+    uint M0_RFMT at 0x10;       // how a read is sent: which parts, on how many wires
+    uint M0_RCMD at 0x14;       // the read's command and mode bytes
+}
+
+registers PADS_QSPI at 0x40040000 {
+    uint SCLK at 0x04 {
+        bool SLEWFAST at 0;
+        uint DRIVE at 5:4;      // the pin's strength: 2 is 8 mA
+    }
+    uint[4] SD at 0x08 {        // the four data pins
+        bool SCHMITT at 1;
+    }
+}
+
+// Flash again, read around the cache.
+registers FLASH_UNCACHED at 0x14000000 {
+    byte First at 0;
+}
+
+// What was printed, where Finish and picotool find it.
+registers CONSOLE at ConsoleRam {
+    uint Mark at 0;
+    uint Length at 4;
+    byte[8184] Text at 8;
+}
+
+// The boot ROM's routines, by their two letters.
+extern uint Rom(uint code, uint a, uint b, uint c, uint d);
+
+// The compiler's own, about the cores.
+extern int Cores();         // how many the program's tasks run on: 2 when a task names its core ([Core(1)])
+extern int ThisCore();          // the one this runs on: 0, or 1
+extern void LockDrop();     // gives up the lock `atomic` holds in a program on two
+
+static bool clockOk;
+static uint printed;
+static bool finishing;
+
+// Whether Boot reached 150 MHz. If not, the processor is on whatever the
+// boot ROM left it, and ClockHz is wrong.
+static bool ClockOk() {
+    return clockOk;
+}
+
+// ---- the guard ----
+
+// If the program is still running after ms milliseconds (16000 at most),
+// the chip restarts in its boot ROM's USB mode. Calling it again starts the
+// wait again.
+static void Guard(uint ms) {
+    WATCHDOG.CTRL.ENABLE = false;
+    TICK_WATCHDOG.CYCLES = 12;
+    TICK_WATCHDOG.CTRL.Write(ENABLE: true);
+    PSM.WDSEL |= 0x01FFFFF3;                // a restart resets all but the two oscillators
+    WATCHDOG.CTRL.PAUSE = 0;
+    WATCHDOG.SCRATCH[0] = ConsoleMark;      // Boot finds this after the restart
+    WATCHDOG.LOAD = (ms > 16000 ? 16000 : ms) * 1000;
+    WATCHDOG.CTRL.ENABLE = true;
+}
+
+static void GuardOff() {
+    WATCHDOG.CTRL.ENABLE = false;
+    WATCHDOG.SCRATCH[0] = 0;
+}
+
+// Restarts the chip in its boot ROM's USB mode: a drive to copy a program
+// to, and what picotool talks to.
+static void UsbMode() {
+    WATCHDOG.CTRL.ENABLE = false;
+    WATCHDOG.SCRATCH[0] = 0;
+    TICK_WATCHDOG.CYCLES = 12;              // the ROM restarts through the watchdog
+    TICK_WATCHDOG.CTRL.Write(ENABLE: true);
+    uint r = Rom(0x4252, 0x102, 10, 0, 0);  // 'RB': reboot, to USB mode, and don't come back
+    while (true) { }
+}
+
+// ---- flash ----
+
+[Ram]
+static void FlashWait() {
+    while (QMI.DIRECT_CSR.BUSY) { }
+}
+
+[Ram]
+static uint FlashStatus(uint command) {
+    QMI.DIRECT_TX = command;
+    QMI.DIRECT_TX = command;
+    FlashWait();
+    uint first = QMI.DIRECT_RX;
+    return QMI.DIRECT_RX;
+}
+
+// Reads of flash at full speed: four wires, and no command byte after the
+// first read. The boot ROM leaves the slowest read every flash chip knows.
+// While this runs flash can't be read, which is why it is in RAM.
+[Ram]
+static void FlashFast() {
+    PADS_QSPI.SCLK.Write(DRIVE: 2, SLEWFAST: true);
+    PADS_QSPI.SD[0].SCHMITT = false;
+    PADS_QSPI.SD[1].SCHMITT = false;
+    PADS_QSPI.SD[2].SCHMITT = false;
+    PADS_QSPI.SD[3].SCHMITT = false;
+    QMI.DIRECT_CSR.Write(CLKDIV: 30, AUTO_CS0N: true, EN: true);
+    FlashWait();
+    if (FlashStatus(0x35) != 0x02) {
+        // The chip's own switch for four wires, which it keeps when off.
+        QMI.DIRECT_TX = 0x06;
+        FlashWait();
+        uint r = QMI.DIRECT_RX;
+        QMI.DIRECT_TX = 0x01;
+        QMI.DIRECT_TX = 0;
+        QMI.DIRECT_TX = 0x02;
+        FlashWait();
+        r = QMI.DIRECT_RX;
+        r = QMI.DIRECT_RX;
+        r = QMI.DIRECT_RX;
+        while ((FlashStatus(0x05) & 1) != 0) { }
+    }
+    QMI.DIRECT_CSR.Write(CLKDIV: 30, AUTO_CS0N: true);
+    QMI.M0_TIMING = (1 << 30) | (2 << 8) | 2;
+    QMI.M0_RCMD = 0xEB | (0xA0 << 8);
+    uint format = (2 << 2) | (2 << 4) | (2 << 6) | (2 << 8) | (1 << 12) | (2 << 14) | (4 << 16);
+    QMI.M0_RFMT = format;
+    byte first = FLASH_UNCACHED.First;      // one read with the command, and none after it
+    QMI.M0_RFMT = format & 0xFFFFEFFF;
+}
+
+// Erases bytes of flash from the offset at (whole 4 KB sectors) and writes
+// them from memory at from, with the boot ROM's routines. Interrupts must
+// be off: a handler is in flash.
+[Ram]
+static void FlashWrite(uint at, uint from, uint bytes) {
+    uint r = Rom(0x4649, 0, 0, 0, 0);       // 'IF': the flash's pins
+    r = Rom(0x5845, 0, 0, 0, 0);            // 'EX': out of reading mode
+    r = Rom(0x4552, at, bytes, 0x10000, 0xD8);  // 'RE': erase
+    r = Rom(0x5052, at, from, bytes, 0);    // 'RP': program
+    r = Rom(0x4346, 0, 0, 0, 0);            // 'FC': forget what the cache holds
+    FlashFast();
+}
+
+// ---- the console ----
+
+static void ConsoleOn() {
+    printed = 0;
+    CONSOLE.Mark = ConsoleMark;
+    CONSOLE.Length = 0;
+    PinTo(0, PinFunction.Uart);
+    PinTo(1, PinFunction.Uart);
+    UART0.IBRD = 81;            // 150 MHz / (16 x 115200) = 81 and 24/64
+    UART0.FBRD = 24;
+    UART0.LCR_H.Write(WLEN: 3, FEN: true);// 8 bits, no parity, the queues on
+    UART0.CR.Write(UARTEN: true, TXE: true, RXE: true);
+}
+
+// Writes count bytes of s, from s[start] on: out of the pin, and into the
+// kept text while there is room.
+static void Write(in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length
+    requires start + count <= s.Length
+{
+    for (int i = start; i < start + count; i++) {
+        while (UART0.FR.TXFF) { }
+        UART0.DR = s[i];
+        // A handler or another task may print in the middle of this.
+        atomic {
+            if (printed < ConsoleSize) {
+                CONSOLE.Text[printed] = s[i];
+                printed++;
+            }
+        }
+    }
+    atomic { CONSOLE.Length = printed; }
+}
+
+// Stores what was printed in flash, for picotool.
+static void ConsoleSave() {
+    InterruptsOff();
+    FlashWrite(ConsoleFlash, ConsoleRam, 8192);
+}
+
+// The end of a program that has nothing left to do, and what the startup
+// code calls when Main returns: the console goes to flash and the chip to
+// its USB mode, ready for picotool and the next program. (A program that is
+// to go on handling interrupts after its setup keeps Main from returning:
+// `while (true) Wait();`. Until it calls Finish, only the button brings such
+// a Pico back.) If storing the console itself fails, the second time here
+// skips it.
+static void Finish() {
+    Guard(4000);
+    if (Cores() > 1) Alone();
+    if (!finishing) {
+        finishing = true;
+        while (UART0.FR.BUSY) { }
+        ConsoleSave();
+    }
+    UsbMode();
+}
+
+// In a program whose tasks run on both cores the end is the first core's
+// to make, with the second stopped: flash can't be written while a core
+// runs from it. The second core, here, gives up the lock `atomic` holds,
+// sends the first a word (its handler for that ends the program:
+// clanker/lib/chips/rp2350/cores.clank) and does nothing more. The first
+// waits for the lock, so the second is not in the middle of anything
+// shared, and puts it through its reset: it is then back in the boot
+// ROM, waiting to be started, and runs nothing from flash.
+//
+// The reset is a pulse, and must be: the bit is not left set. It outlasts
+// a restart of the chip, and the boot ROM of the first RP2350s (A2) stops
+// for good, before its USB mode, when it finds the register other than
+// it expects. A Pico left like that needs its power taken away.
+static void Alone() {
+    InterruptsOff();
+    if (ThisCore() != 0) {
+        LockDrop();
+        SIO.FIFO_WR = 1;
+        while (true) { }
+    }
+    SecondToRom();
+}
+
+static void SecondToRom() {
+    PSM_SET.FRCE_OFF = PsmCore1;
+    while ((PSM.FRCE_OFF & PsmCore1) == 0) { }
+    PSM_CLR.FRCE_OFF = PsmCore1;
+    while ((PSM.FRCE_OFF & PsmCore1) != 0) { }
+}
+
+// The line number in what a failed check prints (Console.StopAt). Through
+// PrintLong, which a program that prints a number has already.
+static void StopLine(int line) { PrintLong(line); }
+
+// PrintInt and PrintUInt go through PrintLong too (Console): a firmware
+// that prints whole numbers then carries one routine for them, not one
+// for 32 bits and one for 64.
+const bool DecimalsByLong = true;
+
+// What a core does before it says why the program stops (print.clank's
+// StopAt, Fault), in a program on both cores: the other says and does no
+// more, so the two don't print into each other. The first core puts the
+// second through its reset. The second can't do that to the first, which
+// has to write the console to flash at the end: it gives up the lock and
+// sends the first a 2, and the first's handler for that
+// (clanker/lib/chips/rp2350/cores.clank) answers and stands still until the
+// word that ends the program comes. A first core that does not answer
+// in a tenth of a second is not waited for.
+static void OtherStill() {
+    InterruptsOff();
+    if (ThisCore() == 0) {
+        SecondToRom();
+        return;
+    }
+    LockDrop();
+    while (SIO.FIFO_ST.VLD) { uint old = SIO.FIFO_RD; }
+    SIO.FIFO_WR = 2;
+    uint until = Micros() + 100000;
+    while (!SIO.FIFO_ST.VLD && (int)(until - Micros()) > 0) { }
+}
+
+// Where Fault ends: the same, so that a Pico with no probe says what
+// happened and takes a new program.
+static void Halt() {
+    Finish();
+}
+
+// ---- the clock ----
+
+// The 12 MHz crystal, times 125, divided by 5 and by 2: 150 MHz for the
+// processor and the peripherals. Each wait gives up after a while.
+static bool ClockTo150MHz() {
+    CLOCKS.RESUS_CTRL = 0;
+    XOSC.CTRL = 0xAA0;                      // a crystal of 1 to 15 MHz
+    XOSC.STARTUP = 282;
+    XOSC.CTRL |= 0xFAB000;
+    for (int n = 0; n < 1000000 && !XOSC.STATUS.STABLE; n++) { }
+    if (!XOSC.STATUS.STABLE) return false;
+
+    // Both clocks back on the sources they start with while the PLL changes.
+    CLOCKS.SYS_CTRL.SRC = 0;
+    for (int n = 0; n < 100000 && CLOCKS.SYS_SELECTED != 1; n++) { }
+    CLOCKS.REF_CTRL.SRC = 0;
+    for (int n = 0; n < 100000 && CLOCKS.REF_SELECTED != 1; n++) { }
+
+    RESETS.RESET.PLL_SYS = true;
+    RESETS.RESET.PLL_SYS = false;
+    for (int n = 0; n < 100000 && !RESETS.DONE.PLL_SYS; n++) { }
+    PLL_SYS.CS.Write(REFDIV: 1);
+    PLL_SYS.FBDIV = 125;
+    PLL_SYS.PWR.Update(PD: false, VCOPD: false);
+    for (int n = 0; n < 1000000 && !PLL_SYS.CS.LOCK; n++) { }
+    if (!PLL_SYS.CS.LOCK) return false;
+    PLL_SYS.PRIM.Write(POSTDIV1: 5, POSTDIV2: 2);
+    PLL_SYS.PWR.POSTDIVPD = false;
+
+    // The reference clock from the crystal, the system clock from the PLL.
+    CLOCKS.REF_CTRL.SRC = 2;
+    for (int n = 0; n < 100000 && (CLOCKS.REF_SELECTED & 4) == 0; n++) { }
+    CLOCKS.REF_DIV = 0x10000;
+    CLOCKS.SYS_CTRL.AUXSRC = 0;
+    CLOCKS.SYS_CTRL.SRC = 1;
+    for (int n = 0; n < 100000 && (CLOCKS.SYS_SELECTED & 2) == 0; n++) { }
+    if ((CLOCKS.SYS_SELECTED & 2) == 0) return false;
+    CLOCKS.SYS_DIV = 0x10000;
+
+    // The peripherals' clock: the system clock.
+    CLOCKS.PERI_CTRL.ENABLE = false;
+    for (int n = 0; n < 16; n++) { uint settle = CLOCKS.PERI_CTRL; }
+    CLOCKS.PERI_CTRL.AUXSRC = 0;
+    CLOCKS.PERI_CTRL.ENABLE = true;
+    CLOCKS.PERI_DIV = 0x10000;
+
+    // One tick a microsecond for the timer and the watchdog.
+    TICK_TIMER0.CYCLES = 12;
+    TICK_TIMER0.CTRL.Write(ENABLE: true);
+    TICK_WATCHDOG.CYCLES = 12;
+    TICK_WATCHDOG.CTRL.Write(ENABLE: true);
+    return true;
+}
+
+// What the startup code calls before Main.
+static void Boot() {
+    // A restart the guard made: the program hung. What it had printed is
+    // still in RAM, which a restart leaves alone: it goes to flash, and the
+    // chip where a new program can be loaded. If storing it hangs as well,
+    // the next time through here skips it.
+    uint why = WATCHDOG.SCRATCH[0];
+    if (WATCHDOG.REASON.TIMER && (why == ConsoleMark || why == ConsoleMark + 1)) {
+        if (why == ConsoleMark && CONSOLE.Mark == ConsoleMark && CONSOLE.Length <= ConsoleSize) {
+            Guard(4000);
+            WATCHDOG.SCRATCH[0] = ConsoleMark + 1;
+            FlashWrite(ConsoleFlash, ConsoleRam, 8192);
+        }
+        UsbMode();
+    }
+    Guard(3000);
+
+    // Every block to its starting state but flash's pins, the PLLs, USB and
+    // the system's settings; then out of reset, all that need no clock from
+    // below.
+    RESETS.RESET |= 0x0FEF3B7F;
+    RESETS.RESET &= 0xFC0C0009;
+    for (int n = 0; n < 1000000 && (RESETS.DONE & 0x03F3FFF6) != 0x03F3FFF6; n++) { }
+
+    FlashFast();
+    clockOk = ClockTo150MHz();
+    RESETS.RESET = 0;
+    for (int n = 0; n < 1000000 && (RESETS.DONE & 0x1FFFFFFF) != 0x1FFFFFFF; n++) { }
+
+    ConsoleOn();
+    CycleCounterOn();
+    GuardOff();
+}

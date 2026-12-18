@@ -1,0 +1,198 @@
+// A connection to a server, as the library's clients use one: plain TCP,
+// or TLS on TCP, connection by connection. The other file that says Stream
+// (stream.clank) has the same functions for TCP alone; a program adds this
+// one with the TLS files: tls.clank and what it uses, tls_tcp.clank,
+// random.clank and the chip's random source.
+//
+//     Mqtt.Secure("broker.example.com");      // its connections from now on: TLS, to that server
+//     Mqtt.Connect(address, 8883, "kitchen-1", 60);
+//     Http.Get("https://example.com/status");  // https: TLS, the URL's host
+//     ... Net.Poll(ms); Mqtt.Poll(); Http.Poll(); ...
+//     if (Tls.Checking()) Tls.Check(Roots, Roots.Length, seconds);   // the program's roots, its time
+//
+// One TLS connection at a time (tls.clank keeps one): Open refuses a second
+// while the first is up, and until its owner has let it go (Free), so that
+// a socket number a client still holds is never given to another. The
+// handshake waits for the program to check the server's chain (Tls.Check,
+// with its roots and the time, which only it has); its 64 random bytes come
+// from Crypto.Random. What is sent goes into records as it is given: Send
+// seals what SendMore gave before it and itself into one record, and the
+// record goes to TCP at once. A TLS connection that ends any way but
+// close_notify is over as a reset is (Why: Reset; TimedOut and Refused as
+// TCP's); Tls.Why() says how.
+
+namespace Stream;
+
+static int secured = -1;                // the TLS connection's socket, until its owner frees it
+const int GatherRoom = 4074;            // a record's most here: Tls.OutRoom - Tls.Overhead
+static byte[GatherRoom] gather;         // what SendMore gave, for the next Send's record
+static int gathered;
+
+// A connection to address and port: plain TCP when count is 0, else TLS
+// to the server called name[at .. at + count] (its certificate must be for
+// that name, and the server is told it). -1: no socket free; a name TLS
+// doesn't take; the last TLS connection still held; the chip's random
+// source failing.
+static int Open(uint address, uint port, in byte[] name, int at, int count)
+    requires 1 <= port && port <= 65535
+    requires 0 <= at && at <= name.Length && 0 <= count && count <= name.Length && at + count <= name.Length
+{
+    if (count == 0) return Net.TcpConnect(address, port);
+    if (secured >= 0) return -1;
+    byte[64] r;
+    bool ok = Crypto.Random(ref r, 0, 64) && Tls.Connect(address, port, name, at, count, r, 0);
+    for (int i = 0; i < 64; i++) r[i] = 0;
+    if (!ok) return -1;
+    secured = Tls.sock;
+    gathered = 0;
+    return secured;
+}
+
+// Whether c is the TLS connection.
+static bool Secure(int c) {
+    return c >= 0 && c == secured;
+}
+
+static bool Up(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    if (c != secured) return Net.TcpConnected(c);
+    return Tls.sock == c && Tls.State() == Tls.Status.Open;
+}
+
+static Net.TcpEnd Why(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    if (c != secured) return Net.TcpWhy(c);
+    if (Tls.State() != Tls.Status.Closed) return Net.TcpEnd.Not;
+    Tls.Ending e = Tls.Why();
+    if (e == Tls.Ending.Closed) {
+        // close_notify: over once TCP is, or once TLS has let it go.
+        if (Tls.sock != c) return Net.TcpEnd.Closed;
+        return Net.TcpWhy(c);
+    }
+    if (e == Tls.Ending.TimedOut) return Net.TcpEnd.TimedOut;
+    if (e == Tls.Ending.Unreachable) return Net.TcpEnd.Refused;
+    return Net.TcpEnd.Reset;
+}
+
+static bool Ended(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    if (c != secured) return Net.TcpEnded(c);
+    return Tls.State() == Tls.Status.Closed;
+}
+
+static bool Gone(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    if (c != secured) return Net.TcpWhy(c) != Net.TcpEnd.Not || Net.TcpState(c) == Net.StTimeWait;
+    return Why(c) != Net.TcpEnd.Not;
+}
+
+static int Room(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    if (c != secured) return Net.TcpSendRoom(c);
+    if (Tls.sock != c) return 0;
+    int n = Tls.WriteRoom() - gathered;
+    return n < 0 ? 0 : n;
+}
+
+static int Send(int c, in byte[] data, int count)
+    requires 0 <= c && c < Net.TcpSockets
+    requires 0 <= count && count <= data.Length
+{
+    if (c != secured) return Net.TcpSend(c, data, count);
+    int n = Gather(c, data, count);
+    int g = gathered;
+    if (g > 0 && g <= GatherRoom) {
+        int took = Tls.Write(gather, 0, g);
+        // Room said what Write takes: it takes all of it.
+        if (took > 0 && took <= g) {
+            for (int i = took; i < g; i++) gather[i - took] = gather[i];
+            gathered = g - took;
+        }
+    }
+    if (Tls.sock == c) Tls.Push(c);
+    return n;
+}
+
+static int SendMore(int c, in byte[] data, int count)
+    requires 0 <= c && c < Net.TcpSockets
+    requires 0 <= count && count <= data.Length
+{
+    if (c != secured) return Net.TcpSendMore(c, data, count);
+    return Gather(c, data, count);
+}
+
+// What of data[0 .. count] fits, after what was gathered before: how many.
+static int Gather(int c, in byte[] data, int count)
+    requires 0 <= c && c < Net.TcpSockets
+    requires 0 <= count && count <= data.Length
+{
+    int n = Room(c);
+    if (n > count) n = count;
+    int g = gathered;
+    if (n <= 0 || n > data.Length || n > GatherRoom || g < 0 || g > GatherRoom - n) return 0;
+    for (int i = 0; i < n; i++) {
+        int k = g + i;
+        if (k < 0 || k >= GatherRoom) break;        // never
+        gather[k] = data[i];
+    }
+    gathered = g + n;
+    return n;
+}
+
+static int Receive(int c, ref byte[] data, int most)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    if (c != secured) return Net.TcpReceive(c, ref data, most);
+    return ReceiveAt(c, ref data, 0, most);
+}
+
+static int ReceiveAt(int c, ref byte[] data, int at, int most)
+    requires 0 <= c && c < Net.TcpSockets
+    requires 0 <= at && at <= data.Length
+{
+    if (c != secured) return Net.TcpReceiveAt(c, ref data, at, most);
+    if (most <= 0) return 0;
+    if (Tls.sock == c && Tls.Readable() == 0) Tls.Pull(c);
+    return Tls.Read(ref data, at, most);
+}
+
+static int Waiting(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    if (c != secured) return Net.TcpWaiting(c);
+    return Tls.Readable() + (Tls.sock == c ? Net.TcpWaiting(c) : 0);
+}
+
+// TLS: close_notify, then TCP closes once it has gone (tls_tcp.clank).
+static void Close(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    if (c != secured) {
+        Net.TcpClose(c);
+        return;
+    }
+    gathered = 0;
+    Tls.Close();
+    if (Tls.sock == c) Tls.Push(c);
+}
+
+static void Free(int c)
+    requires 0 <= c && c < Net.TcpSockets
+{
+    if (c != secured) {
+        Net.TcpFree(c);
+        return;
+    }
+    if (Tls.sock == c) Tls.Forget();
+    secured = -1;
+    gathered = 0;
+}
+
+static void Poll() {
+    if (secured >= 0) Tls.Poll();
+}

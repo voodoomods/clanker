@@ -1,0 +1,190 @@
+// DHCP: asks the network for this host's address, mask, gateway and name
+// server, and keeps the lease. Part of the library net.clank describes.
+//
+//     Net.DhcpStart();
+//     ... Net.Poll(ms) ...
+//     if (Net.DhcpBound()) ...            // Net.address and the rest are set
+//
+// It asks again by itself: after 2, 4, 8 and then every 16 seconds while
+// nobody answers, at half the lease's time to keep the address (the
+// server that gave it first, then anyone), and from the start if the
+// lease runs out or the server says no.
+
+namespace Net;
+
+const uint DhcpDiscover = 1;
+const uint DhcpOffer = 2;
+const uint DhcpRequest = 3;
+const uint DhcpAck = 5;
+const uint DhcpNak = 6;
+
+static byte dhcpState;          // 0 off, 1 looking for a server, 2 asking for the offered address,
+                                // 3 has it, 4 asking its server to keep it, 5 asking anyone
+static uint dhcpId;             // the number that ties answers to this host's questions
+static uint dhcpServer;
+static uint dhcpOffered;
+static uint dhcpNext;           // when to send again
+static uint dhcpTries;
+static uint dhcpFrom;           // when the lease began
+static uint dhcpRenew;          // milliseconds from then: ask the server,
+static uint dhcpRebind;         // ask anyone,
+static uint dhcpEnd;            // the address is no longer this host's
+
+static void DhcpStart() {
+    dhcpState = 1;
+    dhcpId = Random();
+    dhcpTries = 0;
+    dhcpNext = now;
+    Configure(0, 0, 0);
+}
+
+static void DhcpStop() {
+    dhcpState = 0;
+}
+
+static bool DhcpBound() {
+    return dhcpState >= 3;
+}
+
+// The message this state sends: a DISCOVER, or a REQUEST.
+static void DhcpSend() {
+    const int At = UdpDataAt;
+    for (int k = 0; k < 300; k++) tx[At + k] = 0;
+    tx[At] = 1;                 // a question
+    tx[At + 1] = 1;             // Ethernet,
+    tx[At + 2] = 6;             // whose addresses are six bytes
+    Put32(ref tx, At + 4, dhcpId);
+    bool mine = dhcpState >= 3;         // the address is this host's: it asks from it
+    if (mine) Put32(ref tx, At + 12, address);
+    for (int k = 0; k < 6; k++) tx[At + 28 + k] = mac[k];
+    Put32(ref tx, At + 236, 0x63825363);
+    int o = At + 240;
+    tx[o] = 53;
+    tx[o + 1] = 1;
+    tx[o + 2] = dhcpState == 1 ? (byte)DhcpDiscover : (byte)DhcpRequest;
+    o += 3;
+    tx[o] = 61;
+    tx[o + 1] = 7;
+    tx[o + 2] = 1;
+    for (int k = 0; k < 6; k++) tx[o + 3 + k] = mac[k];
+    o += 9;
+    if (dhcpState == 2) {
+        tx[o] = 50;
+        tx[o + 1] = 4;
+        Put32(ref tx, o + 2, dhcpOffered);
+        tx[o + 6] = 54;
+        tx[o + 7] = 4;
+        Put32(ref tx, o + 8, dhcpServer);
+        o += 12;
+    }
+    tx[o] = 55;                 // what this host wants to be told
+    tx[o + 1] = 6;
+    tx[o + 2] = 1;
+    tx[o + 3] = 3;
+    tx[o + 4] = 6;
+    tx[o + 5] = 51;
+    tx[o + 6] = 58;
+    tx[o + 7] = 59;
+    tx[o + 8] = 255;
+    uint to = dhcpState == 4 ? dhcpServer : Everyone;
+    if (!Route(to)) return;     // its link address is asked for; the next time round sends
+    UdpOut(mine ? address : 0, 68, to, 67, 300);
+}
+
+static void DhcpIn(in byte[] frame, int at, int count)
+    requires 0 <= at && at <= frame.Length
+    requires 0 <= count && count <= frame.Length
+    requires at + count <= frame.Length
+{
+    if (count < 240 || frame[at] != 2 || Get32(frame, at + 4) != dhcpId || Get32(frame, at + 236) != 0x63825363) return;
+    for (int k = 0; k < 6; k++) {
+        if (frame[at + 28 + k] != mac[k]) return;
+    }
+    uint yours = Get32(frame, at + 16);
+    uint type = 0;
+    uint server = 0;
+    uint theMask = 0;
+    uint router = 0;
+    uint names = 0;
+    uint lease = 0;
+    uint renew = 0;
+    uint rebind = 0;
+    int o = at + 240;
+    int end = at + count;
+    while (o < end) {
+        uint code = frame[o];
+        if (code == 255) break;
+        if (code == 0) {
+            o++;
+            continue;
+        }
+        if (o + 1 >= end) return;
+        int n = frame[o + 1];
+        int v = o + 2;
+        if (v + n > end) return;
+        if (code == 53 && n == 1) type = frame[v];
+        else if (n >= 4) {
+            uint value = Get32(frame, v);
+            if (code == 1) theMask = value;
+            else if (code == 3) router = value;
+            else if (code == 6) names = value;
+            else if (code == 51) lease = value;
+            else if (code == 54) server = value;
+            else if (code == 58) renew = value;
+            else if (code == 59) rebind = value;
+        }
+        o = v + n;
+    }
+    if (dhcpState == 1 && type == DhcpOffer && yours != 0 && server != 0) {
+        dhcpOffered = yours;
+        dhcpServer = server;
+        dhcpState = 2;
+        dhcpTries = 0;
+        dhcpNext = now + 2000;
+        DhcpSend();
+    } else if (dhcpState != 1 && type == DhcpAck && yours != 0) {
+        // Seconds, kept as milliseconds: no longer than 23 days.
+        if (lease == 0 || lease > 2000000) lease = 2000000;
+        if (renew == 0 || renew >= lease) renew = lease / 2;
+        if (rebind <= renew || rebind >= lease) rebind = lease / 8 * 7;
+        dhcpFrom = now;
+        dhcpRenew = renew * 1000;
+        dhcpRebind = rebind * 1000;
+        dhcpEnd = lease * 1000;
+        if (server != 0) dhcpServer = server;
+        Configure(yours, theMask, router);
+        if (names != 0) dnsServer = names;
+        dhcpState = 3;
+    } else if (dhcpState != 1 && type == DhcpNak) {
+        DhcpStart();
+    }
+}
+
+static void DhcpPoll() {
+    if (dhcpState == 0) return;
+    if (dhcpState >= 3) {
+        uint held = now - dhcpFrom;
+        if (held >= dhcpEnd) {
+            DhcpStart();
+        } else if (dhcpState == 3 && held >= dhcpRenew) {
+            dhcpState = 4;
+            dhcpId = Random();
+            dhcpNext = now;
+        } else if (dhcpState == 4 && held >= dhcpRebind) {
+            dhcpState = 5;
+            dhcpNext = now;
+        }
+        if (dhcpState == 3) return;
+    }
+    if (!Due(dhcpNext)) return;
+    if (dhcpState == 2 && dhcpTries >= 4) {
+        dhcpState = 1;          // the server that offered has gone quiet: from the start
+        dhcpTries = 0;
+        dhcpId = Random();
+    }
+    uint wait = 10000;
+    if (dhcpState < 4) wait = (uint)2000 << (dhcpTries < 3 ? dhcpTries : 3);
+    dhcpTries++;
+    dhcpNext = now + wait;
+    DhcpSend();
+}

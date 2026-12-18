@@ -1,0 +1,346 @@
+{
+ "gpu": "sm_75",
+ "kernels": [
+  {
+   "name": "Rows",
+   "group": [
+    32
+   ],
+   "params": [
+    {
+     "name": "cols",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "m",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "x",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "y",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Strips",
+   "group": [
+    32
+   ],
+   "params": [
+    {
+     "name": "cols",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "m",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "x",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "y",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Proven",
+   "group": [
+    32
+   ],
+   "params": [
+    {
+     "name": "cols",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "blocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "m",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "x",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "y",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Eight",
+   "group": [
+    32
+   ],
+   "params": [
+    {
+     "name": "cols",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "blocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "m",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "x",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "y",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Sliced",
+   "group": [
+    32,
+    1
+   ],
+   "params": [
+    {
+     "name": "cols",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "blocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "m",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "x",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Whole",
+   "group": [
+    64
+   ],
+   "params": [
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "y",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Pack",
+   "group": [
+    32,
+    1
+   ],
+   "params": [
+    {
+     "name": "cols",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "blocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "m",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "x8",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  }
+ ],
+ "places": [
+  [
+   "matvec.clank",
+   17,
+   1
+  ],
+  [
+   "matvec.clank",
+   14,
+   3
+  ],
+  [
+   "matvec.clank",
+   26,
+   1
+  ],
+  [
+   "matvec.clank",
+   23,
+   3
+  ],
+  [
+   "matvec.clank",
+   34,
+   3
+  ],
+  [
+   "matvec.clank",
+   50,
+   3
+  ],
+  [
+   "matvec.clank",
+   71,
+   3
+  ],
+  [
+   "matvec.clank",
+   94,
+   3
+  ],
+  [
+   "matvec.clank",
+   128,
+   1
+  ],
+  [
+   "matvec.clank",
+   106,
+   3
+  ]
+ ]
+}

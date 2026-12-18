@@ -1,0 +1,161 @@
+// Time on the nRF52840: a count of microseconds since Boot, 64 bits wide,
+// and an alarm.
+//
+// Timer 0 counts microseconds, 32 bits of them. Each time it starts again
+// from 0 the chip itself tells timer 2 to count one (the event of the
+// first, wired to the task of the second: PPI's channel 19), so the upper
+// half needs no interrupt and is right however long interrupts are off.
+// The alarm is timer 1. Timer 0's third and fourth compares are the
+// guard's (chip.clank) and tasks' sleeps' (tasks.clank).
+namespace Chip;
+using Core;
+
+registers Timer {
+    uint START at 0x000;
+    uint STOP at 0x004;
+    uint COUNT at 0x008;        // one more, for a timer that counts what it is told to
+    uint CLEAR at 0x00C;
+    uint[6] CAPTURE at 0x040;   // a 1 written: the count is copied to the CC of that number
+    uint[6] COMPARE at 0x140;   // 1 once the count was that CC; written 0 to take it back
+    uint SHORTS at 0x200;       // bit n: when COMPARE[n] comes the count starts from 0; bit 8 + n: it stops
+    uint INTENSET at 0x304;     // bit 16 + n: COMPARE[n] interrupts
+    uint INTENCLR at 0x308;
+    uint MODE at 0x504;         // 0 it counts time, 2 it counts its COUNT task
+    uint BITMODE at 0x508;      // 3: 32 bits
+    uint PRESCALER at 0x510;    // 16 MHz halved this many times
+    uint[6] CC at 0x540;
+}
+Timer TIMER0 at 0x40008000;
+Timer TIMER1 at 0x40009000;
+Timer TIMER2 at 0x4000A000;
+Timer TIMER3 at 0x4001A000;
+Timer TIMER4 at 0x4001B000;
+
+// The chip's wiring of one block's event to another's task: 20 channels
+// a program can set, each the address of an event and of a task.
+registers PPI at 0x4001F000 {
+    uint CHEN at 0x500;         // bit n: channel n is on
+    uint CHENSET at 0x504;
+    uint CHENCLR at 0x508;
+    uint[40] CH at 0x510;       // channel n's event at 2n, its task at 2n + 1
+    uint[6] CHG at 0x800;       // group n's channels; its task at 8n + 4 turns them all off
+    uint[32] FORK at 0x910;     // channel n's second task
+}
+
+// Microseconds since Boot, 32 bits of them: the count starts again from 0
+// every 71 minutes 35 seconds, and the difference of two readings is
+// right for spans up to that.
+static uint Micros() {
+    TIMER0.CAPTURE[0] = 1;
+    return TIMER0.CC[0];
+}
+
+// What Boot calls. Timer 0 is two microseconds in before the wire to
+// timer 2 is on, so its start from 0 is not counted as a time around.
+static void TimeOn() {
+    PPI.CHENCLR = 0x00080000;
+    TIMER0.STOP = 1;
+    TIMER0.SHORTS = 0;
+    TIMER0.INTENCLR = 0xFFFFFFFF;
+    TIMER0.MODE = 0;
+    TIMER0.BITMODE = 3;
+    TIMER0.PRESCALER = 4;
+    TIMER0.CC[1] = 0;
+    TIMER2.STOP = 1;
+    TIMER2.SHORTS = 0;
+    TIMER2.INTENCLR = 0xFFFFFFFF;
+    TIMER2.MODE = 2;
+    TIMER2.BITMODE = 3;
+    TIMER2.CLEAR = 1;
+    TIMER2.START = 1;
+    TIMER0.CLEAR = 1;
+    TIMER0.START = 1;
+    while (Micros() < 2) { }
+    PPI.CH[38] = 0x40008144;    // timer 0's COMPARE[1]: the count is 0 again
+    PPI.CH[39] = 0x4000A008;    // timer 2's COUNT
+    PPI.CHENSET = 0x00080000;
+}
+
+// The same in 64 bits, which don't wrap. The upper half is read before
+// and after the lower: a reading in the microseconds when the lower half
+// has just started again is taken once more, since the upper half follows
+// it a moment later.
+static ulong Uptime() {
+    while (true) {
+        TIMER2.CAPTURE[0] = 1;
+        uint high = TIMER2.CC[0];
+        TIMER0.CAPTURE[0] = 1;
+        uint low = TIMER0.CC[0];
+        TIMER2.CAPTURE[1] = 1;
+        uint again = TIMER2.CC[1];
+        if (high == again && low >= 4) return (ulong)high << 32 | low;
+    }
+}
+
+// Waits at least us microseconds.
+static void Delay(uint us) {
+    uint t0 = Micros();
+    while (Micros() - t0 <= us) { }
+}
+
+static void DelayMs(uint ms) {
+    while (ms > 4000000) {
+        Delay(4000000000);
+        ms -= 4000000;
+    }
+    Delay(ms * 1000);
+}
+
+// ---- the alarm ----
+
+// Timer 1 counts microseconds from 0 to the wait and asks; then it stops,
+// or starts from 0 again by itself: an alarm that repeats has no drift
+// and nothing to set again.
+static void AlarmStart(uint us, bool every) {
+    atomic {
+        TIMER1.STOP = 1;
+        TIMER1.INTENCLR = 0xFFFFFFFF;
+        TIMER1.MODE = 0;
+        TIMER1.BITMODE = 3;
+        TIMER1.PRESCALER = 4;
+        TIMER1.CC[0] = us == 0 ? 1 : us;
+        TIMER1.SHORTS = (uint)(every ? 0x001 : 0x101);
+        TIMER1.CLEAR = 1;
+        TIMER1.COMPARE[0] = 0;
+        uint settle = TIMER1.COMPARE[0];
+        TIMER1.INTENSET = 0x00010000;
+        TIMER1.START = 1;
+    }
+    InterruptOn(IrqAlarm);
+}
+
+// The handler marked [Interrupt(IrqAlarm)] runs once, us microseconds from
+// now. It calls AlarmRang first.
+static void AlarmIn(uint us) {
+    AlarmStart(us, false);
+}
+
+// The same every us microseconds.
+static void AlarmEvery(uint us) {
+    AlarmStart(us, true);
+}
+
+static void AlarmOff() {
+    atomic {
+        TIMER1.STOP = 1;
+        TIMER1.INTENCLR = 0xFFFFFFFF;
+        TIMER1.COMPARE[0] = 0;
+        uint settle = TIMER1.COMPARE[0];
+    }
+}
+
+// What the alarm's handler calls first: whether it was the alarm, which is
+// then taken back. (Read once more after: the write reaches the timer a
+// moment after the processor has gone on, and a handler that returned
+// before it had would run again.)
+static bool AlarmRang() {
+    if (TIMER1.COMPARE[0] == 0) return false;
+    TIMER1.COMPARE[0] = 0;
+    uint settle = TIMER1.COMPARE[0];
+    return true;
+}

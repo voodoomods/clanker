@@ -1,0 +1,433 @@
+// ---- a window on Windows (clanker/lib/cpu/gui/win32.clank) ----
+//
+// The functions of namespace Win that window.clank lists, for Windows:
+// user32 makes the window and gdi32 copies the pixels to it. What needs
+// Windows' structures is LLVM IR (clanker/lib/cpu/gui/windows_gui.ll,
+// which gives the `extern` functions here their bodies and has the window
+// procedure); the messages are made events here, in Message.
+
+namespace Win;
+
+extern long GuiOpen(in ushort[] title, int w, int h, int kind);     // 0, or 1 if Windows refused
+extern void GuiClient(ref int[] into);                      // the client area's width, height, and the dpi
+extern void GuiWait(int ms);                                // messages until an event or ms (-1: for ever)
+extern void GuiShow(in uint[] px, int stride, int x, int y, int w, int h);
+extern void GuiTitle(in ushort[] t);                        // ending in a 0
+extern void GuiCursor(int id, int now);                     // LoadCursorW's IDC_; now: set it at once
+extern void GuiEnd();                                       // DestroyWindow
+extern int GuiKeyDown(int vk);                              // 1 if the virtual key is down
+extern int GuiCopy(in ushort[] w, int n);                   // CF_UNICODETEXT: 0, or -1
+extern int GuiPaste(ref ushort[] w);                        // its whole length in units, or -1
+extern void GuiLayered(in uint[] px, int stride, int x, int y, int w, int h, int ww, int wh);
+extern void GuiRegionStart();
+extern void GuiRegionAdd(int x0, int y, int x1);
+extern void GuiRegionSet();
+extern void GuiSysCommand(int sc);                          // posted WM_SYSCOMMAND
+extern void GuiShowWindow(int cmd);
+extern int GuiGrab(ref uint[] px, int stride, int w, int h);    // PrintWindow of the client area: 1, or 0
+
+static bool opened;
+static bool closed;         // destroyed: by End
+static int width;
+static int height;
+static int dpi = 96;
+static bool inside;         // the mouse is over the window
+static int highUnit;        // the high surrogate of a WM_CHAR pair, waiting for the low one
+
+// Titles and clipboard text as UTF-16. Text longer than this is cut.
+const int UnitsSize = 65536;
+static ushort[65536] units;
+
+// The first n bytes of s, UTF-8, made UTF-16 in units, with a 0 after them;
+// crlf: each "\n" made "\r\n", as Windows' text has it. How many units, the 0 not counted.
+static int ToUnits(in byte[] s, int n, bool crlf)
+    requires 0 <= n && n <= s.Length
+{
+    int k = 0;
+    int at = 0;
+    while (at < n && k < UnitsSize - 3) {
+        int length;
+        int c = Decode(s, at, n, out length);
+        at += length;
+        if (crlf && c == 10) {
+            units[k] = (ushort)13;
+            k += 1;
+        }
+        if (c >= 0x10000) {
+            units[k] = (ushort)(0xD800 + ((c - 0x10000) >> 10));
+            units[k + 1] = (ushort)(0xDC00 + ((c - 0x10000) & 0x3FF));
+            k += 2;
+        } else {
+            units[k] = (ushort)c;
+            k += 1;
+        }
+    }
+    units[k] = (ushort)0;
+    return k;
+}
+
+static int kind;            // GuiOpen's: 0 framed, 1 layered, 2 shaped by a region
+static bool skinRegion;     // OpenSkinned makes a window shaped by a region, not a layered one (to compare)
+
+static bool Open(string title, int w, int h) {
+    return OpenKind(title, w, h, 0);
+}
+
+static bool OpenKind(string title, int w, int h, int k) {
+    if (opened) {
+        return false;
+    }
+    kind = k;
+    ToUnits(title, title.Length, false);
+    if (GuiOpen(units, w < 1 ? 1 : w, h < 1 ? 1 : h, k) != 0) {
+        return false;
+    }
+    opened = true;
+    int[3] c;
+    GuiClient(ref c);
+    width = c[0];
+    height = c[1];
+    dpi = c[2] > 0 ? c[2] : 96;
+    return true;
+}
+
+static bool Wait(int ms) {
+    if (Pending() > 0) {
+        return true;
+    }
+    if (!opened || closed) {
+        return false;
+    }
+    GuiWait(ms);
+    return Pending() > 0;
+}
+
+// The rectangle must lie in px, rows of stride pixels; what lies outside
+// the window is left out.
+static void Show(in uint[] px, int stride, int x, int y, int w, int h)
+    requires stride > 0 && x >= 0 && y >= 0 && w >= 0 && h >= 0
+    requires x <= stride - w
+    requires ((long)y + h) * stride <= px.Length
+{
+    if (!opened || closed || x >= width || y >= height) {
+        return;
+    }
+    int cw = w < width - x ? w : width - x;
+    int ch = h < height - y ? h : height - y;
+    if (cw > 0 && ch > 0) {
+        if (kind == 1) {
+            GuiLayered(px, stride, x, y, cw, ch, width, height);
+        } else {
+            GuiShow(px, stride, x, y, cw, ch);
+        }
+    }
+}
+
+// The window's pixels into px (rows of stride), 0x00RRGGBB: for tests,
+// which may take pictures of their own window only. False where there is
+// none or it doesn't fit.
+static bool Grab(ref uint[] px, int stride)
+    requires stride > 0
+{
+    if (!opened || closed || width < 1 || height < 1 || width > stride || (long)height * stride > px.Length) {
+        return false;
+    }
+    return GuiGrab(ref px, stride, width, height) != 0;
+}
+
+static int Width() { return width; }
+static int Height() { return height; }
+static int Scale() { return dpi * 256 / 96; }
+
+static void Title(string t) {
+    if (opened && !closed) {
+        ToUnits(t, t.Length, false);
+        GuiTitle(units);
+    }
+}
+
+static void Cursor(int shape) {
+    if (!opened || closed) {
+        return;
+    }
+    int id = 32512;                     // IDC_ARROW
+    if (shape == CursorText) {
+        id = 32513;                     // IDC_IBEAM
+    } else if (shape == CursorHand) {
+        id = 32649;                     // IDC_HAND
+    } else if (shape == CursorWE) {
+        id = 32644;                     // IDC_SIZEWE
+    } else if (shape == CursorNS) {
+        id = 32645;                     // IDC_SIZENS
+    }
+    GuiCursor(id, inside ? 1 : 0);
+}
+
+static void End() {
+    if (opened && !closed) {
+        GuiEnd();
+    }
+    closed = true;
+}
+
+// ---- the clipboard ----
+
+static void Copy(in byte[] s, int n)
+    requires 0 <= n && n <= s.Length
+{
+    if (opened && !closed) {
+        int k = ToUnits(s, n, true);
+        GuiCopy(units, k);
+    }
+}
+
+// The clipboard's text into `into` as UTF-8, "\r\n" made "\n", as much as
+// fits: how many bytes. 0 where there is none.
+static int Paste(ref byte[] into) {
+    if (!opened || closed) {
+        return 0;
+    }
+    int k = GuiPaste(ref units);
+    if (k > UnitsSize) {
+        k = UnitsSize;
+    }
+    int n = 0;
+    int i = 0;
+    while (i < k) {
+        int u = units[i];
+        i += 1;
+        if (u == 13 && i < k && units[i] == 10) {
+            continue;
+        }
+        if (u >= 0xD800 && u <= 0xDBFF && i < k && units[i] >= 0xDC00 && units[i] <= 0xDFFF) {
+            u = 0x10000 + ((u - 0xD800) << 10) + (units[i] - 0xDC00);
+            i += 1;
+        }
+        int put = Encode(u, ref into, n);
+        if (put == 0) {
+            break;
+        }
+        n += put;
+    }
+    return n;
+}
+
+// ---- the window without a frame ----
+//
+// A layered window (WS_EX_LAYERED, UpdateLayeredWindow): the alpha of the
+// pixels Show is given is its shape, edges as smooth as the alpha, and a
+// click where the alpha is 0 goes to what is behind it. skinRegion makes
+// it a window cut out by a region instead (alpha 128 and more is inside),
+// which Shape sets: both are measured in tests/cpu/gui_window_skin.clank.
+
+static bool OpenSkinned(string title, int w, int h) {
+    return OpenKind(title, w, h, skinRegion ? 2 : 1);
+}
+
+// The window's shape from the alpha of px (rows of stride), the window's size of it.
+static void Shape(in uint[] px, int stride)
+    requires stride > 0
+{
+    if (!opened || closed || kind == 0 || width > stride || (long)height * stride > px.Length) {
+        return;
+    }
+    if (kind == 1) {
+        Show(px, stride, 0, 0, width, height);      // the alpha is the shape
+        return;
+    }
+    GuiRegionStart();
+    for (int y = 0; y < height; y++) {
+        int x = 0;
+        while (x < width) {
+            while (x < width && (px[y * stride + x] >> 24) < 128) x += 1;
+            int from = x;
+            while (x < width && (px[y * stride + x] >> 24) >= 128) x += 1;
+            if (x > from) GuiRegionAdd(from, y, x);
+        }
+    }
+    GuiRegionSet();
+}
+
+// After an EvDown: Windows moves the window with the mouse from here on.
+static void Drag() {
+    if (opened && !closed) GuiSysCommand(0xF012);               // SC_MOVE by the mouse
+}
+
+// After an EvDown: Windows resizes the window by that edge or corner.
+static void Resize(int edge) {
+    int side = 0;                                               // WMSZ_...
+    bool l = (edge & EdgeLeft) != 0;
+    bool r = (edge & EdgeRight) != 0;
+    bool t = (edge & EdgeTop) != 0;
+    bool b = (edge & EdgeBottom) != 0;
+    if (t) side = l ? 4 : r ? 5 : 3;
+    else if (b) side = l ? 7 : r ? 8 : 6;
+    else side = l ? 1 : r ? 2 : 0;
+    if (opened && !closed && side != 0) GuiSysCommand(0xF000 + side);     // SC_SIZE
+}
+
+static void Minimize() {
+    if (opened && !closed) GuiShowWindow(6);                    // SW_MINIMIZE
+}
+
+static void Maximize(bool on) {
+    if (opened && !closed) GuiShowWindow(on ? 3 : 9);           // SW_MAXIMIZE, SW_RESTORE
+}
+
+// ---- the messages ----
+
+static int Mods() {
+    int m = 0;
+    if (GuiKeyDown(0x10) != 0) m |= ModShift;               // VK_SHIFT
+    if (GuiKeyDown(0x11) != 0) m |= ModCtrl;                // VK_CONTROL
+    if (GuiKeyDown(0x12) != 0) m |= ModAlt;                 // VK_MENU
+    if (GuiKeyDown(0x5B) != 0 || GuiKeyDown(0x5C) != 0) m |= ModSuper;  // VK_LWIN, VK_RWIN
+    return m;
+}
+
+// A virtual key as Gui.Key's number: 0 for one it has none for.
+static int KeyOf(int vk) {
+    if (vk == 8 || vk == 9 || vk == 13 || vk == 27 || vk == 32) return vk;
+    if (vk >= 0x30 && vk <= 0x39) return vk;                // 0 to 9
+    if (vk >= 0x41 && vk <= 0x5A) return vk;                // A to Z
+    if (vk >= 0x60 && vk <= 0x69) return vk - 0x60 + 0x30;  // the keypad's digits
+    if (vk >= 0x70 && vk <= 0x7B) return KF1 + vk - 0x70;   // F1 to F12
+    if (vk == 0x2E) return KDelete;
+    if (vk == 0x25) return KLeft;
+    if (vk == 0x26) return KUp;
+    if (vk == 0x27) return KRight;
+    if (vk == 0x28) return KDown;
+    if (vk == 0x24) return KHome;
+    if (vk == 0x23) return KEnd;
+    if (vk == 0x21) return KPageUp;
+    if (vk == 0x22) return KPageDown;
+    if (vk == 0x2D) return KInsert;
+    if (vk == 0x10 || vk == 0xA0 || vk == 0xA1) return KShift;
+    if (vk == 0x11 || vk == 0xA2 || vk == 0xA3) return KControl;
+    if (vk == 0x12 || vk == 0xA4 || vk == 0xA5) return KAlt;
+    if (vk == 0x5B || vk == 0x5C) return KSuper;
+    return 0;
+}
+
+// A signed 16-bit half of a message's parameter.
+static int Half(long v, int shift) {
+    int h = (int)((v >> shift) & 0xFFFF);
+    return h >= 0x8000 ? h - 0x10000 : h;
+}
+
+// From windows_gui.ll's window procedure: the message made an event, and
+// what to answer: 0 DefWindowProcW's answer, 1 the answer 0, 2 the answer 1.
+static int Message(int msg, long wp, long lp) {
+    if (msg == 0x0005) {                                    // WM_SIZE
+        if (wp == 1) {                                      // SIZE_MINIMIZED: the size it had stays
+            return 1;
+        }
+        int w = (int)(lp & 0xFFFF);
+        int h = (int)((lp >> 16) & 0xFFFF);
+        if (w != width || h != height) {
+            width = w;
+            height = h;
+            Push(EvSize, w, h, 0, 0, 0, 0);
+        }
+        return 1;
+    }
+    if (msg == 0x0200) {                                    // WM_MOUSEMOVE
+        inside = true;
+        Push(EvMove, Half(lp, 0), Half(lp, 16), 0, 0, Mods(), 0);
+        return 1;
+    }
+    if (msg == 0x0201 || msg == 0x0204 || msg == 0x0207) {  // WM_LBUTTONDOWN, RBUTTON, MBUTTON
+        int b = msg == 0x0201 ? 1 : msg == 0x0207 ? 2 : 3;
+        Push(EvDown, Half(lp, 0), Half(lp, 16), b, 0, Mods(), 0);
+        return 1;
+    }
+    if (msg == 0x0202 || msg == 0x0205 || msg == 0x0208) {  // ... UP
+        int b = msg == 0x0202 ? 1 : msg == 0x0208 ? 2 : 3;
+        Push(EvUp, Half(lp, 0), Half(lp, 16), b, 0, Mods(), 0);
+        return 1;
+    }
+    if (msg == 0x020A) {                                    // WM_MOUSEWHEEL: 120 a notch, > 0 away
+        Push(EvWheel, 0, Half(wp, 16), 0, 0, Mods(), 0);
+        return 1;
+    }
+    if (msg == 0x020E) {                                    // WM_MOUSEHWHEEL: > 0 to the right
+        Push(EvWheel, Half(wp, 16), 0, 0, 0, Mods(), 0);
+        return 1;
+    }
+    if (msg == 0x02A3) {                                    // WM_MOUSELEAVE
+        inside = false;
+        Push(EvLeave, 0, 0, 0, 0, 0, 0);
+        return 1;
+    }
+    if (msg == 0x0100 || msg == 0x0104) {                   // WM_KEYDOWN, WM_SYSKEYDOWN
+        Push(EvKeyDown, 0, 0, 0, KeyOf((int)(wp & 0xFF)), Mods(), 0);
+        return msg == 0x0100 ? 1 : 0;                       // Alt+F4 is DefWindowProcW's
+    }
+    if (msg == 0x0101 || msg == 0x0105) {                   // WM_KEYUP, WM_SYSKEYUP
+        Push(EvKeyUp, 0, 0, 0, KeyOf((int)(wp & 0xFF)), Mods(), 0);
+        return msg == 0x0101 ? 1 : 0;
+    }
+    if (msg == 0x0102) {                                    // WM_CHAR: a UTF-16 unit
+        int u = (int)(wp & 0xFFFF);
+        if (u >= 0xD800 && u <= 0xDBFF) {
+            highUnit = u;
+            return 1;
+        }
+        int c = u;
+        if (u >= 0xDC00 && u <= 0xDFFF) {
+            c = highUnit != 0 ? 0x10000 + ((highUnit - 0xD800) << 10) + (u - 0xDC00) : Unicode;
+        }
+        highUnit = 0;
+        if (c >= 32 && c != 127) {
+            Push(EvChar, 0, 0, 0, 0, Mods(), c);
+        }
+        return 1;
+    }
+    if (msg == 0x0106) {                                    // WM_SYSCHAR: Alt and a key; no beep
+        return wp == 32 ? 0 : 1;                            // Alt+Space: the window's menu
+    }
+    if (msg == 0x0112) {                                    // WM_SYSCOMMAND
+        // SC_KEYMENU from Alt alone (or F10) would take the keyboard to a
+        // menu the window doesn't have; Alt+Space still opens the window's menu.
+        return (wp & 0xFFF0) == 0xF100 && lp == 0 ? 1 : 0;
+    }
+    if (msg == 0x0007) {                                    // WM_SETFOCUS
+        Push(EvFocus, 0, 0, 0, 0, 0, 0);
+        return 0;
+    }
+    if (msg == 0x0008) {                                    // WM_KILLFOCUS
+        highUnit = 0;
+        Push(EvBlur, 0, 0, 0, 0, 0, 0);
+        return 0;
+    }
+    if (msg == 0x000F) {                                    // WM_PAINT (windows_gui.ll validated it)
+        Push(EvExpose, 0, 0, 0, 0, 0, 0);
+        return 1;
+    }
+    if (msg == 0x0010) {                                    // WM_CLOSE: the program decides
+        Push(EvClose, 0, 0, 0, 0, 0, 0);
+        return 1;
+    }
+    if (msg == 0x0011) {                                    // WM_QUERYENDSESSION: yes
+        return 2;
+    }
+    if (msg == 0x0016) {                                    // WM_ENDSESSION
+        if (wp != 0) {
+            Push(EvClose, 0, 0, 0, 0, 0, 0);
+        }
+        return 1;
+    }
+    if (msg == 0x02E0) {                                    // WM_DPICHANGED (windows_gui.ll moved the window)
+        int d = (int)(wp & 0xFFFF);
+        if (d > 0 && d != dpi) {
+            dpi = d;
+            Push(EvScale, 0, 0, 0, 0, 0, Scale());
+        }
+        return 1;
+    }
+    if (msg == 0x0002) {                                    // WM_DESTROY
+        closed = true;
+        return 1;
+    }
+    return 0;
+}

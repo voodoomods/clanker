@@ -1,0 +1,46 @@
+// An LED strip (WS2812 and the like), driven by the RP2350's PIO: a
+// rainbow that runs along it.
+//
+//     clanker build examples/mcu/pico-2-w/strip.clank --chip rp2350 --elf strip.elf
+//
+// The strip's data to GP2, its ground to a GND pin, its 5 V from VBUS (pin
+// 40) for a few LEDs, or its own supply for many.
+//
+// The PIO is the RP2350's small programmable device for wires with a
+// timing of their own. StripOn loads it with a program that turns each
+// bit into the strip's long or short pulse, on one of its state machines
+// (PIO 0's machine 0 here), and StripShow feeds it the colours by DMA.
+//
+// Runs for ever: hold BOOTSEL while plugging in to load the next program.
+
+const int Pin = 2;
+const int Leds = 30;
+
+static byte[Leds * 3] colours;
+
+static void Hue(int led, int h) {
+    h = h % 768;
+    int r = 0;
+    int g = 0;
+    int b = 0;
+    if (h < 256) {
+        r = 255 - h;
+        g = h;
+    } else if (h < 512) {
+        g = 511 - h;
+        b = h - 256;
+    } else {
+        b = 767 - h;
+        r = h - 512;
+    }
+    StripSet(ref colours, led, (byte)(r / 8), (byte)(g / 8), (byte)(b / 8));
+}
+
+void Main() {
+    StripOn(PIO0, 0, Pin);
+    for (int turn = 0; ; turn = (turn + 8) % 768) {
+        for (int led = 0; led < Leds; led++) Hue(led, turn + led * 768 / Leds);
+        StripShow(colours);
+        DelayMs(20);
+    }
+}

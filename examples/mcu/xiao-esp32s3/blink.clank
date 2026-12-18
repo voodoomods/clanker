@@ -1,0 +1,33 @@
+// Blink: the board's orange LED, on for half a second and off for half a
+// second, and a count on the console.
+//
+//     clanker build examples/mcu/xiao-esp32s3/blink.clank --board xiao-esp32s3-sense --elf blink.elf
+//
+// `Led` is the board's name for its LED, GPIO 21. The LED's other leg is
+// on the supply, so it lights when the pin is low, and the board file
+// says so: `LedLitLow` is true. Light asks the flag, so "on" means on
+// here and on a board whose LED lights high; the names are in
+// clanker/lib/chips/esp32s3/boards/xiao-esp32s3-sense.toml.
+//
+// PinOut makes the pin an output, and it starts low: on this board that
+// lights the LED, so Main turns it off first. DelayMs waits by reading
+// the chip's microsecond timer.
+//
+// The console is the chip's own USB port, and what is printed before a
+// terminal opens it is lost; the count shows where it picked up.
+
+static void Light(bool on) {
+    PinSet(Led, on != LedLitLow);
+}
+
+void Main() {
+    PinOut(Led);
+    Light(false);
+    for (uint n = 1; ; n++) {
+        Light(true);
+        Print($"blink {n}\n");
+        DelayMs(500);
+        Light(false);
+        DelayMs(500);
+    }
+}

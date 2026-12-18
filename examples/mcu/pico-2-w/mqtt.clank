@@ -1,0 +1,163 @@
+// MQTT over WiFi: a broker found by its name, a topic subscribed to, a
+// message published there, and the same message heard back.
+//
+//     clanker build examples/mcu/pico-2-w/mqtt.clank ~/wifi/wifi.clank clanker/lib/parts/cyw43/cyw43.clank clanker/lib/parts/cyw43/link.clank clanker/lib/net/net.clank clanker/lib/net/udp.clank clanker/lib/net/dhcp.clank clanker/lib/net/dns.clank clanker/lib/net/tcp.clank clanker/lib/net/stream.clank clanker/lib/services/mqtt.clank --chip rp2350 --elf mqtt.elf --uf2 mqtt.uf2
+//
+// Nothing to wire. For the Pico 2 W only. The network's name and
+// passphrase come from ~/wifi/wifi.clank, as wifi-join.clank says, and the
+// joining is the same as there. This adds the MQTT client
+// (services/mqtt.clank) and stream.clank, the plain TCP connection it
+// uses.
+//
+// Broker is test.mosquitto.org, a public broker anyone can read: put your
+// own broker's name there for anything that matters. Its port 1883 takes
+// MQTT with no login and no TLS. Anyone subscribed to the topic sees the
+// message.
+//
+// The client's id and the topic end with the last three bytes of the
+// radio's address, so two boards don't take each other's place at the
+// broker. They are built with Text.Add in arrays the program owns; the
+// client reads a text up to its first zero, and the arrays start as
+// zeros.
+//
+// The message goes at QoS 1: the broker answers it, and Mqtt.Heard says
+// Done when it has. The program subscribed to the same topic first, so
+// the broker sends the message back, and Mqtt.Receive hands it over. As
+// with the rest of the library, nothing waits: each wait is a loop of
+// Link.Service and Mqtt.Poll with a time limit. Disconnect says goodbye
+// to the broker; then the program leaves the network and returns.
+
+const string Broker = "test.mosquitto.org";
+const uint Port = 1883;
+
+static byte[24] noise;
+static byte[32] clientId;
+static int idCount;
+static byte[64] topic;
+static int topicCount;
+static byte[96] message;
+static byte[64] topicIn;
+static byte[128] dataIn;
+
+static uint Ms() {
+    return (uint)(Uptime() / 1000);
+}
+
+static bool Join() {
+    Wifi.BusOn();
+    int step = Wifi.Start();
+    if (step == 0) step = Wifi.Setup();
+    if (step == 0) step = Wifi.Up();
+    if (step != 0) {
+        Print($"the radio didn't start: step {step}\n");
+        return false;
+    }
+    if (!Wifi.Credentials(WifiFile)) {
+        Print("the WiFi file isn't two lines: a name of 1 to 32 bytes, a passphrase of 8 to 63\n");
+        return false;
+    }
+    Guard(16000);
+    int r = Wifi.Join(14000);
+    if (r != 0) Print($"not joined ({r}: 1 not found, 2 refused, 3 wrong passphrase, 4 no answer)\n");
+    return r == 0;
+}
+
+static bool Address() {
+    uint seed = Micros();
+    if (Entropy(ref noise, 0)) seed = (uint)noise[0] | (uint)noise[1] << 8 | (uint)noise[2] << 16 | (uint)noise[3] << 24;
+    Net.Start(Wifi.mac, seed);
+    Net.DhcpStart();
+    uint t0 = Ms();
+    while (!Net.DhcpBound() && Ms() - t0 < 12000) Link.Service(Ms());
+    if (!Net.DhcpBound()) Print("no address from DHCP\n");
+    return Net.DhcpBound();
+}
+
+static uint Find(in byte[] name) {
+    if (!Net.DnsAsk(name)) return 0;
+    uint ip = 0;
+    Net.Asked answer = Net.Asked.Waiting;
+    while (answer == Net.Asked.Waiting) {
+        Link.Service(Ms());
+        answer = Net.DnsAnswer(out ip);
+    }
+    return answer == Net.Asked.Found ? ip : 0;
+}
+
+static void Service() {
+    Guard(16000);
+    Link.Service(Ms());
+    Mqtt.Poll();
+}
+
+// Polls until the broker has answered packet `id`, for 10 seconds at most.
+static Mqtt.Answer Answered(int id) {
+    uint t0 = Ms();
+    while (Mqtt.Heard(id) == Mqtt.Answer.Waiting && Ms() - t0 < 10000) Service();
+    return Mqtt.Heard(id);
+}
+
+static void Talk(uint broker) {
+    if (!Mqtt.Connect(broker, Port, clientId, 60)) {
+        Print("no connection\n");
+        return;
+    }
+    uint t0 = Ms();
+    while (Mqtt.State() == Mqtt.Status.Connecting && Ms() - t0 < 15000) Service();
+    if (Mqtt.State() != Mqtt.Status.Open) {
+        Print($"the broker didn't take the connection (why: {(int)Mqtt.Why()})\n");
+        return;
+    }
+    Print("connected as ");
+    Write(clientId, 0, idCount);
+    Print("\n");
+
+    int id = Mqtt.Subscribe(topic, 1);
+    if (id < 0 || Answered(id) != Mqtt.Answer.Done) {
+        Print("the subscription wasn't granted\n");
+        return;
+    }
+
+    int n = 0;
+    Text.Add(ref message, ref n, $"hello from a Pico 2 W, {Ms()} ms after its start");
+    if (n < 0) return;
+    id = Mqtt.Publish(topic, message, n, 1, false);
+    if (id < 0 || Answered(id) != Mqtt.Answer.Done) {
+        Print("the broker didn't answer the message\n");
+        return;
+    }
+    Print("published to ");
+    Write(topic, 0, topicCount);
+    Print("\n");
+
+    t0 = Ms();
+    while (Ms() - t0 < 10000) {
+        Service();
+        if (Mqtt.Receive(ref topicIn, out int inCount, ref dataIn, out int count)) {
+            Print("heard back: ");
+            Write(dataIn, 0, count < dataIn.Length ? count : dataIn.Length);
+            Print("\n");
+            break;
+        }
+    }
+    Mqtt.Disconnect();
+    t0 = Ms();
+    while (Mqtt.State() != Mqtt.Status.Ended && Ms() - t0 < 2000) Service();
+}
+
+void Main() {
+    Guard(16000);
+    if (!Join()) return;
+    Guard(16000);
+    if (!Address()) {
+        Wifi.Leave();
+        return;
+    }
+    Text.Add(ref clientId, ref idCount, $"clanker-{Wifi.mac[3]:X2}{Wifi.mac[4]:X2}{Wifi.mac[5]:X2}");
+    Text.Add(ref topic, ref topicCount, $"clanker/example/{Wifi.mac[3]:X2}{Wifi.mac[4]:X2}{Wifi.mac[5]:X2}");
+    uint broker = Find(Broker);
+    Guard(16000);
+    if (broker == 0) Print($"DNS found no address for {Broker}\n");
+    else Talk(broker);
+    Wifi.Leave();
+}

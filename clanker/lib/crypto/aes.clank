@@ -1,0 +1,487 @@
+// AES-128 (FIPS 197) in software, in constant time: the block cipher
+// GCM takes (gcm.clank), for any chip. Part of the library net.clank
+// describes. aes_esp32s3.clank does the same with the S3's AES unit.
+//
+// The key and the text are secret, and nothing here reads an array at a
+// place they choose or branches on them: AES's usual tables would, and a
+// cache or a flash cache then tells which entries were read. So AES is
+// fixsliced (Adomnicai and Peyrin, "Fixslicing AES-like ciphers", 2020,
+// as RustCrypto's aes crate has it in software): two blocks at once, each
+// bit of their 32 bytes in its own place in eight 32-bit words, the S-box
+// a circuit of 113 ANDs and XORs (Boyar and Peralta's) and the rounds'
+// ShiftRows folded into four kinds of MixColumns.
+
+namespace Aes;
+
+static uint Ror(uint x, int n) {
+    return (x >> n) | (x << (32 - n));
+}
+
+static uint Le32(in byte[] b, int at)
+    requires 0 <= at && at <= b.Length - 4
+{
+    return (uint)b[at] | ((uint)b[at + 1] << 8) | ((uint)b[at + 2] << 16) | ((uint)b[at + 3] << 24);
+}
+
+static void PutLe32(ref byte[] b, int at, uint v)
+    requires 0 <= at && at <= b.Length - 4
+{
+    b[at] = (byte)v;
+    b[at + 1] = (byte)(v >> 8);
+    b[at + 2] = (byte)(v >> 16);
+    b[at + 3] = (byte)(v >> 24);
+}
+
+// The bits of a and b >> shift under mask, swapped.
+static void Swap2(ref uint a, ref uint b, int shift, uint mask) {
+    uint t = (a ^ (b >> shift)) & mask;
+    a ^= t;
+    b ^= t << shift;
+}
+
+static void Swap1(ref uint a, int shift, uint mask) {
+    uint t = (a ^ (a >> shift)) & mask;
+    a ^= t ^ (t << shift);
+}
+
+// Two blocks of 16 bytes, x[xAt ..] and y[yAt ..], into the bitsliced state.
+static void Slice(ref uint[8] s, in byte[] x, int xAt, in byte[] y, int yAt)
+    requires 0 <= xAt && xAt <= x.Length - 16
+    requires 0 <= yAt && yAt <= y.Length - 16
+{
+    uint t0 = Le32(x, xAt);
+    uint t2 = Le32(x, xAt + 4);
+    uint t4 = Le32(x, xAt + 8);
+    uint t6 = Le32(x, xAt + 12);
+    uint t1 = Le32(y, yAt);
+    uint t3 = Le32(y, yAt + 4);
+    uint t5 = Le32(y, yAt + 8);
+    uint t7 = Le32(y, yAt + 12);
+    Swap2(ref t1, ref t0, 1, 0x55555555);
+    Swap2(ref t3, ref t2, 1, 0x55555555);
+    Swap2(ref t5, ref t4, 1, 0x55555555);
+    Swap2(ref t7, ref t6, 1, 0x55555555);
+    Swap2(ref t2, ref t0, 2, 0x33333333);
+    Swap2(ref t3, ref t1, 2, 0x33333333);
+    Swap2(ref t6, ref t4, 2, 0x33333333);
+    Swap2(ref t7, ref t5, 2, 0x33333333);
+    Swap2(ref t4, ref t0, 4, 0x0F0F0F0F);
+    Swap2(ref t5, ref t1, 4, 0x0F0F0F0F);
+    Swap2(ref t6, ref t2, 4, 0x0F0F0F0F);
+    Swap2(ref t7, ref t3, 4, 0x0F0F0F0F);
+    s[0] = t0;
+    s[1] = t1;
+    s[2] = t2;
+    s[3] = t3;
+    s[4] = t4;
+    s[5] = t5;
+    s[6] = t6;
+    s[7] = t7;
+}
+
+// The state back to two blocks: the first into x[0 .. 16], the second into y.
+static void Unslice(in uint[8] s, ref byte[16] x, ref byte[16] y) {
+    uint t0 = s[0];
+    uint t1 = s[1];
+    uint t2 = s[2];
+    uint t3 = s[3];
+    uint t4 = s[4];
+    uint t5 = s[5];
+    uint t6 = s[6];
+    uint t7 = s[7];
+    Swap2(ref t1, ref t0, 1, 0x55555555);
+    Swap2(ref t3, ref t2, 1, 0x55555555);
+    Swap2(ref t5, ref t4, 1, 0x55555555);
+    Swap2(ref t7, ref t6, 1, 0x55555555);
+    Swap2(ref t2, ref t0, 2, 0x33333333);
+    Swap2(ref t3, ref t1, 2, 0x33333333);
+    Swap2(ref t6, ref t4, 2, 0x33333333);
+    Swap2(ref t7, ref t5, 2, 0x33333333);
+    Swap2(ref t4, ref t0, 4, 0x0F0F0F0F);
+    Swap2(ref t5, ref t1, 4, 0x0F0F0F0F);
+    Swap2(ref t6, ref t2, 4, 0x0F0F0F0F);
+    Swap2(ref t7, ref t3, 4, 0x0F0F0F0F);
+    PutLe32(ref x, 0, t0);
+    PutLe32(ref x, 4, t2);
+    PutLe32(ref x, 8, t4);
+    PutLe32(ref x, 12, t6);
+    PutLe32(ref y, 0, t1);
+    PutLe32(ref y, 4, t3);
+    PutLe32(ref y, 8, t5);
+    PutLe32(ref y, 12, t7);
+}
+
+// The S-box on all 32 bytes at once, without its four NOTs (they are in
+// the round keys): Boyar and Peralta's circuit, in the order Ko Stoffelen's
+// scheduler gave it for the Cortex-M.
+static void SubBytes(ref uint[8] s) {
+    uint u7 = s[0];
+    uint u6 = s[1];
+    uint u5 = s[2];
+    uint u4 = s[3];
+    uint u3 = s[4];
+    uint u2 = s[5];
+    uint u1 = s[6];
+    uint u0 = s[7];
+    uint y14 = u3 ^ u5;
+    uint y13 = u0 ^ u6;
+    uint y12 = y13 ^ y14;
+    uint t1 = u4 ^ y12;
+    uint y15 = t1 ^ u5;
+    uint t2 = y12 & y15;
+    uint y6 = y15 ^ u7;
+    uint y20 = t1 ^ u1;
+    uint y9 = u0 ^ u3;
+    uint y11 = y20 ^ y9;
+    uint t12 = y9 & y11;
+    uint y7 = u7 ^ y11;
+    uint y8 = u0 ^ u5;
+    uint t0 = u1 ^ u2;
+    uint y10 = y15 ^ t0;
+    uint y17 = y10 ^ y11;
+    uint t13 = y14 & y17;
+    uint t14 = t13 ^ t12;
+    uint y19 = y10 ^ y8;
+    uint t15 = y8 & y10;
+    uint t16 = t15 ^ t12;
+    uint y16 = t0 ^ y11;
+    uint y21 = y13 ^ y16;
+    uint t7 = y13 & y16;
+    uint y18 = u0 ^ y16;
+    uint y1 = t0 ^ u7;
+    uint y4 = y1 ^ u3;
+    uint t5 = y4 & u7;
+    uint t6 = t5 ^ t2;
+    uint t18 = t6 ^ t16;
+    uint t22 = t18 ^ y19;
+    uint y2 = y1 ^ u0;
+    uint t10 = y2 & y7;
+    uint t11 = t10 ^ t7;
+    uint t20 = t11 ^ t16;
+    uint t24 = t20 ^ y18;
+    uint y5 = y1 ^ u6;
+    uint t8 = y5 & y1;
+    uint t9 = t8 ^ t7;
+    uint t19 = t9 ^ t14;
+    uint t23 = t19 ^ y21;
+    uint y3 = y5 ^ y8;
+    uint t3 = y3 & y6;
+    uint t4 = t3 ^ t2;
+    uint t17 = t4 ^ y20;
+    uint t21 = t17 ^ t14;
+    uint t26 = t21 & t23;
+    uint t27 = t24 ^ t26;
+    uint t31 = t22 ^ t26;
+    uint t25 = t21 ^ t22;
+    uint t28 = t25 & t27;
+    uint t29 = t28 ^ t22;
+    uint z14 = t29 & y2;
+    uint z5 = t29 & y7;
+    uint t30 = t23 ^ t24;
+    uint t32 = t31 & t30;
+    uint t33 = t32 ^ t24;
+    uint t35 = t27 ^ t33;
+    uint t36 = t24 & t35;
+    uint t38 = t27 ^ t36;
+    uint t39 = t29 & t38;
+    uint t40 = t25 ^ t39;
+    uint t43 = t29 ^ t40;
+    uint z3 = t43 & y16;
+    uint tc12 = z3 ^ z5;
+    uint z12 = t43 & y13;
+    uint z13 = t40 & y5;
+    uint z4 = t40 & y1;
+    uint tc6 = z3 ^ z4;
+    uint t34 = t23 ^ t33;
+    uint t37 = t36 ^ t34;
+    uint t41 = t40 ^ t37;
+    uint z8 = t41 & y10;
+    uint z17 = t41 & y8;
+    uint t44 = t33 ^ t37;
+    uint z0 = t44 & y15;
+    uint z9 = t44 & y12;
+    uint z10 = t37 & y3;
+    uint z1 = t37 & y6;
+    uint tc5 = z1 ^ z0;
+    uint tc11 = tc6 ^ tc5;
+    uint z11 = t33 & y4;
+    uint t42 = t29 ^ t33;
+    uint t45 = t42 ^ t41;
+    uint z7 = t45 & y17;
+    uint tc8 = z7 ^ tc6;
+    uint z16 = t45 & y14;
+    uint z6 = t42 & y11;
+    uint tc16 = z6 ^ tc8;
+    uint z15 = t42 & y9;
+    uint tc20 = z15 ^ tc16;
+    uint tc1 = z15 ^ z16;
+    uint tc2 = z10 ^ tc1;
+    uint tc21 = tc2 ^ z11;
+    uint tc3 = z9 ^ tc2;
+    uint s0 = tc3 ^ tc16;
+    uint s3 = tc3 ^ tc11;
+    uint s1 = s3 ^ tc16;
+    uint tc13 = z13 ^ tc1;
+    uint z2 = t33 & u7;
+    uint tc4 = z0 ^ z2;
+    uint tc7 = z12 ^ tc4;
+    uint tc9 = z8 ^ tc7;
+    uint tc10 = tc8 ^ tc9;
+    uint tc17 = z14 ^ tc10;
+    uint s5 = tc21 ^ tc17;
+    uint tc26 = tc17 ^ tc20;
+    uint s2 = tc26 ^ z17;
+    uint tc14 = tc4 ^ tc12;
+    uint tc18 = tc13 ^ tc14;
+    uint s6 = tc10 ^ tc18;
+    uint s7 = z12 ^ tc18;
+    uint s4 = tc14 ^ s3;
+    s[0] = s7;
+    s[1] = s6;
+    s[2] = s5;
+    s[3] = s4;
+    s[4] = s3;
+    s[5] = s2;
+    s[6] = s1;
+    s[7] = s0;
+}
+
+// The S-box's four NOTs, which SubBytes leaves out.
+static void Nots(ref uint[8] s) {
+    s[0] = ~s[0];
+    s[1] = ~s[1];
+    s[5] = ~s[5];
+    s[6] = ~s[6];
+}
+
+// MixColumns, and the rotations that stand for the ShiftRows of the rounds
+// before it. Round r takes kind r mod 4: the first rotation of a word (b)
+// and the second (of c) are each one of these.
+static uint Rows1(uint x) {
+    return Ror(x, 8);
+}
+
+static uint Rows2(uint x) {
+    return Ror(x, 16);
+}
+
+static uint RowsCols11(uint x) {
+    return (Ror(x, 10) & 0x3F3F3F3F) | (Ror(x, 2) & 0xC0C0C0C0);
+}
+
+static uint RowsCols12(uint x) {
+    return (Ror(x, 12) & 0x0F0F0F0F) | (Ror(x, 4) & 0xF0F0F0F0);
+}
+
+static uint RowsCols13(uint x) {
+    return (Ror(x, 14) & 0x03030303) | (Ror(x, 6) & 0xFCFCFCFC);
+}
+
+static uint RowsCols22(uint x) {
+    return (Ror(x, 20) & 0x0F0F0F0F) | (Ror(x, 12) & 0xF0F0F0F0);
+}
+
+// What the four kinds share, given each word a and its first rotation b;
+// second22 says which second rotation.
+static void MixRest(ref uint[8] s, uint b0, uint b1, uint b2, uint b3, uint b4, uint b5, uint b6, uint b7,
+                    bool second22) {
+    uint c0 = s[0] ^ b0;
+    uint c1 = s[1] ^ b1;
+    uint c2 = s[2] ^ b2;
+    uint c3 = s[3] ^ b3;
+    uint c4 = s[4] ^ b4;
+    uint c5 = s[5] ^ b5;
+    uint c6 = s[6] ^ b6;
+    uint c7 = s[7] ^ b7;
+    if (second22) {
+        s[0] = b0 ^ c7 ^ RowsCols22(c0);
+        s[1] = b1 ^ c0 ^ c7 ^ RowsCols22(c1);
+        s[2] = b2 ^ c1 ^ RowsCols22(c2);
+        s[3] = b3 ^ c2 ^ c7 ^ RowsCols22(c3);
+        s[4] = b4 ^ c3 ^ c7 ^ RowsCols22(c4);
+        s[5] = b5 ^ c4 ^ RowsCols22(c5);
+        s[6] = b6 ^ c5 ^ RowsCols22(c6);
+        s[7] = b7 ^ c6 ^ RowsCols22(c7);
+    } else {
+        s[0] = b0 ^ c7 ^ Rows2(c0);
+        s[1] = b1 ^ c0 ^ c7 ^ Rows2(c1);
+        s[2] = b2 ^ c1 ^ Rows2(c2);
+        s[3] = b3 ^ c2 ^ c7 ^ Rows2(c3);
+        s[4] = b4 ^ c3 ^ c7 ^ Rows2(c4);
+        s[5] = b5 ^ c4 ^ Rows2(c5);
+        s[6] = b6 ^ c5 ^ Rows2(c6);
+        s[7] = b7 ^ c6 ^ Rows2(c7);
+    }
+}
+
+static void Mix0(ref uint[8] s) {
+    MixRest(ref s, Rows1(s[0]), Rows1(s[1]), Rows1(s[2]), Rows1(s[3]), Rows1(s[4]), Rows1(s[5]), Rows1(s[6]),
+            Rows1(s[7]), false);
+}
+
+static void Mix1(ref uint[8] s) {
+    MixRest(ref s, RowsCols11(s[0]), RowsCols11(s[1]), RowsCols11(s[2]), RowsCols11(s[3]), RowsCols11(s[4]),
+            RowsCols11(s[5]), RowsCols11(s[6]), RowsCols11(s[7]), true);
+}
+
+static void Mix2(ref uint[8] s) {
+    MixRest(ref s, RowsCols12(s[0]), RowsCols12(s[1]), RowsCols12(s[2]), RowsCols12(s[3]), RowsCols12(s[4]),
+            RowsCols12(s[5]), RowsCols12(s[6]), RowsCols12(s[7]), false);
+}
+
+static void Mix3(ref uint[8] s) {
+    MixRest(ref s, RowsCols13(s[0]), RowsCols13(s[1]), RowsCols13(s[2]), RowsCols13(s[3]), RowsCols13(s[4]),
+            RowsCols13(s[5]), RowsCols13(s[6]), RowsCols13(s[7]), true);
+}
+
+// ShiftRows once (kind 1), twice (2) or three times (3), on 8 words.
+static void ShiftRows(ref uint[8] s, int times) {
+    for (int i = 0; i < 8; i++) {
+        uint x = s[i];
+        if (times == 2) {
+            Swap1(ref x, 4, 0x0F000F00);
+        } else if (times == 1) {
+            Swap1(ref x, 4, 0x0C0F0300);
+            Swap1(ref x, 2, 0x33003300);
+        } else {
+            Swap1(ref x, 4, 0x030F0C00);
+            Swap1(ref x, 2, 0x33003300);
+        }
+        s[i] = x;
+    }
+}
+
+static void AddKey(ref uint[8] s, in uint[88] rk, int at)
+    requires 0 <= at && at <= 80
+{
+    s[0] ^= rk[at];
+    s[1] ^= rk[at + 1];
+    s[2] ^= rk[at + 2];
+    s[3] ^= rk[at + 3];
+    s[4] ^= rk[at + 4];
+    s[5] ^= rk[at + 5];
+    s[6] ^= rk[at + 6];
+    s[7] ^= rk[at + 7];
+}
+
+static void Words(ref uint[8] to, in uint[88] rk, int at)
+    requires 0 <= at && at <= 80
+{
+    for (int i = 0; i < 8; i++) to[i] = rk[at + i];
+}
+
+static void PutWords(ref uint[88] rk, int at, in uint[8] from)
+    requires 0 <= at && at <= 80
+{
+    for (int i = 0; i < 8; i++) rk[at + i] = from[i];
+}
+
+// Round key rk[at .. at + 8] shifted `times` rows.
+static void Unshift(ref uint[88] rk, int at, int times)
+    requires 0 <= at && at <= 80
+{
+    uint[8] w;
+    Words(ref w, rk, at);
+    ShiftRows(ref w, times);
+    PutWords(ref rk, at, w);
+}
+
+// AES-128's round keys, key[at .. at + 16], fixsliced: 11 of 8 words.
+static void Schedule(ref uint[88] rk, in byte[] key, int at)
+    requires 0 <= at && at <= key.Length - 16
+{
+    uint[8] w;
+    Slice(ref w, key, at, key, at);
+    PutWords(ref rk, 0, w);
+    for (int r = 0; r < 10; r++) {
+        int o = 8 * r + 8;
+        SubBytes(ref w);
+        Nots(ref w);
+        if (r < 8) {
+            w[r] ^= 0x0000C000;
+        } else {
+            w[r - 8] ^= 0x0000C000;
+            w[r - 7] ^= 0x0000C000;
+            w[r - 5] ^= 0x0000C000;
+            w[r - 4] ^= 0x0000C000;
+        }
+        // each column after the one before
+        for (int i = 0; i < 8; i++) {
+            uint k = rk[o - 8 + i] ^ (0x03030303 & Ror(w[i], 14));
+            w[i] = k ^ (0xFCFCFCFC & (k << 2)) ^ (0xF0F0F0F0 & (k << 4)) ^ (0xC0C0C0C0 & (k << 6));
+        }
+        PutWords(ref rk, o, w);
+    }
+    // to the fixsliced order: the ShiftRows each round's MixColumns stands for, undone
+    Unshift(ref rk, 8, 3);
+    Unshift(ref rk, 16, 2);
+    Unshift(ref rk, 24, 1);
+    Unshift(ref rk, 40, 3);
+    Unshift(ref rk, 48, 2);
+    Unshift(ref rk, 56, 1);
+    Unshift(ref rk, 72, 3);
+    // the S-box's NOTs, which SubBytes leaves out
+    for (int o = 8; o <= 80; o += 8) {
+        Words(ref w, rk, o);
+        Nots(ref w);
+        PutWords(ref rk, o, w);
+    }
+}
+
+// Two blocks encrypted: x[xAt .. + 16] into a, y[yAt .. + 16] into b.
+static void Pair(in uint[88] rk, in byte[] x, int xAt, in byte[] y, int yAt, ref byte[16] a, ref byte[16] b)
+    requires 0 <= xAt && xAt <= x.Length - 16
+    requires 0 <= yAt && yAt <= y.Length - 16
+{
+    uint[8] s;
+    Slice(ref s, x, xAt, y, yAt);
+    AddKey(ref s, rk, 0);
+    // Round r takes MixColumns of kind r mod 4; the last, ShiftRows in its
+    // place, after the S-box (the two commute). The S-box and MixColumns
+    // stay calls: made part of one function, they spill more of the state
+    // to the stack than the calls cost (on the H7, 7% slower).
+    for (int r = 1; r <= 10; r++) {
+        SubBytes(ref s);
+        int kind = r & 3;
+        if (r == 10) ShiftRows(ref s, 2);
+        else if (kind == 0) Mix0(ref s);
+        else if (kind == 1) Mix1(ref s);
+        else if (kind == 2) Mix2(ref s);
+        else Mix3(ref s);
+        AddKey(ref s, rk, 8 * r);
+    }
+    Unslice(s, ref a, ref b);
+}
+
+// AES-128 as GCM (gcm.clank) takes it: a key set once, then blocks
+// encrypted one or two at a time. aes_esp32s3.clank has the same in the
+// S3's AES unit; a program lists one of the two.
+struct Cipher {
+    uint[88] rk;                    // the round keys, fixsliced
+
+    // The 16-byte key key[at ..].
+    public void Set(in byte[] key, int at)
+        requires 0 <= at && at <= key.Length - 16
+    {
+        Schedule(ref rk, key, at);
+    }
+
+    // Before a run of blocks (the unit's version loads the key).
+    public void Begin() {}
+
+    // Two blocks: x[xAt .. + 16] into a, y[yAt .. + 16] into b.
+    public void Two(in byte[] x, int xAt, in byte[] y, int yAt, ref byte[16] a, ref byte[16] b)
+        requires 0 <= xAt && xAt <= x.Length - 16
+        requires 0 <= yAt && yAt <= y.Length - 16
+    {
+        Pair(rk, x, xAt, y, yAt, ref a, ref b);
+    }
+
+    // One block, x[xAt .. + 16] into a.
+    public void One(in byte[] x, int xAt, ref byte[16] a)
+        requires 0 <= xAt && xAt <= x.Length - 16
+    {
+        byte[16] unused;
+        Pair(rk, x, xAt, x, xAt, ref a, ref unused);
+    }
+}

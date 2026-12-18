@@ -1,0 +1,218 @@
+// PWM, counting pulses and encoders on the ESP32: its LED controller
+// (LEDC) and its pulse counters (PCNT).
+//
+// PWM has four channels here, 0 to 3, each with a timer of its own and so
+// a frequency of its own, on any pin. They are the controller's
+// high-speed channels, which take a new timer setting at once; the chip
+// has eight of them on four timers, and eight more of a slower kind, and
+// sharing a timer between two is not written. There are eight pulse
+// counters, 0 to 7, each on any pin, or on two as an encoder. The
+// registers, their bits and the order of the steps are ESP-IDF 6.1's
+// (soc/ledc_reg.h, ledc_struct.h, hal/ledc_ll.h, soc/pcnt_reg.h,
+// hal/pcnt_ll.h, soc/gpio_sig_map.h). The counters are the ESP32-S3's
+// with more of them, at other offsets.
+
+namespace Chip;
+
+registers LedcChannel {
+    uint CONF0 at 0x00 {
+        uint TIMER_SEL at 1:0;
+        bool SIG_OUT_EN at 2;   // it drives its pin
+    }
+    uint HPOINT at 0x04;        // the count at which the pin goes high
+    uint DUTY at 0x08;          // for how many counts, in 16ths
+    uint CONF1 at 0x0C {
+        uint DUTY_SCALE at 9:0;
+        uint DUTY_CYCLE at 19:10;
+        uint DUTY_NUM at 29:20;
+        bool DUTY_INC at 30;
+        bool DUTY_START at 31;  // written 1: the new DUTY takes effect at the period's end
+    }
+}
+
+registers LedcTimer {
+    uint CONF at 0x0 {
+        uint DUTY_RES at 4:0;   // the bits it counts: a period is 2 to that many counts
+        uint CLK_DIV at 22:5;   // counts once every so many cycles of its clock, in 256ths
+        bool PAUSE at 23;
+        bool RST at 24;
+        bool TICK_SEL at 25;    // its clock is the bus's 80 MHz, not the 1 MHz reference
+    }
+}
+
+const int PwmChannels = 4;          // one timer each: the high-speed channels share four timers
+const int Counters = 8;
+
+registers LEDC at 0x3FF59000 {
+    LedcChannel[8] CH at 0x000 every 0x14;      // the high-speed channels
+    LedcTimer[4] TIMER at 0x140 every 0x8;      // and their timers
+}
+
+registers PcntUnit {
+    uint CONF0 at 0x0 {
+        bool FILTER_EN at 10;           // pulses shorter than FILTER_THRES bus cycles don't count
+        uint EVENTS at 15:11;           // which counts ask for an interrupt
+        uint CH0_NEG_MODE at 17:16;     // a fall of its signal: 1 counts up, 2 down, 0 nothing
+        uint CH0_POS_MODE at 19:18;     // a rise
+        uint CH0_HCTRL_MODE at 21:20;   // while its other line is high: 0 as said, 1 the other way, 2 nothing
+        uint CH0_LCTRL_MODE at 23:22;   // while it is low
+        uint CH1_NEG_MODE at 25:24;
+        uint CH1_POS_MODE at 27:26;
+        uint CH1_HCTRL_MODE at 29:28;
+        uint CH1_LCTRL_MODE at 31:30;
+    }
+    uint CONF2 at 0x8;          // the counts at which it starts again from 0: high in the low half, low in the high
+}
+
+registers PCNT at 0x3FF57000 {
+    PcntUnit[8] UNIT at 0x00 every 0xC;
+    uint[8] CNT at 0x60;        // 16 bits, with a sign
+    uint CTRL at 0xB0;          // two bits a counter: 1 holds it at 0, 2 holds it where it is; bit 16 the registers' clock
+}
+
+// PWM on a channel (0 to 3) and a pin, at that many periods a second (10
+// to 40,000,000), low all the time until PwmDuty says otherwise. A period
+// has as many steps as fit, a power of two: 8,192 up to 9,765 Hz, fewer
+// above (PwmSteps).
+static void PwmOn(int channel, int pin, uint hz)
+    requires 0 <= channel && channel < PwmChannels
+    requires 0 <= pin && pin < Pins
+    requires 10 <= hz && hz <= 40000000
+{
+    atomic {
+        DPORT.PERIP_CLK_EN.LEDC_CLK_EN = true;
+        DPORT.PERIP_RST_EN.LEDC_RST = false;
+    }
+    int bits = 13;
+    while (bits > 1 && (BusHz >> bits) < hz) bits--;
+    ulong counts = (ulong)hz << bits;
+    uint div = (uint)((((ulong)BusHz << 8) + counts / 2) / counts);
+    if (div < 256) div = 256;
+    if (div > 0x3FFFF) div = 0x3FFFF;
+    LEDC.TIMER[channel].CONF.Write(DUTY_RES: (uint)bits, CLK_DIV: div, TICK_SEL: true, RST: true);
+    LEDC.TIMER[channel].CONF.RST = false;
+    LEDC.CH[channel].CONF0.Write(TIMER_SEL: (uint)channel, SIG_OUT_EN: true);
+    LEDC.CH[channel].HPOINT = 0;
+    PwmLevel(channel, 0);
+    PinTo(pin, 2);
+    GPIO.FUNC_OUT_SEL_CFG[pin].Write(OUT_SEL: (uint)(71 + channel), OEN_SEL: true);
+    if (pin < 32) GPIO.ENABLE_W1TS = (uint)1 << pin;
+    else GPIO.ENABLE1_W1TS = (uint)1 << (pin - 32);
+}
+
+// The steps in a period: the levels PwmLevel takes are 0 to this.
+static uint PwmSteps(int channel)
+    requires 0 <= channel && channel < PwmChannels
+{
+    return (uint)1 << (int)LEDC.TIMER[channel].CONF.DUTY_RES;
+}
+
+// For how many steps of each period the channel's pin is high: 0 is never,
+// PwmSteps always. It takes effect when the period under way ends.
+static void PwmLevel(int channel, uint level)
+    requires 0 <= channel && channel < PwmChannels
+{
+    LEDC.CH[channel].DUTY = level << 4;
+    LEDC.CH[channel].CONF1.Write(DUTY_CYCLE: 1, DUTY_NUM: 1, DUTY_INC: true, DUTY_START: true);
+}
+
+// The part of each period the pin is high, in 65,535ths: 0 is never,
+// 65,535 always.
+static void PwmDuty(int channel, uint duty)
+    requires 0 <= channel && channel < PwmChannels
+{
+    PwmLevel(channel, (duty * PwmSteps(channel) + 32767) / 65535);
+}
+
+// The channel no longer drives its pin, which stays low until PinIn or
+// PinOut takes it.
+static void PwmOff(int channel)
+    requires 0 <= channel && channel < PwmChannels
+{
+    LEDC.CH[channel].CONF0.SIG_OUT_EN = false;
+}
+
+static void CounterClockOn() {
+    atomic {
+        DPORT.PERIP_CLK_EN.PCNT_CLK_EN = true;
+        DPORT.PERIP_RST_EN.PCNT_RST = false;
+        PCNT.CTRL |= 1 << 16;
+    }
+}
+
+// The first of a counter's four signals in the GPIO matrix: its two
+// lines, then their two controls.
+static uint CounterSignal(int counter) {
+    return counter < 5 ? (uint)(39 + 4 * counter) : (uint)(71 + 4 * (counter - 5));
+}
+
+// From 0, and counting.
+static void CounterClear(int counter)
+    requires 0 <= counter && counter < Counters
+{
+    atomic {
+        PCNT.CTRL |= (uint)1 << counter * 2;
+        PCNT.CTRL &= ~((uint)3 << counter * 2);
+    }
+}
+
+// A counter (0 to 7) counts the rises, falls or both of a pin. 15 bits:
+// after 32,766 it starts again from 0. The pin's pull is left as it is.
+static void CounterOn(int counter, int pin, Edge edge)
+    requires 0 <= counter && counter < Counters
+    requires 0 <= pin && pin < Pins
+{
+    CounterClockOn();
+    PCNT.UNIT[counter].CONF2 = 0x80007FFF;
+    PCNT.UNIT[counter].CONF0.Write(CH0_POS_MODE: edge != Edge.Falling ? (uint)1 : 0,
+                                   CH0_NEG_MODE: edge != Edge.Rising ? (uint)1 : 0);
+    uint first = CounterSignal(counter);
+    PinFeeds(pin, first);
+    for (uint other = first + 1; other <= first + 3; other++) {
+        GPIO.FUNC_IN_SEL_CFG[(int)other].Write(IN_SEL: 0x30, SEL: true);  // the lines not used: always low (soc/gpio_pins.h)
+    }
+    CounterClear(counter);
+}
+
+static uint CounterRead(int counter)
+    requires 0 <= counter && counter < Counters
+{
+    return PCNT.CNT[counter] & 0xFFFF;
+}
+
+// The counter stays where it is.
+static void CounterOff(int counter)
+    requires 0 <= counter && counter < Counters
+{
+    atomic {
+        PCNT.CTRL |= (uint)2 << counter * 2;
+    }
+}
+
+// A counter follows an encoder on two pins: every edge of either counts,
+// up one way and down the other, four to an encoder's step.
+static void EncoderOn(int counter, int pinA, int pinB)
+    requires 0 <= counter && counter < Counters
+    requires 0 <= pinA && pinA < Pins
+    requires 0 <= pinB && pinB < Pins
+{
+    CounterClockOn();
+    PCNT.UNIT[counter].CONF2 = 0x80007FFF;
+    PCNT.UNIT[counter].CONF0.Write(CH0_POS_MODE: 2, CH0_NEG_MODE: 1, CH0_LCTRL_MODE: 1,
+                                   CH1_POS_MODE: 1, CH1_NEG_MODE: 2, CH1_LCTRL_MODE: 1);
+    uint first = CounterSignal(counter);
+    PinFeeds(pinA, first);
+    PinFeeds(pinB, first + 2);
+    PinFeeds(pinB, first + 1);
+    PinFeeds(pinA, first + 3);
+    CounterClear(counter);
+}
+
+// Where the encoder is: edges one way less edges the other, since
+// EncoderOn. 16 bits with a sign; at 32,767 either way it starts again
+// from 0.
+static int EncoderRead(int counter)
+    requires 0 <= counter && counter < Counters
+{
+    return (short)PCNT.CNT[counter];
+}

@@ -1,0 +1,48 @@
+# RP2350 (the Raspberry Pi Pico 2 and Pico 2 W): two Cortex-M33 cores at
+# 150 MHz, with flash outside the chip that its code would run from
+# through a cache.
+name = "RP2350"
+family = "arm"      # whose startup code, linker script and link
+
+# What LLVM is told. ram_tables: at O2 and O3 the tables the optimizer
+# builds to trade memory for speed are kept in RAM (clanker/llvm.py's
+# SPEED_TABLES says what was measured).
+[processor]
+llvm = "ARM"
+triple = "thumbv8m.main-unknown-none-eabihf"
+cpu = "cortex-m33"
+features = ""
+ram_tables = true
+
+# flash and ram: [first address, bytes]. flash stops short of the two
+# sectors where the library keeps the console's text for picotool; ram
+# stops short of the 8 KB where that text is collected (chip.clank).
+# image: the chip's boot ROM starts a program only if it finds a block of
+# five words in the first 4 KB that says what the program is; here "a
+# program for the Arm cores of an RP2350, to run in secure state", one
+# block that links to itself. v8m: the core has a stack limit register,
+# which the reset code clears. code_in_ram: code runs from flash through a
+# cache of 16 KB, and a miss costs tens of cycles, so the reset code copies
+# the code and the constants to RAM with the variables.
+[firmware]
+runtime = "arm.ll"
+flash = [0x1000_0000, 0x1F_0000]
+ram = [0x2000_0000, 0x8_0000]
+irqs = 52
+image = [0xFFFFDED3, 0x10210142, 0x000001FF, 0x00000000, 0xAB123579]
+v8m = true
+code_in_ram = true
+
+# The files of every firmware for this chip, in the order they are compiled.
+# A bare name is in this folder; one with a folder is from clanker/lib. The
+# float unit does single precision only, so the list ends with the
+# runtime's software doubles. tasks: added for a program with tasks. cores:
+# for one whose tasks name their core.
+[library]
+files = ["arch/cortex_m/core.clank", "core/print.clank", "core/text.clank", "core/json.clank", "core/queue.clank", "chip.clank", "pins.clank",
+         "time.clank", "arch/rp2/uart.clank", "pwm.clank", "arch/rp2/pwm.clank", "adc.clank", "arch/rp2/adc.clank",
+         "arch/rp2/spi.clank", "spi.clank", "arch/rp2/i2c.clank", "i2c.clank", "dma.clank", "pio.clank",
+         "strip.clank", "i2s.clank", "flash.clank", "random.clank", "core/settings.clank", "rt/long.clank", "rt/shift.clank",
+         "rt/fmod.clank", "rt/double.clank"]
+tasks = ["core/tasks.clank", "arch/cortex_m/tasks.clank"]
+cores = ["cores.clank"]

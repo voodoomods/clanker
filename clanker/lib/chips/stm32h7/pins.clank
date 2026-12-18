@@ -1,0 +1,284 @@
+// The STM32H743's pins.
+//
+// A pin is a number: sixteen to a port, the ports in the alphabet's order,
+// so PB3 is 16 + 3. Every pin starts as an analog input, which uses the
+// least power; PinOut, PinIn or PinTo makes it something else, and turns
+// its port's clock on.
+//
+// The registers and their offsets are ST's (stm32h743xx.h: GPIO_TypeDef,
+// EXTI_TypeDef, SYSCFG_TypeDef).
+
+namespace Chip;
+
+using Core;
+
+const int PA0 = 0; const int PA1 = 1; const int PA2 = 2; const int PA3 = 3; const int PA4 = 4; const int PA5 = 5; const int PA6 = 6; const int PA7 = 7; const int PA8 = 8; const int PA9 = 9; const int PA10 = 10; const int PA11 = 11; const int PA12 = 12; const int PA13 = 13; const int PA14 = 14; const int PA15 = 15;
+const int PB0 = 16; const int PB1 = 17; const int PB2 = 18; const int PB3 = 19; const int PB4 = 20; const int PB5 = 21; const int PB6 = 22; const int PB7 = 23; const int PB8 = 24; const int PB9 = 25; const int PB10 = 26; const int PB11 = 27; const int PB12 = 28; const int PB13 = 29; const int PB14 = 30; const int PB15 = 31;
+const int PC0 = 32; const int PC1 = 33; const int PC2 = 34; const int PC3 = 35; const int PC4 = 36; const int PC5 = 37; const int PC6 = 38; const int PC7 = 39; const int PC8 = 40; const int PC9 = 41; const int PC10 = 42; const int PC11 = 43; const int PC12 = 44; const int PC13 = 45; const int PC14 = 46; const int PC15 = 47;
+const int PD0 = 48; const int PD1 = 49; const int PD2 = 50; const int PD3 = 51; const int PD4 = 52; const int PD5 = 53; const int PD6 = 54; const int PD7 = 55; const int PD8 = 56; const int PD9 = 57; const int PD10 = 58; const int PD11 = 59; const int PD12 = 60; const int PD13 = 61; const int PD14 = 62; const int PD15 = 63;
+const int PE0 = 64; const int PE1 = 65; const int PE2 = 66; const int PE3 = 67; const int PE4 = 68; const int PE5 = 69; const int PE6 = 70; const int PE7 = 71; const int PE8 = 72; const int PE9 = 73; const int PE10 = 74; const int PE11 = 75; const int PE12 = 76; const int PE13 = 77; const int PE14 = 78; const int PE15 = 79;
+const int PF0 = 80; const int PF1 = 81; const int PF2 = 82; const int PF3 = 83; const int PF4 = 84; const int PF5 = 85; const int PF6 = 86; const int PF7 = 87; const int PF8 = 88; const int PF9 = 89; const int PF10 = 90; const int PF11 = 91; const int PF12 = 92; const int PF13 = 93; const int PF14 = 94; const int PF15 = 95;
+const int PG0 = 96; const int PG1 = 97; const int PG2 = 98; const int PG3 = 99; const int PG4 = 100; const int PG5 = 101; const int PG6 = 102; const int PG7 = 103; const int PG8 = 104; const int PG9 = 105; const int PG10 = 106; const int PG11 = 107; const int PG12 = 108; const int PG13 = 109; const int PG14 = 110; const int PG15 = 111;
+const int PH0 = 112; const int PH1 = 113; const int PH2 = 114; const int PH3 = 115; const int PH4 = 116; const int PH5 = 117; const int PH6 = 118; const int PH7 = 119; const int PH8 = 120; const int PH9 = 121; const int PH10 = 122; const int PH11 = 123; const int PH12 = 124; const int PH13 = 125; const int PH14 = 126; const int PH15 = 127;
+const int PI0 = 128; const int PI1 = 129; const int PI2 = 130; const int PI3 = 131; const int PI4 = 132; const int PI5 = 133; const int PI6 = 134; const int PI7 = 135; const int PI8 = 136; const int PI9 = 137; const int PI10 = 138; const int PI11 = 139; const int PI12 = 140; const int PI13 = 141; const int PI14 = 142; const int PI15 = 143;
+const int PJ0 = 144; const int PJ1 = 145; const int PJ2 = 146; const int PJ3 = 147; const int PJ4 = 148; const int PJ5 = 149; const int PJ6 = 150; const int PJ7 = 151; const int PJ8 = 152; const int PJ9 = 153; const int PJ10 = 154; const int PJ11 = 155; const int PJ12 = 156; const int PJ13 = 157; const int PJ14 = 158; const int PJ15 = 159;
+const int PK0 = 160; const int PK1 = 161; const int PK2 = 162; const int PK3 = 163; const int PK4 = 164; const int PK5 = 165; const int PK6 = 166; const int PK7 = 167; const int PK8 = 168; const int PK9 = 169; const int PK10 = 170; const int PK11 = 171; const int PK12 = 172; const int PK13 = 173; const int PK14 = 174; const int PK15 = 175;
+
+// What holds an input that nothing drives.
+enum Pull : byte { None, Up, Down }
+
+// Which changes of a pin ask for its interrupt.
+enum Edge : byte { None = 0, Rising = 1, Falling = 2, Both = 3 }
+
+// The interrupt lines of pins' changes. They go by the pin's number in its
+// port, whichever port: PA3's and PC3's are both IrqPin3.
+const int IrqPin0 = 6;
+const int IrqPin1 = 7;
+const int IrqPin2 = 8;
+const int IrqPin3 = 9;
+const int IrqPin4 = 10;
+const int IrqPins5To9 = 23;
+const int IrqPins10To15 = 40;
+
+// A port: sixteen pins.
+registers Port {
+    uint MODER at 0x00;         // two bits a pin: 0 in, 1 out, 2 a device's, 3 analog
+    uint OTYPER at 0x04;        // one bit a pin: 1 only pulls low
+    uint OSPEEDR at 0x08;       // two bits a pin: how fast its edges are
+    uint PUPDR at 0x0C;         // two bits a pin: 0 nothing, 1 pulled up, 2 pulled down
+    uint IDR at 0x10;           // what each pin reads
+    uint ODR at 0x14;           // what each output drives
+    uint BSRR at 0x18;          // write a 1: bit n makes pin n high, bit 16 + n low
+    uint LCKR at 0x1C;
+    uint[2] AFR at 0x20;        // four bits a pin: which device has it
+}
+
+registers GPIO at 0x58020000 {
+    Port[11] PORT at 0x000 every 0x400;     // A to K
+}
+
+// Which changes interrupt: one line for each pin number.
+registers EXTI at 0x58000000 {
+    uint RTSR1 at 0x00;         // a rise asks
+    uint FTSR1 at 0x04;         // a fall asks
+    uint CPUIMR1 at 0x80;       // the line reaches the processor
+    uint CPUPR1 at 0x88;        // the line asked; writing a 1 takes it back
+}
+
+registers SYSCFG at 0x58000400 {
+    uint[4] EXTICR at 0x08;     // four bits a line: which port's pin it is
+}
+
+const int Pins = 176;       // PA0 is 0, PK15 is 175
+
+static Port PortOf(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    return GPIO.PORT[pin >> 4];
+}
+
+// The port's clock on. The port answers two cycles later: the read is the wait.
+static void PortOn(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    atomic {
+        RCC.AHB4ENR |= (uint)1 << (pin >> 4);
+        uint settle = RCC.AHB4ENR;
+    }
+}
+
+static void PinMode(int pin, uint mode)
+    requires 0 <= pin && pin < Pins
+{
+    Port p = PortOf(pin);
+    int at = (pin & 15) * 2;
+    atomic {
+        p.MODER = p.MODER & ~((uint)3 << at) | mode << at;
+    }
+}
+
+// The pin drives what PinHigh, PinLow, PinSet and PinToggle say: low until
+// one of them says otherwise.
+static void PinOut(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    PortOn(pin);
+    PinMode(pin, 1);
+}
+
+// The pin is read, and held up or down if nothing drives it.
+static void PinIn(int pin, Pull pull)
+    requires 0 <= pin && pin < Pins
+{
+    PortOn(pin);
+    Port p = PortOf(pin);
+    int at = (pin & 15) * 2;
+    atomic {
+        p.PUPDR = p.PUPDR & ~((uint)3 << at) | (uint)pull << at;
+    }
+    PinMode(pin, 0);
+}
+
+// The pull alone, whatever the pin is: an input, or a device's.
+static void PinPull(int pin, Pull pull)
+    requires 0 <= pin && pin < Pins
+{
+    PortOn(pin);
+    Port p = PortOf(pin);
+    int at = (pin & 15) * 2;
+    atomic {
+        p.PUPDR = p.PUPDR & ~((uint)3 << at) | (uint)pull << at;
+    }
+}
+
+// The pin only pulls low: its high is let go, for a pull or another chip
+// to raise (or not: several chips can share such a wire).
+static void PinOpenDrain(int pin, bool on)
+    requires 0 <= pin && pin < Pins
+{
+    PortOn(pin);
+    Port p = PortOf(pin);
+    uint bit = (uint)1 << (pin & 15);
+    atomic {
+        p.OTYPER = on ? p.OTYPER | bit : p.OTYPER & ~bit;
+    }
+}
+
+// The pin belongs to a device: which one is a number from 0 to 15 that the
+// chip's data sheet gives for each pin ("alternate function").
+static void PinTo(int pin, uint function)
+    requires 0 <= pin && pin < Pins
+    requires function < 16          // the chip has 16 of them for a pin
+{
+    PortOn(pin);
+    Port p = PortOf(pin);
+    int at = (pin & 7) * 4;
+    int half = (pin & 15) >> 3;
+    atomic {
+        p.AFR[half] = p.AFR[half] & ~((uint)15 << at) | (function & 15) << at;
+    }
+    PinMode(pin, 2);
+}
+
+static void PinHigh(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    PortOf(pin).BSRR = (uint)1 << (pin & 15);
+}
+
+static void PinLow(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    PortOf(pin).BSRR = (uint)0x10000 << (pin & 15);
+}
+
+static void PinSet(int pin, bool high)
+    requires 0 <= pin && pin < Pins
+{
+    PortOf(pin).BSRR = (high ? (uint)1 : (uint)0x10000) << (pin & 15);
+}
+
+// The other level. The write changes this pin alone, so a handler that
+// drives another pin of the port in between is not undone.
+//
+// One operation shorter would be to always ask for low, and for high as
+// well when the pin is low: asked for both, the chip makes the pin high
+// (ST's manual, RM0433, on BSRR). It is right on the board and wrong in
+// Renode, whose model of the port makes the pin low then. A library that
+// misbehaves in the emulator costs more than a cycle in thirty.
+static void PinToggle(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    Port p = PortOf(pin);
+    uint bit = (uint)1 << (pin & 15);
+    uint now = p.ODR;
+    p.BSRR = (now & bit) << 16 | (~now & bit);
+}
+
+// What the pin reads: an output reads what it drives.
+static bool PinRead(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    return (PortOf(pin).IDR >> (pin & 15) & 1) != 0;
+}
+
+// The interrupt line of a pin's changes, as InterruptOn takes it.
+static int PinIrq(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    int n = pin & 15;
+    return n < 5 ? IrqPin0 + n : n < 10 ? IrqPins5To9 : IrqPins10To15;
+}
+
+// From now on those changes of the pin ask for its line's interrupt. The
+// chip has one line for each pin number, so of PA3, PB3, PC3... one at a
+// time can be watched. The handler calls PinChanged.
+static void PinWatch(int pin, Edge edge)
+    requires 0 <= pin && pin < Pins
+    requires edge != Edge.None
+{
+    int n = pin & 15;
+    uint bit = (uint)1 << n;
+    int at = (n & 3) * 4;
+    atomic {
+        RCC.APB4ENR.SYSCFGEN = true;
+        uint settle = RCC.APB4ENR;
+        SYSCFG.EXTICR[n >> 2] = SYSCFG.EXTICR[n >> 2] & ~((uint)15 << at) | (uint)(pin >> 4) << at;
+        if (edge != Edge.Falling) EXTI.RTSR1 |= bit;
+        else EXTI.RTSR1 &= ~bit;
+        if (edge != Edge.Rising) EXTI.FTSR1 |= bit;
+        else EXTI.FTSR1 &= ~bit;
+        EXTI.CPUPR1 = bit;          // a change from before now doesn't count
+        EXTI.CPUIMR1 |= bit;
+    }
+    InterruptOn(PinIrq(pin));
+}
+
+static void PinUnwatch(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    uint bit = (uint)1 << (pin & 15);
+    atomic {
+        EXTI.CPUIMR1 &= ~bit;
+        EXTI.CPUPR1 = bit;
+    }
+}
+
+// For the handler: whether this pin's change is what asked. It takes the
+// request back, so the next change asks again.
+//
+// The read after the write is a wait. The request is taken back some
+// cycles after the write, in another part of the chip: a handler that
+// returned before then was run a second time, for nothing (measured on
+// the board: 20 extra runs for 20 changes without the read, none with).
+static bool PinChanged(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    uint bit = (uint)1 << (pin & 15);
+    if ((EXTI.CPUPR1 & bit) == 0) return false;
+    EXTI.CPUPR1 = bit;
+    uint settle = EXTI.CPUPR1;
+    return true;
+}
+
+// For the handler: which change of this pin asked, Edge.None when none
+// did. Like PinChanged it takes the request back. The chip keeps one
+// request for a pin, not which change made it: a pin watched for one kind
+// of change gives that kind, and a pin watched for both gives the one
+// that fits what the pin reads now. Two changes before the handler ran
+// are one request.
+//
+//     switch (PinEdge(K1)) {
+//         case Edge.Falling: pressed++;
+//         case Edge.Rising: released++;
+//         default:
+//     }
+static Edge PinEdge(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (!PinChanged(pin)) return Edge.None;
+    uint bit = (uint)1 << (pin & 15);
+    if ((EXTI.FTSR1 & bit) == 0) return Edge.Rising;
+    if ((EXTI.RTSR1 & bit) == 0) return Edge.Falling;
+    return PinRead(pin) ? Edge.Rising : Edge.Falling;
+}

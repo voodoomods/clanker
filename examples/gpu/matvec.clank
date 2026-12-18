@@ -1,0 +1,129 @@
+// A matrix times a vector, written six times: the steps of docs/gpu/fast.md,
+// each meant to be faster than the one before. examples/cpu/gpu/matrix.clank
+// runs them all, checks their answers and gives each one's time.
+//
+//     clanker gpu build examples/gpu/matvec.clank --gpu bc-250 -o matvec.co
+//
+// y[row] is the sum of m[row][c] * x[c] over the columns c. The first kernel
+// reads the matrix row by row, as it is written down. The others read it in
+// strips: 32 rows side by side, so that m[strip][c][r] is row strip * 32 + r,
+// column c.
+
+// 1. An item for each row. Neighbouring items read numbers a whole row apart.
+[Kernel(32)]
+void Rows(int cols, in float[] m, in float[] x, ref float[] y) requires y.Length >= Items() {
+    int row = Item();
+    float sum = 0.0f;
+    for (int c = 0; c < cols; c++) sum += m[row * cols + c] * x[c];
+    y[row] = sum;
+}
+
+// 2. The same in strips: the 32 items of a group read 32 neighbours at once.
+[Kernel(32)]
+void Strips(int cols, in float[] m, in float[] x, ref float[] y) requires y.Length >= Items() {
+    int r = LocalX(), strip = GroupX();
+    float sum = 0.0f;
+    for (int c = 0; c < cols; c++) sum += m[(strip * cols + c) * 32 + r] * x[c];
+    y[Item()] = sum;
+}
+
+// 3. The loop's end is the least of what it should do and what is there,
+// so the compiler proves every read inside its array: no test in the loop.
+// blocks: how many times 32 numbers the matrix has.
+[Kernel(32)]
+void Proven(int cols, int blocks, in float[] m, in float[] x, ref float[] y)
+    requires blocks >= 1 && (long)blocks * 32 <= m.Length && y.Length >= Items() {
+    int r = LocalX();
+    int at = Max(GroupX() * cols, 0);
+    int n = Min(Min(cols, x.Length), blocks - at);
+    float sum = 0.0f;
+    for (int c = 0; c < n; c++) {
+        int q = at + c;
+        sum += m[q * 32 + r] * x[c];
+    }
+    y[Item()] = sum;
+}
+
+// 4. Eight numbers read before any is used: the item waits once for all
+// eight, not eight times for one. cols is a multiple of 8.
+[Kernel(32)]
+void Eight(int cols, int blocks, in float[] m, in float[] x, ref float[] y)
+    requires blocks >= 1 && (long)blocks * 32 <= m.Length && y.Length >= Items() {
+    int r = LocalX();
+    int at = Max(GroupX() * cols, 0);
+    int n = Min(Min(cols, x.Length), blocks - at);
+    float sum = 0.0f;
+    if (n >= 8) {
+        int end = n - 7;
+        for (int c = 0; c < end; c += 8) {
+            int q = at + c;
+            float[8] w;
+            for (int k = 0; k < 8; k++) w[k] = m[(q + k) * 32 + r];
+            for (int k = 0; k < 8; k++) sum += w[k] * x[c + k];
+        }
+    }
+    y[Item()] = sum;
+}
+
+// 5. The columns cut into slices, a group for each strip and slice: more
+// items at work at once. Each leaves its part; Whole adds them up.
+[Kernel(32, 1)]
+void Sliced(int cols, int slices, int blocks, in float[] m, in float[] x, ref float[] parts)
+    requires slices >= 1 && blocks >= 1 && (long)blocks * 32 <= m.Length
+        && (long)ItemsX() * ItemsY() <= parts.Length {
+    int r = LocalX();
+    int each = (cols + slices - 1) / slices;
+    int c0 = Max(GroupY() * each, 0);
+    int at = Max(GroupX() * cols + c0, 0);
+    int n = Min(Min(each, x.Length - c0), blocks - at);
+    float sum = 0.0f;
+    if (n >= 8) {
+        int end = n - 7;
+        for (int c = 0; c < end; c += 8) {
+            int q = at + c, j = c0 + c;
+            float[8] w;
+            for (int k = 0; k < 8; k++) w[k] = m[(q + k) * 32 + r];
+            for (int k = 0; k < 8; k++) sum += w[k] * x[j + k];
+        }
+    }
+    parts[GroupY() * ItemsX() + ItemX()] = sum;
+}
+
+// What the slices add up to: y[row] for each row.
+[Kernel(64)]
+void Whole(int slices, in float[] parts, ref float[] y)
+    requires slices >= 1 && (long)slices * Items() <= parts.Length && y.Length >= Items() {
+    int row = Item(), rows = Items();
+    float sum = 0.0f;
+    for (int s = 0; s < slices; s++) sum += parts[s * rows + row];
+    y[row] = sum;
+}
+
+// 6. Eight vectors at once (x8[c][t] is number c of vector t): each weight
+// is read once and used eight times. Whole adds up the parts as before,
+// with rows * 8 numbers in each slice; y8[row][t] is row of vector t.
+[Kernel(32, 1)]
+void Pack(int cols, int slices, int blocks, in float[] m, in float[] x8, ref float[] parts)
+    requires slices >= 1 && blocks >= 1 && cols >= 1 && (long)blocks * 32 <= m.Length
+        && (long)cols * 8 <= x8.Length && (long)ItemsX() * ItemsY() * 8 <= parts.Length {
+    int r = LocalX();
+    int each = (cols + slices - 1) / slices;
+    int c0 = Max(GroupY() * each, 0);
+    int at = Max(GroupX() * cols + c0, 0);
+    int n = Min(Min(each, cols - c0), blocks - at);
+    float[8] sum;
+    if (n >= 8) {
+        int end = n - 7;
+        for (int c = 0; c < end; c += 8) {
+            int q = at + c, j = c0 + c;
+            float[8] w;
+            for (int k = 0; k < 8; k++) w[k] = m[(q + k) * 32 + r];
+            for (int k = 0; k < 8; k++) {
+                int i = j + k;
+                for (int t = 0; t < 8; t++) sum[t] += w[k] * x8[i * 8 + t];
+            }
+        }
+    }
+    int first = (GroupY() * ItemsX() + ItemX()) * 8;
+    for (int t = 0; t < 8; t++) parts[first + t] = sum[t];
+}

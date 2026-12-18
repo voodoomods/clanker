@@ -1,0 +1,82 @@
+// The RP2350's source of random bits (its TRNG): a free-running ring
+// oscillator, sampled every so many cycles of the system clock; its bits
+// debiased (von Neumann) and tested by the block itself (no 16 bits the
+// same as the last 16, no autocorrelation) before 192 of them fill its
+// register. Entropy gives those 192 bits; Crypto.Random
+// (clanker/lib/crypto/random.clank) hashes two of them into each 32 bytes it
+// gives, so nothing here is used as a key as it comes. The registers and
+// their bits are the Pico SDK's (hardware/regs/trng.h); the block is out of
+// reset from the start (every block is but those the start-up holds).
+
+namespace Chip;
+
+registers TRNG at 0x400F0000 {
+    uint RNG_ISR at 0x104 {
+        bool EHR_VALID at 0;        // 192 bits are ready
+        bool AUTOCORR_ERR at 1;     // the autocorrelation test failed: the block stops until reset
+        bool CRNGT_ERR at 2;        // 16 bits came the same as the last 16
+        bool VN_ERR at 3;           // the corrector saw only one value for too long
+    }
+    uint RNG_ICR at 0x108;          // written 1s: those of RNG_ISR cleared
+    uint TRNG_CONFIG at 0x10C;      // the ring's length: 0 the shortest, 3 the longest
+    uint[6] EHR_DATA at 0x114;      // the 192 bits; reading the last starts the next
+    uint RND_SOURCE_ENABLE at 0x12C;
+    uint SAMPLE_CNT1 at 0x130;      // system clock cycles between samples
+    uint TRNG_DEBUG_CONTROL at 0x138;   // 0: the corrector and both tests on
+    uint TRNG_SW_RESET at 0x140;
+    uint TRNG_BUSY at 0x1B8;
+}
+
+// Cycles of the 150 MHz clock between samples (Entropy's first call). The
+// smallest the block's tests passed at on the board, with
+// room to spare.
+const uint EntropySampleCycles = 256;
+
+static bool entropyOn;
+static uint entropyFailures;        // fills the block's tests stopped, since the start
+static uint entropyFailed;          // RNG_ISR's bits of those failures, or'd
+
+// The block from its start: the ring on, sampled every `cycles` cycles,
+// every check on.
+static void EntropyStart(uint cycles) {
+    TRNG.RND_SOURCE_ENABLE = 0;
+    TRNG.TRNG_SW_RESET = 1;
+    for (int n = 0; n < 1000 && TRNG.TRNG_BUSY != 0; n++) { }
+    TRNG.SAMPLE_CNT1 = cycles;
+    TRNG.TRNG_CONFIG = 0;
+    TRNG.TRNG_DEBUG_CONTROL = 0;
+    TRNG.RNG_ICR = 15;
+    TRNG.RND_SOURCE_ENABLE = 1;
+    entropyOn = true;
+}
+
+// 192 bits into b[at] to b[at + 23], each word low byte first. False when
+// the block's tests failed eight times in a row (the ring isn't running as
+// it should); each failure starts it again.
+static bool Entropy(ref byte[] b, int at)
+    requires 0 <= at && at <= b.Length - 24
+{
+    if (!entropyOn) EntropyStart(EntropySampleCycles);
+    int failed = 0;
+    while (true) {
+        uint s = TRNG.RNG_ISR;
+        if ((s & 14) != 0) {
+            entropyFailures++;
+            entropyFailed |= s & 14;
+            failed++;
+            if (failed >= 8) return false;
+            EntropyStart(TRNG.SAMPLE_CNT1);
+        } else if ((s & 1) != 0) {
+            break;
+        }
+    }
+    for (int i = 0; i < 6; i++) {
+        uint w = TRNG.EHR_DATA[i];
+        b[at + 4 * i] = (byte)w;
+        b[at + 4 * i + 1] = (byte)(w >> 8);
+        b[at + 4 * i + 2] = (byte)(w >> 16);
+        b[at + 4 * i + 3] = (byte)(w >> 24);
+    }
+    TRNG.RNG_ICR = 15;
+    return true;
+}

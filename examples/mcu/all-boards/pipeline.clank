@@ -1,0 +1,61 @@
+// Three tasks in a line, joined by channels: one reads the chip's
+// temperature ten times a second, one averages each ten readings, and one
+// prints the averages.
+//
+//     clanker build examples/mcu/all-boards/pipeline.clank --chip esp32s3 --elf pipeline.elf
+//     clanker build examples/mcu/all-boards/pipeline.clank --chip stm32h7 --elf pipeline.elf
+//     clanker build examples/mcu/all-boards/pipeline.clank --chip rp2350 --elf pipeline.elf
+//
+// check: run s3 "average of 10"
+//
+// Each task is written as if it had the processor to itself: a loop that
+// waits for its input and sends its output. The number in [Task(n)] is
+// its priority: when two can run, the higher one does. Sample is the most
+// urgent, so a reading is never late because Report is busy printing.
+// Tasks start when Main returns.
+//
+// A Channel holds up to 8 uints. Send waits while it is full and Receive
+// while it is empty, so a slow task holds the ones before it back instead
+// of losing readings. ReceiveWithin waits only so long: Report says so
+// when nothing has come for two seconds.
+//
+// Temperatures are ints and a channel carries uints: the cast there and
+// back keeps negative numbers as they were.
+
+static Channel readings;        // Sample -> Average: tenths of a degree
+static Channel averages;        // Average -> Report
+
+[Task(3)]
+void Sample() {
+    while (true) {
+        readings.Send((uint)AdcTemperature());
+        Sleep(100000);                  // microseconds: a tenth of a second
+    }
+}
+
+[Task(2)]
+void Average() {
+    while (true) {
+        int sum = 0;
+        for (int i = 0; i < 10; i++) sum += (int)readings.Receive();
+        averages.Send((uint)(sum / 10));
+    }
+}
+
+[Task(1)]
+void Report() {
+    while (true) {
+        uint got;
+        if (!averages.ReceiveWithin(out got, 2000000)) {
+            Print("no average for two seconds\n");
+            continue;
+        }
+        Print("average of 10: ");
+        PrintFixed((int)got, 1);        // tenths of a degree: 235 is printed as 23.5
+        Print(" C\n");
+    }
+}
+
+void Main() {
+    Print("three tasks\n");
+}

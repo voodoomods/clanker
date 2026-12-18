@@ -1,0 +1,199 @@
+// The STM32H7's I2C1, I2C2 and I2C3, as the side that gives the clock.
+//
+// Seven-bit addresses, 255 bytes at most a call. Their clock is APB1's 100
+// MHz. A call gives up, and says false, when nobody answers the address,
+// when a byte is refused, or when the wires have been stuck for a tenth of
+// a second: it never waits for ever. The registers and their bits are
+// ST's (stm32h743xx.h); the sums for the timing are the reference manual's.
+
+namespace Chip;
+
+const uint I2cClockHz = 100000000;
+const uint I2cPatience = 100000;    // microseconds a call waits for the wires
+
+registers I2c {
+    uint CR1 at 0x00 {
+        bool PE at 0;           // on
+    }
+    uint CR2 at 0x04 {
+        uint SADD at 9:0;       // the address, from bit 1 up
+        bool RD_WRN at 10;      // 1: read
+        bool START at 13;
+        bool STOP at 14;
+        uint NBYTES at 23:16;
+        bool AUTOEND at 25;     // a stop by itself after the last byte
+    }
+    uint TIMINGR at 0x10 {
+        uint SCLL at 7:0;       // the clock's low time, less 1
+        uint SCLH at 15:8;      // its high time, less 1
+        uint SDADEL at 19:16;   // how long the data holds after the clock falls
+        uint SCLDEL at 23:20;   // how long the data is there before the clock rises, less 1
+        uint PRESC at 31:28;    // the divider all four count in, less 1
+    }
+    uint ISR at 0x18 {
+        bool TXIS at 1;         // the next byte to send is wanted
+        bool RXNE at 2;         // a byte has come in
+        bool NACKF at 4;        // the address or a byte was not acknowledged
+        bool STOPF at 5;        // a stop went out
+        bool TC at 6;           // all bytes done, and no stop asked for
+        bool BERR at 8;
+        bool ARLO at 9;
+        bool BUSY at 15;        // the wires are in use, or held low
+    }
+    uint ICR at 0x1C;           // writing a 1 takes a bit of ISR back
+    uint RXDR at 0x24;
+    uint TXDR at 0x28;
+}
+
+I2c I2C1 at 0x40005400;
+I2c I2C2 at 0x40005800;
+I2c I2C3 at 0x40005C00;
+
+// On, at a clock of hz or a little under (I2cHz says the most it can be):
+// 100,000 and 400,000 are the usual two, and the least is 13,000. The
+// wires' own rise time adds to every bit, so the clock seen is lower still.
+static void I2cOn(I2c i, uint hz)
+    requires 0 < hz && hz <= 1000000        // I2C's fastest that this device does
+{
+    atomic {
+        if (i == I2C1) RCC.APB1LENR.I2C1EN = true;
+        else if (i == I2C2) RCC.APB1LENR.I2C2EN = true;
+        else RCC.APB1LENR.I2C3EN = true;
+        uint settle = RCC.APB1LENR;
+    }
+    i.CR1 = 0;
+    // A bit is the low time, the high time and 14 ticks the chip adds.
+    uint total = (I2cClockHz + hz - 1) / hz - 14;
+    bool fast = hz > 100000;
+    uint low = fast ? total * 2 / 3 : total * 53 / 100;
+    uint high = total - low;
+    uint setup = fast ? I2cClockHz / 2500000 : I2cClockHz / 800000;     // 400 or 1,250 nanoseconds
+    uint divider = (setup + 15) / 16;
+    if ((low + 255) / 256 > divider) divider = (low + 255) / 256;
+    if (divider > 16) divider = 16;
+    uint scll = (low + divider - 1) / divider;
+    uint sclh = (high + divider - 1) / divider;
+    uint scldel = (setup + divider - 1) / divider;
+    if (scll > 256) scll = 256;
+    if (sclh > 256) sclh = 256;
+    if (scldel > 16) scldel = 16;
+    i.TIMINGR.Write(PRESC: divider - 1, SCLDEL: scldel - 1, SDADEL: 1, SCLH: sclh - 1, SCLL: scll - 1);
+    i.CR1.PE = true;
+}
+
+static void I2cOff(I2c i) {
+    i.CR1 = 0;
+    atomic {
+        if (i == I2C1) RCC.APB1LENR.I2C1EN = false;
+        else if (i == I2C2) RCC.APB1LENR.I2C2EN = false;
+        else RCC.APB1LENR.I2C3EN = false;
+    }
+}
+
+// The most its clock can be.
+static uint I2cHz(I2c i) {
+    return I2cClockHz / ((i.TIMINGR.SCLL + i.TIMINGR.SCLH + 2) * (i.TIMINGR.PRESC + 1) + 14);
+}
+
+// The two pins, and the number the data sheet gives them for this I2C
+// (4 for nearly all). Both only pull low, and are pulled up inside the
+// chip: that is enough for a short wire at 100,000; a longer one or a
+// faster clock wants resistors of a few kilohms to the supply.
+static void I2cPins(I2c i, int clock, int data, uint function)
+    requires 0 <= clock && clock < Pins
+    requires 0 <= data && data < Pins
+    requires function < 16          // the chip has 16 of them for a pin
+{
+    PinOpenDrain(clock, true);
+    PinOpenDrain(data, true);
+    PinPull(clock, Pull.Up);
+    PinPull(data, Pull.Up);
+    PinTo(clock, function);
+    PinTo(data, function);
+}
+
+// Waits for one of the bits of ISR; false when the patience runs out.
+static bool I2cWaits(I2c i, uint bits) {
+    uint t0 = Micros();
+    while ((i.ISR & bits) == 0) {
+        if (Micros() - t0 > I2cPatience) return false;
+    }
+    return true;
+}
+
+// After a call that failed: the wires are let go and the I2C is as new.
+static bool I2cFails(I2c i) {
+    if (i.ISR.NACKF && !i.ISR.BERR && !i.ISR.ARLO && I2cWaits(i, 1 << 5)) {
+        // Not acknowledged: the chip has sent the stop itself.
+        i.ICR = 0x3F38;
+        i.ISR = 1;              // drops a byte left to send
+        return false;
+    }
+    i.CR1.PE = false;
+    uint settle = i.CR1;
+    i.ICR = 0x3F38;
+    i.CR1.PE = true;
+    return false;
+}
+
+static bool I2cFree(I2c i) {
+    uint t0 = Micros();
+    while (i.ISR.BUSY) {
+        if (Micros() - t0 > I2cPatience) return false;
+    }
+    return true;
+}
+
+static bool I2cSends(I2c i, int address, in byte[] bytes, bool stop) {
+    i.CR2.Write(SADD: (uint)address << 1, NBYTES: (uint)bytes.Length, AUTOEND: stop, START: true);
+    for (int k = 0; k < bytes.Length; k++) {
+        if (!I2cWaits(i, 1 << 1 | 1 << 4 | 3 << 8) || !i.ISR.TXIS) return I2cFails(i);
+        i.TXDR = bytes[k];
+    }
+    if (!I2cWaits(i, (stop ? (uint)1 << 5 : 1 << 6) | 1 << 4 | 3 << 8)) return I2cFails(i);
+    if (i.ISR.NACKF || i.ISR.BERR || i.ISR.ARLO) return I2cFails(i);
+    if (stop) i.ICR = 1 << 5;
+    return true;
+}
+
+static bool I2cTakes(I2c i, int address, ref byte[] into) {
+    i.CR2.Write(SADD: (uint)address << 1, RD_WRN: true, NBYTES: (uint)into.Length, AUTOEND: true, START: true);
+    for (int k = 0; k < into.Length; k++) {
+        if (!I2cWaits(i, 1 << 2 | 1 << 4 | 3 << 8) || !i.ISR.RXNE) return I2cFails(i);
+        into[k] = (byte)i.RXDR;
+    }
+    if (!I2cWaits(i, 1 << 5 | 3 << 8) || i.ISR.NACKF || i.ISR.BERR || i.ISR.ARLO) return I2cFails(i);
+    i.ICR = 1 << 5;
+    return true;
+}
+
+// Sends the bytes to the device at that address. False: nobody answered,
+// or a byte was refused, or the wires are stuck.
+static bool I2cWrite(I2c i, int address, in byte[] bytes) {
+    if (bytes.Length > 255 || !I2cFree(i)) return I2cFails(i);
+    return I2cSends(i, address, bytes, true);
+}
+
+// Fills the array from the device at that address.
+static bool I2cRead(I2c i, int address, ref byte[] into) {
+    if (into.Length > 255 || !I2cFree(i)) return I2cFails(i);
+    return I2cTakes(i, address, ref into);
+}
+
+// Sends the first array and then fills the second, with no stop between:
+// how a device is asked for one of its registers.
+static bool I2cWriteRead(I2c i, int address, in byte[] send, ref byte[] take) {
+    if (send.Length > 255 || take.Length > 255 || !I2cFree(i)) return I2cFails(i);
+    if (!I2cSends(i, address, send, false)) return false;
+    return I2cTakes(i, address, ref take);
+}
+
+// Whether a device answers the address: the address alone, as a write of
+// no bytes.
+static bool I2cThere(I2c i, int address) {
+    if (!I2cFree(i)) return I2cFails(i);
+    i.CR2.Write(SADD: (uint)address << 1, NBYTES: 0, AUTOEND: true, START: true);
+    if (!I2cWaits(i, 1 << 5 | 3 << 8) || i.ISR.NACKF || i.ISR.BERR || i.ISR.ARLO) return I2cFails(i);
+    i.ICR = 1 << 5;
+    return true;
+}

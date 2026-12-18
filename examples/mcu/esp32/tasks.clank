@@ -1,0 +1,72 @@
+// Tasks woken by interrupts: each press of BOOT goes to a task through a
+// channel and flashes the LED, and the alarm wakes another task through a
+// signal once a second to report.
+//
+//     clanker build examples/mcu/esp32/tasks.clank --board freenove-esp32-wrover --elf tasks.elf
+//     clanker build examples/mcu/esp32/tasks.clank --board nodemcu-32s --elf tasks.elf
+//
+// A handler can't wait, but it can hand work to a task that can. The
+// pins' handler puts the time of each press in a Channel with TrySend,
+// which never waits: if Flash has 8 presses it hasn't taken yet, the
+// press is counted as dropped instead. The alarm's handler raises a
+// Signal, and the task waiting on it wakes. Neither handler needs an
+// `atomic` block around those calls: a channel's and a signal's methods
+// are atomic themselves.
+//
+// Flash is the more urgent task, so a press is shown at once even while
+// Report is printing. Its Sleep lets Report run while the LED is lit.
+// While neither task can run, the processor sleeps. Tasks start when Main
+// returns, and all of them run on the ESP32's first processor.
+
+const uint Bounce = 30000;          // microseconds
+
+static Channel presses;             // the handler -> Flash: when each press came
+static Signal second;               // the alarm -> Report
+static uint lastPress;
+static uint dropped;
+
+[Interrupt(IrqPins)]
+void OnButton() {
+    if (!PinChanged(Button)) return;
+    uint now = Micros();
+    if (now - lastPress < Bounce) return;
+    lastPress = now;
+    if (!presses.TrySend(now)) dropped++;
+}
+
+[Interrupt(IrqAlarm)]
+void OnAlarm() {
+    if (AlarmRang()) second.Raise();
+}
+
+static void Light(bool on) {
+    PinSet(Led, on != LedLitLow);
+}
+
+[Task(2)]
+void Flash() {
+    for (uint n = 1; ; n++) {
+        uint at = presses.Receive();
+        Light(true);
+        Print($"press {n}, {(Micros() - at)} us after it came\n");
+        Sleep(100000);              // microseconds: the LED lit a tenth of a second
+        Light(false);
+    }
+}
+
+[Task(1)]
+void Report() {
+    for (uint s = 1; ; s++) {
+        second.Wait();
+        Print($"{s} s: {presses.Count()} presses waiting, {dropped} dropped\n");
+    }
+}
+
+void Main() {
+    PinOut(Led);
+    Light(false);
+    PinIn(Button, Pull.Up);
+    PinWatch(Button, Edge.Falling);
+    AlarmEvery(1000000);
+    Print("press BOOT\n");
+}

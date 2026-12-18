@@ -1,0 +1,119 @@
+// PWM and counting pulses on Raspberry Pi's RP2 chips: their PWM counters.
+// A chip's own pwm.clank says how many it has, where, and which a pin has.
+//
+// Counters of 16 bits; each has two pins, A (the even one) and B, and a
+// pin's counter is fixed by the chip. The two pins of a counter share its
+// frequency and have a level each. A counter either makes PWM or counts
+// its B pin's edges. The registers and their bits are the Pico SDK's
+// (hardware/regs/pwm.h).
+
+namespace Chip;
+
+using Core;
+
+registers PwmSlice {
+    uint CSR at 0x00 {
+        bool EN at 0;           // it counts
+        uint DIVMODE at 5:4;    // what it counts: 0 the clock, 1 the clock while B is high, 2 B's rises, 3 B's falls
+    }
+    uint DIV at 0x04;           // counts once every so many cycles, in 16ths: 16 to 4,095
+    uint CTR at 0x08;           // the count
+    uint CC at 0x0C {           // a pin is high while the count is below its level
+        uint A at 15:0;
+        uint B at 31:16;
+    }
+    uint TOP at 0x10;           // the count after which it starts again from 0
+}
+
+// PWM on the pin, at that many periods a second (PwmSlowest to
+// PwmFastest, the chip's own), low all the time until PwmDuty says
+// otherwise. The pin's neighbour on the same counter gets the same
+// frequency. The counter is divided no more than it must be, so a period
+// has as many steps as fit: 65,536 at the low frequencies, fewer above
+// (PwmSteps).
+static void PwmOn(int pin, uint hz)
+    requires 0 <= pin && pin < Pins
+    requires PwmSlowest <= hz && hz <= PwmFastest
+{
+    int n = PwmCounter(pin);
+    uint div = (ClockHz / 4096 + hz - 1) / hz;          // in 16ths, rounded up
+    if (div < 16) div = 16;
+    if (div > 4095) div = 4095;
+    uint steps = (ClockHz * 16 + div * hz / 2) / (div * hz);
+    if (steps > 65536) steps = 65536;
+    if (steps < 2) steps = 2;
+    PWMS.SLICE[n].CSR = 0;
+    PWMS.SLICE[n].DIV = div;
+    PWMS.SLICE[n].TOP = steps - 1;
+    PWMS.SLICE[n].CTR = 0;
+    PwmLevel(pin, 0);
+    PWMS.SLICE[n].CSR = 1;
+    PinTo(pin, PinFunction.Pwm);
+}
+
+// The steps in a period: the levels PwmLevel takes are 0 to this.
+static uint PwmSteps(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    return PWMS.SLICE[PwmCounter(pin)].TOP + 1;
+}
+
+// For how many steps of each period the pin is high: 0 is never, PwmSteps
+// always. It takes effect when the period under way ends.
+static void PwmLevel(int pin, uint level)
+    requires 0 <= pin && pin < Pins
+{
+    int n = PwmCounter(pin);
+    uint now = PWMS.SLICE[n].CC;
+    if ((pin & 1) == 0) PWMS_CHANGE.SLICE[n].CC = (now ^ level) & 0xFFFF;
+    else PWMS_CHANGE.SLICE[n].CC = (now ^ level << 16) & 0xFFFF0000;
+}
+
+// The part of each period the pin is high, in 65,535ths: 0 is never,
+// 65,535 always.
+static void PwmDuty(int pin, uint duty)
+    requires 0 <= pin && pin < Pins
+{
+    PwmLevel(pin, (duty * PwmSteps(pin) + 32767) / 65535);
+}
+
+// The pin is an input again. Its counter goes on, for its neighbour.
+static void PwmOff(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    PinIn(pin, Pull.None);
+}
+
+// Counts the pin's rises, or its falls (not both). The pin is the B of its
+// counter, an odd one, and the counter then makes no PWM. 16 bits: after
+// 65,535 it starts again from 0. The pin's pull is left as it is.
+static void CounterOn(int pin, Edge edge)
+    requires 0 <= pin && pin < Pins
+{
+    int n = PwmCounter(pin);
+    PWMS.SLICE[n].CSR = 0;
+    PWMS.SLICE[n].DIV = 16;
+    PWMS.SLICE[n].TOP = 65535;
+    PWMS.SLICE[n].CTR = 0;
+    PWMS.SLICE[n].CSR.Write(EN: true, DIVMODE: edge == Edge.Falling ? (uint)3 : 2);
+    PinTo(pin, PinFunction.Pwm);
+}
+
+static uint CounterRead(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    return PWMS.SLICE[PwmCounter(pin)].CTR;
+}
+
+static void CounterClear(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    PWMS.SLICE[PwmCounter(pin)].CTR = 0;
+}
+
+static void CounterOff(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    PWMS.SLICE[PwmCounter(pin)].CSR = 0;
+    PinIn(pin, Pull.None);
+}

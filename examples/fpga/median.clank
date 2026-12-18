@@ -1,0 +1,44 @@
+// A median filter: the middle one of the last five bytes it was given, which takes
+// a spike out of a run of readings. And how far apart the five are.
+// The functions work on the caller's own variables (`ref`): in a circuit
+// that is the variable's wires under another name.
+//
+//     clanker fpga build examples/fpga/median.clank --board BOARD.toml
+static byte[5] last;
+
+public static byte middle;
+public static byte spread;      // the largest of the five less the smallest
+
+// Puts the smaller of the two first.
+void Order(ref byte a, ref byte b) {
+    if (a > b) {
+        byte t = a;
+        a = b;
+        b = t;
+    }
+}
+
+// x in at the front; the oldest drops off the end.
+void Push(ref byte[] w, byte x) {
+    for (int i = w.Length - 1; i > 0; i--) w[i] = w[i - 1];
+    w[0] = x;
+}
+
+void Tick(byte data, bool valid) {
+    if (!valid) return;
+    Push(ref last, data);
+    byte[5] v;
+    for (int i = 0; i < 5; i++) v[i] = last[i];
+    // Nine compare-and-swaps put five values in order.
+    Order(ref v[0], ref v[1]);
+    Order(ref v[3], ref v[4]);
+    Order(ref v[2], ref v[4]);
+    Order(ref v[2], ref v[3]);
+    Order(ref v[0], ref v[3]);
+    Order(ref v[0], ref v[2]);
+    Order(ref v[1], ref v[4]);
+    Order(ref v[1], ref v[3]);
+    Order(ref v[1], ref v[2]);
+    middle = v[2];
+    spread = (byte)(v[4] - v[0]);
+}

@@ -1,0 +1,1051 @@
+// Ed25519 signatures checked (RFC 8032, section 5.1.7), and the SHA-512
+// they are made with (FIPS 180-4): for a TLS server's certificate and its
+// handshake signature, and for signed images. Whoever signs keeps the
+// private key; the board has the public key and only checks.
+//
+//     if (Ed25519.Verify(publicKey, message, count, signature)) ...
+//
+//     Ed25519.Sha512 h;
+//     h.Begin();
+//     h.Add(data, 0, n);                  // as often as pieces come
+//     h.Finish(ref digest);               // 64 bytes
+//
+// Nothing here is secret (a public key, a message, a signature), so
+// nothing has to take the same time whatever the bytes: the work is done
+// the fastest way, and a wrong signature may be refused sooner than a
+// right one is taken.
+//
+// The way of ref10, the reference code of Ed25519's authors (public
+// domain), as Monocypher has it too. A number mod p = 2^255 - 19 is ten
+// limbs, low first, of 26 and 25 bits in turn: limb i counts 2^(25.5 i)
+// rounded up. A limb is an int, so each product of two is one
+// multiplication of 32 by 32 bits into 64; a multiply is 100 of them and a
+// square 55. Limbs may be negative, and between operations a little over
+// their width; ToBytes gives the one true value. Points are kept the ways
+// ref10 keeps them (P3, P2, P1, Cached), and the check's two scalar
+// multiples are made together, with windows: [k](-A) from a table of A's
+// odd multiples made at each check, [S]B from one of B's in flash.
+//
+// The checks the RFC asks for are made: S below the group's order L, and
+// the public key's y below p, its x not 0 with the sign bit set, and on
+// the curve. A key of small order (order 1, 2, 4 or 8) is refused too, as
+// libsodium does: with one, a signature can be made for any message
+// without a private key. R is checked by encoding [S]B - [k]A and
+// comparing bytes: the encoding is the one canonical one, so an R written
+// another way never matches. The signature is the first 64 bytes of the
+// array given: one of another length is its caller's to refuse.
+
+namespace Ed25519;
+
+// The constants (a script writes the file; it says
+// how it is laid out).
+const byte[] Tables = File("ed25519.bin");
+const int AtD = 0;                  // d = -121665/121666 mod p
+const int AtD2 = 40;                // 2d
+const int AtSqrtM1 = 80;            // the square root of -1 mod p, 2^((p-1)/4)
+const int AtB = 120;                // B, 3B, .. 15B, each as y+x, y-x, 2dxy
+const int AtL = 1080;               // L = 2^252 + 27742317777372353535851937790883648493, little-endian
+const int AtK = 1112;               // SHA-512's 80 round constants
+const int AtSmall = 1752;           // the five y of the points of small order
+
+// A number from the table, at Tables[at].
+static void Constant(ref int[] h, int at)
+    requires h.Length == 10 && 0 <= at && at <= Tables.Length - 40
+{
+    for (int i = 0; i < 10; i++) {
+        int b = at + 4 * i;
+        h[i] = (int)Tables[b] | (int)Tables[b + 1] << 8 | (int)Tables[b + 2] << 16 | (int)Tables[b + 3] << 24;
+    }
+}
+
+// SHA-512's round constant t.
+static ulong K(int t)
+    requires 0 <= t && t < 80
+{
+    int at = AtK + 8 * t;
+    ulong v = 0;
+    for (int b = 7; b >= 0; b--) v = v << 8 | Tables[at + b];
+    return v;
+}
+
+// ---- SHA-512 ----
+
+struct Sha512 {
+    ulong[8] h;
+    byte[128] block;
+    int n;                          // bytes in block
+    ulong total;                    // bytes so far
+
+    public void Begin() {
+        // the first 64 bits of the square roots' fractions of the first 8 primes
+        h[0] = 0x6A09E667F3BCC908;
+        h[1] = 0xBB67AE8584CAA73B;
+        h[2] = 0x3C6EF372FE94F82B;
+        h[3] = 0xA54FF53A5F1D36F1;
+        h[4] = 0x510E527FADE682D1;
+        h[5] = 0x9B05688C2B3E6C1F;
+        h[6] = 0x1F83D9ABFB41BD6B;
+        h[7] = 0x5BE0CD19137E2179;
+        n = 0;
+        total = 0;
+    }
+
+    // SHA-384 (FIPS 180-4): SHA-512 from other starting values, its digest
+    // the first 48 bytes of what Finish writes.
+    public void Begin384() {
+        // the first 64 bits of the square roots' fractions of the 9th to 16th primes
+        h[0] = 0xCBBB9D5DC1059ED8;
+        h[1] = 0x629A292A367CD507;
+        h[2] = 0x9159015A3070DD17;
+        h[3] = 0x152FECD8F70E5939;
+        h[4] = 0x67332667FFC00B31;
+        h[5] = 0x8EB44A8768581511;
+        h[6] = 0xDB0C2E0D64F98FA7;
+        h[7] = 0x47B5481DBEFA4FA4;
+        n = 0;
+        total = 0;
+    }
+
+    // data[at .. at + count] after what was added before. Whole blocks are
+    // compressed where they are; only a block's start or end is copied.
+    public void Add(in byte[] data, int at, int count)
+        requires 0 <= at && at <= data.Length
+        requires 0 <= count && count <= data.Length
+        requires at + count <= data.Length
+    {
+        total += (ulong)count;
+        int p = at;
+        int end = at + count;
+        int m = n;
+        if (m < 0 || m > 127) m = 0;        // never
+        if (m > 0) {
+            while (p < end && m < 128) {
+                block[m] = data[p];
+                m++;
+                p++;
+            }
+            if (m < 128) {
+                n = m;
+                return;
+            }
+            Compress512(ref h, block, 0);
+        }
+        while (p <= end - 128) {
+            Compress512(ref h, data, p);
+            p += 128;
+        }
+        m = 0;
+        while (p < end && m < 128) {
+            block[m] = data[p];
+            m++;
+            p++;
+        }
+        n = m;
+    }
+
+    // The digest of everything added, into digest[0 .. 64]. Begin again
+    // before more.
+    public void Finish(ref byte[] digest)
+        requires digest.Length >= 64
+    {
+        ulong bits = total * 8;
+        int m = n;
+        if (m < 0 || m > 127) m = 0;        // never
+        block[m] = 0x80;
+        m++;
+        if (m > 112) {
+            while (m < 128) {
+                block[m] = 0;
+                m++;
+            }
+            Compress512(ref h, block, 0);
+            m = 0;
+        }
+        while (m < 120) {                   // 128 bits of length, of which the high 64 are 0 here
+            block[m] = 0;
+            m++;
+        }
+        for (int i = 0; i < 8; i++) block[120 + i] = (byte)(bits >> (56 - 8 * i));
+        Compress512(ref h, block, 0);
+        n = 0;
+        for (int i = 0; i < 8; i++) {
+            ulong v = h[i];
+            for (int b = 0; b < 8; b++) digest[8 * i + b] = (byte)(v >> (56 - 8 * b));
+        }
+    }
+}
+
+// src[at .. at + 8], high byte first.
+static ulong Be64(in byte[] src, int at)
+    requires 0 <= at && at <= src.Length - 8
+{
+    ulong v = 0;
+    for (int b = 0; b < 8; b++) v = v << 8 | src[at + b];
+    return v;
+}
+
+// One block, src[at .. at + 128], into the state h. The message schedule
+// is made as the rounds go, 16 words at a time (w[t & 15] holds w[t - 16]
+// until round t makes w[t]).
+static void Compress512(ref ulong[] h, in byte[] src, int at)
+    requires h.Length == 8
+    requires 0 <= at && at <= src.Length - 128
+{
+    ulong[16] w;
+    w[0] = Be64(src, at + 0);
+    w[1] = Be64(src, at + 8);
+    w[2] = Be64(src, at + 16);
+    w[3] = Be64(src, at + 24);
+    w[4] = Be64(src, at + 32);
+    w[5] = Be64(src, at + 40);
+    w[6] = Be64(src, at + 48);
+    w[7] = Be64(src, at + 56);
+    w[8] = Be64(src, at + 64);
+    w[9] = Be64(src, at + 72);
+    w[10] = Be64(src, at + 80);
+    w[11] = Be64(src, at + 88);
+    w[12] = Be64(src, at + 96);
+    w[13] = Be64(src, at + 104);
+    w[14] = Be64(src, at + 112);
+    w[15] = Be64(src, at + 120);
+    ulong a = h[0];
+    ulong b = h[1];
+    ulong c = h[2];
+    ulong d = h[3];
+    ulong e = h[4];
+    ulong f = h[5];
+    ulong g = h[6];
+    ulong hh = h[7];
+    for (int t = 0; t < 80; t++) {
+        if (t >= 16) {
+            ulong x = w[(t - 15) & 15];
+            ulong y = w[(t - 2) & 15];
+            ulong s0 = (x >> 1 | x << 63) ^ (x >> 8 | x << 56) ^ x >> 7;
+            ulong s1 = (y >> 19 | y << 45) ^ (y >> 61 | y << 3) ^ y >> 6;
+            w[t & 15] += s0 + w[(t - 7) & 15] + s1;
+        }
+        ulong big1 = (e >> 14 | e << 50) ^ (e >> 18 | e << 46) ^ (e >> 41 | e << 23);
+        ulong choose = (e & f) ^ (~e & g);
+        ulong t1 = hh + big1 + choose + K(t) + w[t & 15];
+        ulong big0 = (a >> 28 | a << 36) ^ (a >> 34 | a << 30) ^ (a >> 39 | a << 25);
+        ulong most = (a & b) ^ (a & c) ^ (b & c);
+        hh = g;
+        g = f;
+        f = e;
+        e = d + t1;
+        d = c;
+        c = b;
+        b = a;
+        a = t1 + big0 + most;
+    }
+    h[0] += a;
+    h[1] += b;
+    h[2] += c;
+    h[3] += d;
+    h[4] += e;
+    h[5] += f;
+    h[6] += g;
+    h[7] += hh;
+}
+
+// ---- numbers mod p ----
+//
+// X25519 (x25519.clank) works with these on secret numbers: they keep no
+// branch and no index that depends on a number's value, and must stay so.
+
+static void Copy(ref int[] h, in int[] f)
+    requires h.Length == 10 && f.Length == 10
+{
+    for (int i = 0; i < 10; i++) h[i] = f[i];
+}
+
+static void Add(ref int[] h, in int[] f, in int[] g)
+    requires h.Length == 10 && f.Length == 10 && g.Length == 10
+{
+    for (int i = 0; i < 10; i++) h[i] = f[i] + g[i];
+}
+
+static void Sub(ref int[] h, in int[] f, in int[] g)
+    requires h.Length == 10 && f.Length == 10 && g.Length == 10
+{
+    for (int i = 0; i < 10; i++) h[i] = f[i] - g[i];
+}
+
+static void Neg(ref int[] h, in int[] f)
+    requires h.Length == 10 && f.Length == 10
+{
+    for (int i = 0; i < 10; i++) h[i] = -f[i];
+}
+
+// The ten sums of a multiply or a square back to limbs: each carried into
+// the next, rounding (so a limb comes out between minus and plus half its
+// width), what is over the last back into the first times 19, as 2^255 =
+// 19 mod p. In ref10's order, which keeps every sum inside 64 bits.
+static void Carry(ref int[] h, ref long[] t)
+    requires h.Length == 10 && t.Length == 10
+{
+    long c = (t[0] + (1 << 25)) >> 26;
+    t[1] += c;
+    t[0] -= c << 26;
+    c = (t[4] + (1 << 25)) >> 26;
+    t[5] += c;
+    t[4] -= c << 26;
+    c = (t[1] + (1 << 24)) >> 25;
+    t[2] += c;
+    t[1] -= c << 25;
+    c = (t[5] + (1 << 24)) >> 25;
+    t[6] += c;
+    t[5] -= c << 25;
+    c = (t[2] + (1 << 25)) >> 26;
+    t[3] += c;
+    t[2] -= c << 26;
+    c = (t[6] + (1 << 25)) >> 26;
+    t[7] += c;
+    t[6] -= c << 26;
+    c = (t[3] + (1 << 24)) >> 25;
+    t[4] += c;
+    t[3] -= c << 25;
+    c = (t[7] + (1 << 24)) >> 25;
+    t[8] += c;
+    t[7] -= c << 25;
+    c = (t[4] + (1 << 25)) >> 26;
+    t[5] += c;
+    t[4] -= c << 26;
+    c = (t[8] + (1 << 25)) >> 26;
+    t[9] += c;
+    t[8] -= c << 26;
+    c = (t[9] + (1 << 24)) >> 25;
+    t[0] += c * 19;
+    t[9] -= c << 25;
+    c = (t[0] + (1 << 25)) >> 26;
+    t[1] += c;
+    t[0] -= c << 26;
+    for (int i = 0; i < 10; i++) h[i] = (int)t[i];
+}
+
+// f times g. Limb i times limb j goes to limb i + j: twice over when both
+// are odd (their widths round up twice), and times 19 when i + j is 10 or
+// more (2^255 = 19). Written out, with no loop, so that each product is
+// one instruction: the compiler sees both ints in the block that
+// multiplies them. A limb may be up to 1.65 times its width here.
+static void Mul(ref int[] h, in int[] f, in int[] g)
+    requires h.Length == 10 && f.Length == 10 && g.Length == 10
+{
+    long[10] t;
+    int f0 = f[0];
+    int f1 = f[1];
+    int f2 = f[2];
+    int f3 = f[3];
+    int f4 = f[4];
+    int f5 = f[5];
+    int f6 = f[6];
+    int f7 = f[7];
+    int f8 = f[8];
+    int f9 = f[9];
+    int g0 = g[0];
+    int g1 = g[1];
+    int g2 = g[2];
+    int g3 = g[3];
+    int g4 = g[4];
+    int g5 = g[5];
+    int g6 = g[6];
+    int g7 = g[7];
+    int g8 = g[8];
+    int g9 = g[9];
+    int f1_2 = 2 * f1;
+    int f3_2 = 2 * f3;
+    int f5_2 = 2 * f5;
+    int f7_2 = 2 * f7;
+    int f9_2 = 2 * f9;
+    int g1_19 = 19 * g1;
+    int g2_19 = 19 * g2;
+    int g3_19 = 19 * g3;
+    int g4_19 = 19 * g4;
+    int g5_19 = 19 * g5;
+    int g6_19 = 19 * g6;
+    int g7_19 = 19 * g7;
+    int g8_19 = 19 * g8;
+    int g9_19 = 19 * g9;
+    t[0] = (long)f0 * g0 + (long)f1_2 * g9_19 + (long)f2 * g8_19 + (long)f3_2 * g7_19 + (long)f4 * g6_19
+        + (long)f5_2 * g5_19 + (long)f6 * g4_19 + (long)f7_2 * g3_19 + (long)f8 * g2_19
+        + (long)f9_2 * g1_19;
+    t[1] = (long)f0 * g1 + (long)f1 * g0 + (long)f2 * g9_19 + (long)f3 * g8_19 + (long)f4 * g7_19
+        + (long)f5 * g6_19 + (long)f6 * g5_19 + (long)f7 * g4_19 + (long)f8 * g3_19 + (long)f9 * g2_19;
+    t[2] = (long)f0 * g2 + (long)f1_2 * g1 + (long)f2 * g0 + (long)f3_2 * g9_19 + (long)f4 * g8_19
+        + (long)f5_2 * g7_19 + (long)f6 * g6_19 + (long)f7_2 * g5_19 + (long)f8 * g4_19
+        + (long)f9_2 * g3_19;
+    t[3] = (long)f0 * g3 + (long)f1 * g2 + (long)f2 * g1 + (long)f3 * g0 + (long)f4 * g9_19
+        + (long)f5 * g8_19 + (long)f6 * g7_19 + (long)f7 * g6_19 + (long)f8 * g5_19 + (long)f9 * g4_19;
+    t[4] = (long)f0 * g4 + (long)f1_2 * g3 + (long)f2 * g2 + (long)f3_2 * g1 + (long)f4 * g0
+        + (long)f5_2 * g9_19 + (long)f6 * g8_19 + (long)f7_2 * g7_19 + (long)f8 * g6_19
+        + (long)f9_2 * g5_19;
+    t[5] = (long)f0 * g5 + (long)f1 * g4 + (long)f2 * g3 + (long)f3 * g2 + (long)f4 * g1 + (long)f5 * g0
+        + (long)f6 * g9_19 + (long)f7 * g8_19 + (long)f8 * g7_19 + (long)f9 * g6_19;
+    t[6] = (long)f0 * g6 + (long)f1_2 * g5 + (long)f2 * g4 + (long)f3_2 * g3 + (long)f4 * g2
+        + (long)f5_2 * g1 + (long)f6 * g0 + (long)f7_2 * g9_19 + (long)f8 * g8_19 + (long)f9_2 * g7_19;
+    t[7] = (long)f0 * g7 + (long)f1 * g6 + (long)f2 * g5 + (long)f3 * g4 + (long)f4 * g3 + (long)f5 * g2
+        + (long)f6 * g1 + (long)f7 * g0 + (long)f8 * g9_19 + (long)f9 * g8_19;
+    t[8] = (long)f0 * g8 + (long)f1_2 * g7 + (long)f2 * g6 + (long)f3_2 * g5 + (long)f4 * g4
+        + (long)f5_2 * g3 + (long)f6 * g2 + (long)f7_2 * g1 + (long)f8 * g0 + (long)f9_2 * g9_19;
+    t[9] = (long)f0 * g9 + (long)f1 * g8 + (long)f2 * g7 + (long)f3 * g6 + (long)f4 * g5 + (long)f5 * g4
+        + (long)f6 * g3 + (long)f7 * g2 + (long)f8 * g1 + (long)f9 * g0;
+    Carry(ref h, ref t);
+}
+
+static void SquareSums(ref long[] t, in int[] f)
+    requires t.Length == 10 && f.Length == 10
+{
+    int f0 = f[0];
+    int f1 = f[1];
+    int f2 = f[2];
+    int f3 = f[3];
+    int f4 = f[4];
+    int f5 = f[5];
+    int f6 = f[6];
+    int f7 = f[7];
+    int f8 = f[8];
+    int f9 = f[9];
+    int f0_2 = 2 * f0;
+    int f1_2 = 2 * f1;
+    int f2_2 = 2 * f2;
+    int f3_2 = 2 * f3;
+    int f4_2 = 2 * f4;
+    int f5_2 = 2 * f5;
+    int f5_38 = 38 * f5;
+    int f6_2 = 2 * f6;
+    int f6_19 = 19 * f6;
+    int f7_2 = 2 * f7;
+    int f7_19 = 19 * f7;
+    int f7_38 = 38 * f7;
+    int f8_2 = 2 * f8;
+    int f8_19 = 19 * f8;
+    int f9_19 = 19 * f9;
+    int f9_38 = 38 * f9;
+    t[0] = (long)f0 * f0 + (long)f1_2 * f9_38 + (long)f2_2 * f8_19 + (long)f3_2 * f7_38 + (long)f4_2 * f6_19
+        + (long)f5 * f5_38;
+    t[1] = (long)f0_2 * f1 + (long)f2_2 * f9_19 + (long)f3_2 * f8_19 + (long)f4_2 * f7_19
+        + (long)f5_2 * f6_19;
+    t[2] = (long)f0_2 * f2 + (long)f1 * f1_2 + (long)f3_2 * f9_38 + (long)f4_2 * f8_19 + (long)f5_2 * f7_38
+        + (long)f6 * f6_19;
+    t[3] = (long)f0_2 * f3 + (long)f1_2 * f2 + (long)f4_2 * f9_19 + (long)f5_2 * f8_19 + (long)f6_2 * f7_19;
+    t[4] = (long)f0_2 * f4 + (long)f1_2 * f3_2 + (long)f2 * f2 + (long)f5_2 * f9_38 + (long)f6_2 * f8_19
+        + (long)f7 * f7_38;
+    t[5] = (long)f0_2 * f5 + (long)f1_2 * f4 + (long)f2_2 * f3 + (long)f6_2 * f9_19 + (long)f7_2 * f8_19;
+    t[6] = (long)f0_2 * f6 + (long)f1_2 * f5_2 + (long)f2_2 * f4 + (long)f3 * f3_2 + (long)f7_2 * f9_38
+        + (long)f8 * f8_19;
+    t[7] = (long)f0_2 * f7 + (long)f1_2 * f6 + (long)f2_2 * f5 + (long)f3_2 * f4 + (long)f8_2 * f9_19;
+    t[8] = (long)f0_2 * f8 + (long)f1_2 * f7_2 + (long)f2_2 * f6 + (long)f3_2 * f5_2 + (long)f4 * f4
+        + (long)f9 * f9_38;
+    t[9] = (long)f0_2 * f9 + (long)f1_2 * f8 + (long)f2_2 * f7 + (long)f3_2 * f6 + (long)f4_2 * f5;
+}
+
+// f squared: as Mul, the products of two different limbs made once and
+// doubled.
+static void Square(ref int[] h, in int[] f)
+    requires h.Length == 10 && f.Length == 10
+{
+    long[10] t;
+    SquareSums(ref t, f);
+    Carry(ref h, ref t);
+}
+
+// Twice f squared.
+static void Square2(ref int[] h, in int[] f)
+    requires h.Length == 10 && f.Length == 10
+{
+    long[10] t;
+    SquareSums(ref t, f);
+    for (int i = 0; i < 10; i++) t[i] += t[i];
+    Carry(ref h, ref t);
+}
+
+// f to the power 2^n: squared n times (n at least 1).
+static void SquareTimes(ref int[] h, in int[] f, int n)
+    requires h.Length == 10 && f.Length == 10
+{
+    int[10] t;
+    Square(ref h, f);
+    for (int i = 1; i < n; i++) {
+        Copy(ref t, h);
+        Square(ref h, t);
+    }
+}
+
+// 1/z, as z^(p-2) = z^(2^255 - 21): 254 squares and 11 multiplies.
+static void Invert(ref int[] h, in int[] z)
+    requires h.Length == 10 && z.Length == 10
+{
+    int[10] t0;
+    int[10] t1;
+    int[10] t2;
+    int[10] t3;
+    int[10] s;
+    Square(ref t0, z);                  // z^2
+    SquareTimes(ref t1, t0, 2);         // z^8
+    Mul(ref s, z, t1);                  // z^9
+    Copy(ref t1, s);
+    Mul(ref s, t0, t1);                 // z^11
+    Copy(ref t0, s);
+    Square(ref t2, t0);                 // z^22
+    Mul(ref s, t1, t2);                 // z^(2^5 - 1)
+    Copy(ref t1, s);
+    SquareTimes(ref t2, t1, 5);
+    Mul(ref s, t2, t1);                 // z^(2^10 - 1)
+    Copy(ref t1, s);
+    SquareTimes(ref t2, t1, 10);
+    Mul(ref s, t2, t1);                 // z^(2^20 - 1)
+    Copy(ref t2, s);
+    SquareTimes(ref t3, t2, 20);
+    Mul(ref s, t3, t2);                 // z^(2^40 - 1)
+    Copy(ref t2, s);
+    SquareTimes(ref t3, t2, 10);
+    Mul(ref s, t3, t1);                 // z^(2^50 - 1)
+    Copy(ref t1, s);
+    SquareTimes(ref t2, t1, 50);
+    Mul(ref s, t2, t1);                 // z^(2^100 - 1)
+    Copy(ref t2, s);
+    SquareTimes(ref t3, t2, 100);
+    Mul(ref s, t3, t2);                 // z^(2^200 - 1)
+    Copy(ref t2, s);
+    SquareTimes(ref t3, t2, 50);
+    Mul(ref s, t3, t1);                 // z^(2^250 - 1)
+    Copy(ref t1, s);
+    SquareTimes(ref t2, t1, 5);         // z^(2^255 - 32)
+    Mul(ref h, t2, t0);                 // z^(2^255 - 21)
+}
+
+// z^((p-5)/8) = z^(2^252 - 3), for a square root: 252 squares and 11
+// multiplies.
+static void Pow22523(ref int[] h, in int[] z)
+    requires h.Length == 10 && z.Length == 10
+{
+    int[10] t0;
+    int[10] t1;
+    int[10] t2;
+    int[10] s;
+    Square(ref t0, z);                  // z^2
+    SquareTimes(ref t1, t0, 2);         // z^8
+    Mul(ref s, z, t1);                  // z^9
+    Copy(ref t1, s);
+    Mul(ref s, t0, t1);                 // z^11
+    Copy(ref t0, s);
+    Square(ref s, t0);                  // z^22
+    Mul(ref t0, t1, s);                 // z^(2^5 - 1)
+    SquareTimes(ref t1, t0, 5);
+    Mul(ref s, t1, t0);                 // z^(2^10 - 1)
+    Copy(ref t0, s);
+    SquareTimes(ref t1, t0, 10);
+    Mul(ref s, t1, t0);                 // z^(2^20 - 1)
+    Copy(ref t1, s);
+    SquareTimes(ref t2, t1, 20);
+    Mul(ref s, t2, t1);                 // z^(2^40 - 1)
+    Copy(ref t1, s);
+    SquareTimes(ref t2, t1, 10);
+    Mul(ref s, t2, t0);                 // z^(2^50 - 1)
+    Copy(ref t0, s);
+    SquareTimes(ref t1, t0, 50);
+    Mul(ref s, t1, t0);                 // z^(2^100 - 1)
+    Copy(ref t1, s);
+    SquareTimes(ref t2, t1, 100);
+    Mul(ref s, t2, t1);                 // z^(2^200 - 1)
+    Copy(ref t1, s);
+    SquareTimes(ref t2, t1, 50);
+    Mul(ref s, t2, t0);                 // z^(2^250 - 1)
+    Copy(ref t0, s);
+    SquareTimes(ref t1, t0, 2);         // z^(2^252 - 4)
+    Mul(ref h, t1, z);                  // z^(2^252 - 3)
+}
+
+// The 32 bytes of f, its one value below p, little-endian.
+static void ToBytes(ref byte[] s, in int[] f)
+    requires s.Length >= 32 && f.Length == 10
+{
+    int[10] h;
+    Copy(ref h, f);
+    // q: whether f is p or more (once carried), so that 19q added and
+    // 2^255 taken away leaves it below p
+    int q = (19 * h[9] + (1 << 24)) >> 25;
+    for (int i = 0; i < 10; i++) q = (h[i] + q) >> ((i & 1) == 0 ? 26 : 25);
+    h[0] += 19 * q;
+    for (int i = 0; i < 9; i++) {
+        int w = (i & 1) == 0 ? 26 : 25;
+        int c = h[i] >> w;
+        h[i + 1] += c;
+        h[i] -= c << w;
+    }
+    h[9] &= (1 << 25) - 1;
+    long bits = 0;
+    int have = 0;
+    int k = 0;
+    for (int i = 0; i < 10; i++) {
+        bits |= (long)h[i] << have;
+        have += (i & 1) == 0 ? 26 : 25;
+        while (have >= 8 && k < 32) {
+            s[k] = (byte)bits;
+            bits >>= 8;
+            have -= 8;
+            k++;
+        }
+    }
+    if (k < 32) s[k] = (byte)bits;
+}
+
+// From the 32 bytes at s[at], the top bit left out (it is x's sign).
+static void FromBytes(ref int[] h, in byte[] s, int at)
+    requires h.Length == 10 && 0 <= at && at <= s.Length - 32
+{
+    long bits = 0;
+    int have = 0;
+    int k = 0;
+    for (int i = 0; i < 10; i++) {
+        int w = (i & 1) == 0 ? 26 : 25;
+        while (have < w && k < 32) {
+            bits |= (long)s[at + k] << have;
+            k++;
+            have += 8;
+        }
+        h[i] = (int)(bits & (((long)1 << w) - 1));
+        bits >>= w;
+        have -= w;
+    }
+}
+
+static bool IsNonZero(in int[] f)
+    requires f.Length == 10
+{
+    byte[32] s;
+    ToBytes(ref s, f);
+    for (int i = 0; i < 32; i++) {
+        if (s[i] != 0) return true;
+    }
+    return false;
+}
+
+// The low bit of f's one value below p: x's sign.
+static int IsNegative(in int[] f)
+    requires f.Length == 10
+{
+    byte[32] s;
+    ToBytes(ref s, f);
+    return s[0] & 1;
+}
+
+// ---- points ----
+//
+// P3: (x, y, z, t), the point x/z, y/z, with t = xy/z. P2: (x, y, z), t
+// left out. P1: a sum or a double before its last multiplies, the point
+// x/z, y/t. Cached: a P3 ready to be added, y+x, y-x, z and 2dt.
+
+struct P3 {
+    public int[10] x;
+    public int[10] y;
+    public int[10] z;
+    public int[10] t;
+}
+
+struct P2 {
+    public int[10] x;
+    public int[10] y;
+    public int[10] z;
+}
+
+struct P1 {
+    public int[10] x;
+    public int[10] y;
+    public int[10] z;
+    public int[10] t;
+}
+
+struct Cached {
+    public int[10] yPlusX;
+    public int[10] yMinusX;
+    public int[10] z;
+    public int[10] t2d;
+}
+
+static void ToP2(ref P2 r, in P1 p) {
+    Mul(ref r.x, p.x, p.t);
+    Mul(ref r.y, p.y, p.z);
+    Mul(ref r.z, p.z, p.t);
+}
+
+static void ToP3(ref P3 r, in P1 p) {
+    Mul(ref r.x, p.x, p.t);
+    Mul(ref r.y, p.y, p.z);
+    Mul(ref r.z, p.z, p.t);
+    Mul(ref r.t, p.x, p.y);
+}
+
+static void ToCached(ref Cached r, in P3 p) {
+    int[10] d2;
+    Constant(ref d2, AtD2);
+    Add(ref r.yPlusX, p.y, p.x);
+    Sub(ref r.yMinusX, p.y, p.x);
+    Copy(ref r.z, p.z);
+    Mul(ref r.t2d, p.t, d2);
+}
+
+// Twice the point (x, y, z): 4 squares.
+static void Double(ref P1 r, in int[] x, in int[] y, in int[] z)
+    requires x.Length == 10 && y.Length == 10 && z.Length == 10
+{
+    int[10] xx;
+    int[10] yy;
+    int[10] zz2;
+    int[10] s;
+    int[10] t0;
+    Square(ref xx, x);
+    Square(ref yy, y);
+    Square2(ref zz2, z);
+    Add(ref s, x, y);
+    Square(ref t0, s);
+    Add(ref r.y, yy, xx);
+    Sub(ref r.z, yy, xx);
+    Sub(ref r.x, t0, r.y);
+    Sub(ref r.t, zz2, r.z);
+}
+
+// p + q, or p - q if minus: 4 multiplies.
+static void AddCached(ref P1 r, in P3 p, in Cached q, bool minus) {
+    int[10] a;
+    int[10] b;
+    int[10] c;
+    int[10] e;
+    int[10] tt;
+    int[10] zz;
+    int[10] t0;
+    Add(ref a, p.y, p.x);
+    Sub(ref b, p.y, p.x);
+    if (minus) {
+        Mul(ref c, a, q.yMinusX);
+        Mul(ref e, b, q.yPlusX);
+    } else {
+        Mul(ref c, a, q.yPlusX);
+        Mul(ref e, b, q.yMinusX);
+    }
+    Mul(ref tt, q.t2d, p.t);
+    Mul(ref zz, p.z, q.z);
+    Add(ref t0, zz, zz);
+    Sub(ref r.x, c, e);
+    Add(ref r.y, c, e);
+    if (minus) {
+        Sub(ref r.z, t0, tt);
+        Add(ref r.t, t0, tt);
+    } else {
+        Add(ref r.z, t0, tt);
+        Sub(ref r.t, t0, tt);
+    }
+}
+
+// p + nB, or p - nB if minus, n odd, from B's table in flash (where z is
+// 1): 3 multiplies.
+static void AddBase(ref P1 r, in P3 p, int n, bool minus)
+    requires 0 <= n && n < 8
+{
+    int[10] yPlusX;
+    int[10] yMinusX;
+    int[10] xy2d;
+    int at = AtB + 120 * n;
+    Constant(ref yPlusX, at);
+    Constant(ref yMinusX, at + 40);
+    Constant(ref xy2d, at + 80);
+    int[10] a;
+    int[10] b;
+    int[10] c;
+    int[10] e;
+    int[10] tt;
+    int[10] t0;
+    Add(ref a, p.y, p.x);
+    Sub(ref b, p.y, p.x);
+    if (minus) {
+        Mul(ref c, a, yMinusX);
+        Mul(ref e, b, yPlusX);
+    } else {
+        Mul(ref c, a, yPlusX);
+        Mul(ref e, b, yMinusX);
+    }
+    Mul(ref tt, xy2d, p.t);
+    Add(ref t0, p.z, p.z);
+    Sub(ref r.x, c, e);
+    Add(ref r.y, c, e);
+    if (minus) {
+        Sub(ref r.z, t0, tt);
+        Add(ref r.t, t0, tt);
+    } else {
+        Add(ref r.z, t0, tt);
+        Sub(ref r.t, t0, tt);
+    }
+}
+
+// The 32 bytes of p: y, and x's low bit as the top bit.
+static void Encode(ref byte[] s, in P2 p)
+    requires s.Length >= 32
+{
+    int[10] zi;
+    int[10] x;
+    int[10] y;
+    Invert(ref zi, p.z);
+    Mul(ref x, p.x, zi);
+    Mul(ref y, p.y, zi);
+    ToBytes(ref s, y);
+    s[31] = (byte)(s[31] ^ IsNegative(x) << 7);
+}
+
+// Whether the key is a point of small order: its y (the sign bit left out)
+// one of the five such points have.
+static bool SmallOrder(in byte[] key)
+    requires key.Length >= 32
+{
+    for (int s = 0; s < 5; s++) {
+        int at = AtSmall + 32 * s;
+        if (at < 0 || at > Tables.Length - 32) return true;     // never
+        bool same = (key[31] & 0x7F) == Tables[at + 31];
+        for (int i = 0; i < 31; i++) {
+            if (key[i] != Tables[at + i]) same = false;
+        }
+        if (same) return true;
+    }
+    return false;
+}
+
+// Whether the 32 bytes at key[0] are y below p (with the sign bit left
+// out): RFC 8032 refuses a point written with a y of p or more.
+static bool BelowP(in byte[] key)
+    requires key.Length >= 32
+{
+    if ((key[31] & 0x7F) != 0x7F) return true;
+    for (int i = 30; i >= 1; i--) {
+        if (key[i] != 0xFF) return true;
+    }
+    return key[0] < 0xED;
+}
+
+// The point the 32 bytes of key are, negated (-A, as the check needs it).
+// False if they are none.
+static bool DecodeNegated(ref P3 h, in byte[] key)
+    requires key.Length >= 32
+{
+    if (!BelowP(key) || SmallOrder(key)) return false;
+    int[10] u;
+    int[10] v;
+    int[10] v3;
+    int[10] vxx;
+    int[10] check;
+    int[10] t;
+    int[10] c;
+    FromBytes(ref h.y, key, 0);
+    for (int i = 0; i < 10; i++) h.z[i] = 0;
+    h.z[0] = 1;
+    // x^2 = u/v = (y^2 - 1) / (d y^2 + 1)
+    Square(ref t, h.y);
+    Constant(ref c, AtD);
+    Mul(ref v, t, c);
+    Sub(ref u, t, h.z);
+    Add(ref t, v, h.z);
+    Copy(ref v, t);
+    // x = u v^3 (u v^7)^((p-5)/8), or that times the square root of -1
+    Square(ref t, v);
+    Mul(ref v3, t, v);
+    Square(ref t, v3);
+    Mul(ref c, t, v);
+    Mul(ref t, c, u);
+    Pow22523(ref c, t);
+    Mul(ref t, c, v3);
+    Mul(ref h.x, t, u);
+    Square(ref t, h.x);
+    Mul(ref vxx, t, v);
+    Sub(ref check, vxx, u);
+    if (IsNonZero(check)) {
+        Add(ref check, vxx, u);
+        if (IsNonZero(check)) return false;     // not on the curve
+        Constant(ref c, AtSqrtM1);
+        Mul(ref t, h.x, c);
+        Copy(ref h.x, t);
+    }
+    int sign = key[31] >> 7;
+    if (sign == 1 && !IsNonZero(h.x)) return false;
+    if (IsNegative(h.x) == sign) {
+        Neg(ref t, h.x);
+        Copy(ref h.x, t);
+    }
+    Mul(ref h.t, h.x, h.y);
+    return true;
+}
+
+// ---- scalars ----
+
+// Whether the 32 bytes at s[32] (a signature's S) are below L.
+static bool BelowL(in byte[] s)
+    requires s.Length >= 64
+{
+    for (int i = 31; i >= 0; i--) {
+        byte l = Tables[AtL + i];
+        if (s[32 + i] < l) return true;
+        if (s[32 + i] > l) return false;
+    }
+    return false;
+}
+
+// h (64 bytes, little-endian) mod L, into r[0 .. 32] (TweetNaCl's modL).
+static void ReduceL(ref byte[] r, in byte[] h)
+    requires r.Length >= 32 && h.Length >= 64
+{
+    byte[32] orderL;
+    for (int i = 0; i < 32; i++) orderL[i] = Tables[AtL + i];
+    long[64] x;
+    for (int i = 0; i < 64; i++) x[i] = h[i];
+    for (int i = 63; i >= 32; i--) {
+        long carry = 0;
+        int j = i - 32;
+        while (j < i - 12) {
+            x[j] += carry - 16 * x[i] * orderL[j - (i - 32)];
+            carry = (x[j] + 128) >> 8;
+            x[j] -= carry << 8;
+            j++;
+        }
+        x[j] += carry;
+        x[i] = 0;
+    }
+    long over = 0;
+    for (int j = 0; j < 32; j++) {
+        x[j] += over - (x[31] >> 4) * orderL[j];
+        over = x[j] >> 8;
+        x[j] &= 255;
+    }
+    for (int j = 0; j < 32; j++) x[j] -= over * orderL[j];
+    for (int i = 0; i < 32; i++) {
+        x[i + 1] += x[i] >> 8;
+        r[i] = (byte)(x[i] & 255);
+    }
+}
+
+// The 256 bits of the scalar at a[at], as digits: odd, -top to top (15
+// or 7), each followed by zeros (ref10's slide), so that a multiple of a
+// point is a double for each bit and an add for each digit, from a table
+// of the point's odd multiples up to top.
+static void Slide(ref sbyte[] r, in byte[] a, int at, int top)
+    requires r.Length == 256 && 0 <= at && at <= a.Length - 32
+{
+    for (int j = 0; j < 32; j++) {
+        int v = a[at + j];
+        for (int b = 0; b < 8; b++) r[8 * j + b] = (sbyte)((v >> b) & 1);
+    }
+    for (int i = 0; i < 256; i++) {
+        if (r[i] != 0) {
+            for (int b = 1; b <= 6 && i + b < 256; b++) {
+                if (r[i + b] != 0) {
+                    int s = r[i + b] << b;
+                    if (r[i] + s <= top) {
+                        r[i] = (sbyte)(r[i] + s);
+                        r[i + b] = 0;
+                    } else if (r[i] - s >= -top) {
+                        r[i] = (sbyte)(r[i] - s);
+                        for (int k = i + b; k < 256; k++) {
+                            if (r[k] == 0) {
+                                r[k] = 1;
+                                break;
+                            }
+                            r[k] = 0;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// [k]A + [S]B, k at k[0 .. 32] and S at sig[32 .. 64], both at once: a
+// double for each bit from the top digit down, and an add for each digit
+// of either.
+static void DoubleScalar(ref P2 r, in byte[] k, in P3 a, in byte[] sig)
+    requires k.Length >= 32 && sig.Length >= 64
+{
+    sbyte[256] da;
+    sbyte[256] db;
+    Slide(ref da, k, 0, 7);
+    Slide(ref db, sig, 32, 15);
+    Cached[4] odd;                      // A, 3A, 5A, 7A
+    P1 t;
+    P3 u;
+    P3 a2;
+    ToCached(ref odd[0], a);
+    Double(ref t, a.x, a.y, a.z);
+    ToP3(ref a2, t);
+    for (int i = 0; i < 3; i++) {
+        AddCached(ref t, a2, odd[i], false);
+        ToP3(ref u, t);
+        ToCached(ref odd[i + 1], u);
+    }
+    for (int i = 0; i < 10; i++) {
+        r.x[i] = 0;
+        r.y[i] = 0;
+        r.z[i] = 0;
+    }
+    r.y[0] = 1;
+    r.z[0] = 1;
+    int bit = 255;
+    while (bit >= 0 && da[bit] == 0 && db[bit] == 0) bit--;
+    while (bit >= 0) {
+        Double(ref t, r.x, r.y, r.z);
+        int n = da[bit];
+        if (n != 0) {
+            ToP3(ref u, t);
+            AddCached(ref t, u, odd[((n < 0 ? -n : n) >> 1) & 3], n < 0);
+        }
+        n = db[bit];
+        if (n != 0) {
+            ToP3(ref u, t);
+            AddBase(ref t, u, ((n < 0 ? -n : n) >> 1) & 7, n < 0);
+        }
+        ToP2(ref r, t);
+        bit--;
+    }
+}
+
+// k = SHA-512(R, A, message) mod L, into k[0 .. 32]. A function of its
+// own, so that the hash's state and the 64-byte digest are given back
+// before the scalar multiples are made, when it is inlined.
+static void Challenge(ref byte[] k, in byte[] signature, in byte[] publicKey, in byte[] message, int at, int count)
+    requires k.Length >= 32 && signature.Length >= 64 && publicKey.Length >= 32
+    requires 0 <= at && at <= message.Length && 0 <= count && count <= message.Length && at + count <= message.Length
+{
+    Sha512 hash;
+    hash.Begin();
+    hash.Add(signature, 0, 32);
+    hash.Add(publicKey, 0, 32);
+    hash.Add(message, at, count);
+    byte[64] h;
+    hash.Finish(ref h);
+    ReduceL(ref k, h);
+}
+
+// Whether signature[0 .. 64] is publicKey[0 .. 32]'s for message[0 ..
+// count]: R = [S]B - [k]A, k = SHA-512(R, A, message) mod L.
+static bool Verify(in byte[] publicKey, in byte[] message, int count, in byte[] signature)
+    requires publicKey.Length >= 32 && signature.Length >= 64 && 0 <= count && count <= message.Length
+{
+    return VerifyPart(publicKey, message, 0, count, signature);
+}
+
+// The same for message[at .. at + count]: a part of a larger thing, such
+// as the signed part of a certificate.
+[Small] static bool VerifyPart(in byte[] publicKey, in byte[] message, int at, int count, in byte[] signature)
+    requires publicKey.Length >= 32 && signature.Length >= 64
+    requires 0 <= at && at <= message.Length && 0 <= count && count <= message.Length && at + count <= message.Length
+{
+    if (!BelowL(signature)) return false;
+    P3 a;
+    if (!DecodeNegated(ref a, publicKey)) return false;
+    byte[32] k;
+    Challenge(ref k, signature, publicKey, message, at, count);
+    P2 r;
+    DoubleScalar(ref r, k, a, signature);
+    byte[32] check;
+    Encode(ref check, r);
+    for (int i = 0; i < 32; i++) {
+        if (check[i] != signature[i]) return false;
+    }
+    return true;
+}

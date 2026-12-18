@@ -1,0 +1,397 @@
+// Tasks on an ATmega: functions that each run on a stack of their own, as
+// if each had the processor to itself.
+//
+//     [Task(2)]
+//     void Blink() {
+//         while (true) {
+//             PinToggle(Led);
+//             Sleep(500000);
+//         }
+//     }
+//
+// The number is the task's priority, the larger the more urgent; a second
+// number is the bytes of its stack where the usual 192 are not right.
+// Tasks start when `Main` returns, and from then on the most urgent task
+// that can run is the one that runs: the moment a more urgent one is
+// woken, by a handler or by another task, it runs in the middle of the
+// less urgent one. Two tasks of the same priority are ordered as they are
+// written. When no task can run the processor sleeps, and when the last
+// task's function has returned the program ends as it does when `Main`
+// returns in a program without tasks.
+//
+// This is what clanker/lib/core/tasks.clank is on the 32-bit chips, with
+// the same names and the same meaning, written for a processor of 8 bits
+// and 2 KB of RAM: seven tasks at most, a bit each in a byte, and 48
+// bytes of the library's own. A program written for the others is right
+// here as it is, but for what it says of cores (there is one).
+//
+// A task waits by calling something here: `Sleep`, a channel's `Receive`
+// or `Send`, a signal's `Wait`. Only a task can: a handler that calls one
+// of them, or `Main`, is a compile error.
+//
+// What tasks share is checked as what handlers share is.
+// A channel or a signal is used from anywhere
+// with no `atomic { }` around the call: their methods are `atomic`
+// themselves.
+//
+// The compiler gives each task its stack and writes the code that stores
+// one task's registers and loads another's. A
+// handler runs on the stack of the task it interrupts, since the chip has
+// no other place for it: a task's stack has room for the deepest handler
+// as well as for its own calls. What is here decides which task runs.
+// This file is in a firmware only when the program has a task.
+//
+// The time the sleeping tasks wake at is timer 1's first compare, so a
+// program with tasks has no TickEvery, which is that compare too (the
+// alarm is the second and goes on as it is).
+
+namespace Tasks;
+
+using Chip;
+global using Tasks;         // a program names what is here without `Tasks.`
+
+// The compiler's own.
+extern byte TaskCount();            // how many tasks the program has
+extern ushort TaskStart(byte task); // makes the task ready to run from its first line: where its registers are
+extern ushort TaskMark(byte task);  // the lowest two bytes of its stack
+extern ushort TaskLow(byte task);   // and where they are
+extern void SwitchAsk();            // Switch runs as soon as interrupts are let in: at once, if they are
+extern void SwitchNow();            // inside `atomic`: lets interrupts in until an asked Switch has run
+
+const ushort StackMark = 0xC1A4;    // what TaskStart puts in the lowest two bytes of a stack
+
+// Stored registers are the lowest thing on a task's stack but for what
+// the change of tasks itself puts below them while it chooses (Switch,
+// called there: four bytes as it is compiled today); the two known bytes
+// are under that.
+const ushort StoredUnder = 8;
+
+// A task is its number: 0 is the most urgent, and the number after the
+// last task's is the program outside its tasks, which runs when none can.
+// In each byte below, bit t is task t.
+static byte ready;          // the ones that can run
+static byte alive;          // the ones whose function has not returned
+static byte asleep;         // the ones that wait for a time
+static byte current;        // the one that runs
+static ushort[8] saved;     // where each one's registers are while it does not run
+static uint[8] wakeAt;      // when each sleeping one wakes, in Micros
+
+static byte Bit(byte task) {
+    return (byte)(1 << (task & 7));
+}
+
+// Which bit of x is the lowest one set; 8 when none is.
+static byte Lowest(byte x) {
+    byte n = 0;
+    while (n < 8 && (x & 1) == 0) {
+        x = (byte)(x >> 1);
+        n++;
+    }
+    return n;
+}
+
+// The startup code calls this when `Main` has returned. It does not
+// return: it is what runs when no task can.
+static void Run() {
+    byte n = TaskCount();
+    atomic {
+        for (byte t = 0; t < n; t++) {
+            saved[t & 7] = TaskStart(t);
+        }
+        current = n;
+        alive = (byte)(Bit(n) - 1);
+        ready = (byte)(alive | Bit(n));
+        SwitchAsk();
+    }
+    while (true) Wait();
+}
+
+// The startup code calls this to change tasks, in the middle of whatever
+// runs: with where the registers of the task that ran were stored, for
+// where those of the most urgent ready one are. (In the interrupt that
+// changes tasks, so with interrupts off, as every handler on this chip
+// runs.)
+static ushort Switch(ushort stored) {
+    byte was = (byte)(current & 7);
+    saved[was] = stored;
+    // Its stack was too small if the known bytes at the low end are gone,
+    // or if its registers were stored lower than the stack has room for.
+    if (was < TaskCount() && (TaskMark(was) != StackMark || stored < TaskLow(was) + StoredUnder)) StackFull(was);
+    byte next = (byte)(Lowest(ready) & 7);
+    current = next;
+    return saved[next];
+}
+
+static void StackFull(byte task) {
+    Print("\nstopped: the stack of task ");
+    PrintInt(task);
+    Print(" (0 is the most urgent) was too small\n");
+    Halt();
+}
+
+// The startup code calls this in a task whose function returned.
+static void End() {
+    bool last;
+    atomic {
+        byte me = Bit(current);
+        alive = (byte)(alive & ~me);
+        ready = (byte)(ready & ~me);
+        last = alive == 0;
+        if (!last) {
+            SwitchAsk();
+            SwitchNow();
+        }
+    }
+    if (last) Finish();
+    while (true) { }
+}
+
+// The number of the task that runs.
+static int Self() {
+    return current;
+}
+
+// For inside `atomic`, in a task: the task stops here until it is woken
+// (Wake, Ready). Interrupts are let in while it waits and are off again
+// when it goes on, so what the block read before may have changed.
+static void Block() {
+    ready = (byte)(ready & ~Bit(current));
+    SwitchAsk();
+    SwitchNow();
+}
+
+// For inside `atomic`, or in a handler: the task can run again. If it is
+// more urgent than the one that runs, it runs as soon as interrupts are
+// let in.
+static void Ready(int task) {
+    byte t = (byte)(task & 7);
+    ready = (byte)(ready | Bit(t) & alive);
+    if (t < current) SwitchAsk();
+}
+
+// The same from anywhere.
+atomic static void Wake(int task) {
+    Ready(task);
+}
+
+// The task does nothing for so many microseconds: never less, and as
+// much more as more urgent tasks and handlers take.
+atomic static void Sleep(uint us) {
+    byte me = Bit(current);
+    wakeAt[current & 7] = Micros() + us + 1;
+    asleep = (byte)(asleep | me);
+    Arm();
+    while ((asleep & me) != 0) Block();
+}
+
+// The longest the timer is set for: under a round of the counter (32.768
+// milliseconds at 16 MHz). A task that sleeps longer is looked at again
+// when it comes.
+const int LongestShot = 30000;
+
+// OnTime runs in so many microseconds, or sooner: TimeCame looks at the
+// time itself and asks again. None or less: in a few microseconds, so
+// that the compare is still ahead of the counter when it is set.
+static void TimerIn(int us) {
+    NeedsHandler(IrqTimer1Compare);
+    if (us > LongestShot) us = LongestShot;
+    ushort ticks = us < 8 ? 16 : (ushort)((uint)us * TicksPerMicro);
+    atomic {
+        TIMER1.OCR1A = (ushort)(TIMER1.TCNT1 + ticks);
+        TIMERS.TIFR1 = 2;
+        TIMER_ASKS.TIMSK1 = (byte)(TIMER_ASKS.TIMSK1 | 2);
+    }
+}
+
+static void TimerOff() {
+    atomic {
+        TIMER_ASKS.TIMSK1 = (byte)(TIMER_ASKS.TIMSK1 & ~2);
+    }
+}
+
+[Interrupt(IrqTimer1Compare)]
+void OnTime() {
+    TIMER_ASKS.TIMSK1 = (byte)(TIMER_ASKS.TIMSK1 & ~2);     // it came once
+    TimeCame();
+}
+
+// Sets the timer for the sleeping task that wakes first.
+static void Arm() {
+    if (asleep == 0) {
+        TimerOff();
+        return;
+    }
+    uint now = Micros();
+    int soonest = 0x7FFFFFFF;
+    for (byte t = 0; t < 7; t++) {
+        if ((asleep & Bit(t)) == 0) continue;
+        int left = (int)(wakeAt[t] - now);
+        if (left < soonest) soonest = left;
+    }
+    TimerIn(soonest);
+}
+
+// The timer's handler calls this: every task whose time has come can run.
+atomic static void TimeCame() {
+    uint now = Micros();
+    for (byte t = 0; t < 7; t++) {
+        if ((asleep & Bit(t)) == 0) continue;
+        if ((int)(wakeAt[t] - now) <= 0) {
+            asleep = (byte)(asleep & ~Bit(t));
+            Ready(t);
+        }
+    }
+    Arm();
+}
+
+// For inside `atomic`: wakes the most urgent of the tasks in `waiting`,
+// and takes it out.
+static void WakeOne(ref byte waiting) {
+    if (waiting == 0) return;
+    byte t = (byte)(Lowest(waiting) & 7);
+    waiting = (byte)(waiting & ~Bit(t));
+    Ready(t);
+}
+
+// For inside `atomic`, in a task: waits in `waiting` until woken, or
+// until so many microseconds have passed. False: the time passed.
+static bool BlockWithin(ref byte waiting, uint until) {
+    byte me = Bit(current);
+    if ((int)(until - Micros()) <= 0) return false;
+    wakeAt[current & 7] = until;
+    asleep = (byte)(asleep | me);
+    waiting = (byte)(waiting | me);
+    Arm();
+    Block();
+    bool woken = (waiting & me) == 0;
+    waiting = (byte)(waiting & ~me);
+    asleep = (byte)(asleep & ~me);
+    return woken || (int)(until - Micros()) > 0;
+}
+
+// Something a handler or a task says happened, and a task waits for:
+//
+//     static Signal pressed;
+//
+//     [Interrupt(IrqPins)]
+//     void OnPin() { PinChanged(Button); pressed.Raise(); }
+//
+//     [Task(3)]
+//     void Button() { while (true) { pressed.Wait(); ... } }
+//
+// It does not count: raised twice before anyone waits is raised once.
+struct Signal {
+    bool raised;
+    byte waiting;       // the tasks that wait for it
+
+    // From anywhere. The most urgent waiting task goes on.
+    public atomic void Raise() {
+        raised = true;
+        WakeOne(ref waiting);
+    }
+
+    // From a task: returns when the signal has been raised, at once if it
+    // was already, and takes it back.
+    public atomic void Wait() {
+        while (!raised) {
+            waiting = (byte)(waiting | Bit(current));
+            Block();
+        }
+        waiting = (byte)(waiting & ~Bit(current));
+        raised = false;
+    }
+
+    // The same, for so many microseconds at most. False: it was not raised.
+    public atomic bool WaitWithin(uint us) {
+        uint until = Micros() + us + 1;
+        while (!raised) {
+            if (!BlockWithin(ref waiting, until)) return false;
+        }
+        raised = false;
+        return true;
+    }
+}
+
+// Numbers sent from one task or handler to another, in order. It holds
+// eight; a task that sends to a full one waits, and so does one that
+// receives from an empty one.
+//
+//     static Channel readings;
+//
+//     [Task(1)] void Sensor() { while (true) { readings.Send(AdcRead(Pin)); Sleep(1000); } }
+//     [Task(2)] void Filter() { while (true) { uint r = readings.Receive(); ... } }
+struct Channel {
+    uint[8] items;
+    byte put;           // how many were ever sent, as far as a byte counts
+    byte taken;         // and how many received: the difference is what it holds
+    byte senders;       // the tasks that wait for room
+    byte receivers;     // the tasks that wait for a number
+
+    // From a task: waits while the channel is full.
+    public atomic void Send(uint item) {
+        while ((byte)(put - taken) == 8) {
+            senders = (byte)(senders | Bit(current));
+            Block();
+        }
+        senders = (byte)(senders & ~Bit(current));
+        items[put & 7] = item;
+        put++;
+        WakeOne(ref receivers);
+    }
+
+    // From anywhere, a handler included. False, and nothing is sent, when
+    // the channel is full.
+    public atomic bool TrySend(uint item) {
+        if ((byte)(put - taken) == 8) return false;
+        items[put & 7] = item;
+        put++;
+        WakeOne(ref receivers);
+        return true;
+    }
+
+    // From a task: waits while the channel is empty.
+    public atomic uint Receive() {
+        while (put == taken) {
+            receivers = (byte)(receivers | Bit(current));
+            Block();
+        }
+        receivers = (byte)(receivers & ~Bit(current));
+        uint item = items[taken & 7];
+        taken++;
+        WakeOne(ref senders);
+        return item;
+    }
+
+    // From anywhere. False when the channel is empty; `item` is then 0.
+    public atomic bool TryReceive(out uint item) {
+        if (put == taken) {
+            item = 0;
+            return false;
+        }
+        item = items[taken & 7];
+        taken++;
+        WakeOne(ref senders);
+        return true;
+    }
+
+    // From a task: waits for a number for so many microseconds at most.
+    // False when none came; `item` is then 0.
+    public atomic bool ReceiveWithin(out uint item, uint us) {
+        uint until = Micros() + us + 1;
+        while (put == taken) {
+            if (!BlockWithin(ref receivers, until)) {
+                item = 0;
+                return false;
+            }
+        }
+        item = items[taken & 7];
+        taken++;
+        WakeOne(ref senders);
+        return true;
+    }
+
+    // How many numbers it holds.
+    public atomic uint Count() {
+        return (byte)(put - taken);
+    }
+}

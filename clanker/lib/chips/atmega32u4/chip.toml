@@ -1,0 +1,48 @@
+# ATmega32U4 (the chip of the Arduino Leonardo and Micro, and of the small
+# boards made like them): an 8-bit AVR at 16 MHz with 32 KB of flash, 2.5 KB
+# of RAM and a USB device of its own.
+name = "ATmega32U4"
+family = "avr"      # whose startup code, linker script and link
+
+# What LLVM is told. layout: see the ATmega328P's file.
+[processor]
+llvm = "AVR"
+triple = "avr-unknown-unknown"
+cpu = "atmega32u4"
+features = ""
+layout = "e-P1-p:16:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-n8-a:8"
+
+[compiler]
+constants_apart = true
+atomic_free_alone = true
+
+# flash and ram: [first address, bytes]. Flash is 32 KB less the 4 KB of
+# the boot loader an Arduino with this chip loads programs through
+# (Caterina), at its top. RAM is 2.5 KB from 0x100, after the device
+# registers. irqs: the vectors of its table, the reset's included.
+# pin_irqs: the vectors of the pins with an edge detector of their own
+# (INT0 and up), the first being the library's IrqPins; pin_change_irqs:
+# those of the ports whose pins ask together. In a program that calls
+# PinWatch one handler is all of theirs.
+# usb_console: the chip has a USB port of its own a console can be on.
+[firmware]
+runtime = "avr.ll"
+flash = [0x0000, 0x7000]
+ram = [0x0100, 0xA00]
+irqs = 43
+pin_irqs = [1, 2, 3, 4, 7]
+pin_change_irqs = [9]
+switch_irq = 37         # SPM_READY: how tasks are changed
+usb_console = true
+
+# The files of every firmware for this chip, in the order they are compiled,
+# and the console's: one of the two, by the `console` setting. A bare name
+# is in this folder; one with a folder is from clanker/lib.
+[library]
+files = ["core/print.clank", "core/text.clank", "core/json.clank", "chip.clank", "pins.clank", "arch/avr/ports.clank", "arch/avr/watch.clank",
+         "arch/avr/time.clank", "arch/avr/uart.clank", "arch/avr/spi.clank",
+         "arch/avr/i2c.clank", "arch/avr/pwm.clank", "arch/avr/adc.clank", "arch/avr/eeprom.clank",
+         "arch/avr/settings.clank"]
+tasks = ["arch/avr/tasks.clank"]
+console_uart = ["uart.clank"]
+console_usb = ["usb.clank"]

@@ -1,0 +1,93 @@
+// The converter from a voltage to a number, on an ATmega.
+//
+//     AdcOn();
+//     AdcPin(A0);
+//     uint level = AdcRead(A0);       // 0 to 1,023
+//
+// A reading is 10 bits: 0 is 0 volts, 1,023 the chip's supply (5 V on an
+// Arduino run from USB). It takes 104 microseconds at 16 MHz. The pins it
+// can read are the chip's choice (AdcInputOf in its pins.clank: PF0, PF1,
+// PF4 to PF7, PD4, PD6, PD7 and PB4 to PB6 on the ATmega32U4; PC0 to PC5
+// on the ATmega328P). It can also read, with nothing wired, the supply
+// itself (AdcSupply, by reading the chip's own 1.1 V against it).
+//
+// Full scale is always the supply. The chip's other choices (its own 2.56
+// or 1.1 V, or a voltage on its AREF pin) are not here, nor is its
+// temperature sensor, which wants one of them: a board may tie AREF to
+// the supply (a CANBed does: read against "2.56 V" the chip's 1.1 V came
+// out the same as against the supply), and the chip's own reference then
+// works against the board. A board with another voltage on AREF is not
+// for this driver.
+//
+// The registers are the datasheet's (ATmega16U4/32U4, chapter 24;
+// ATmega328P, chapter 24).
+
+namespace Chip;
+
+registers ADC at 0x78 {
+    ushort RESULT at 0;
+    byte CONTROL at 2;      // bit 7 on, 6 a reading starts (and is 1 until it is made), 2:0 the clock: 7 is by 128
+    byte MORE at 3;         // bit 5: the input's sixth bit (the ATmega32U4's inputs 8 and up)
+    byte INPUT at 4;        // bits 7:6 what full scale is: 1 the supply; 4:0 the input
+    byte PINS2 at 5;        // inputs 8 and up: a 1 and the pin is no longer read as a pin
+    byte PINS at 6;         // inputs 0 to 7
+}
+
+const int AdcBits = 10;
+
+// The converter on: its clock the chip's by 128 (125 kHz at 16 MHz, inside
+// the 50 to 200 its 10 bits need).
+static void AdcOn() {
+    ADC.CONTROL = 0x87;
+}
+
+static void AdcOff() {
+    ADC.CONTROL = 0;
+}
+
+// The pin is the converter's input and nothing else: no pull, and nothing
+// read of it as a pin (which saves the current a pin half way takes).
+static void AdcPin(int pin)
+    requires AdcInputOf(pin) >= 0
+{
+    PinIn(pin, Pull.None);
+    int input = AdcInputOf(pin);
+    atomic {
+        if (input < 8) ADC.PINS = (byte)(ADC.PINS | 1 << input);
+        else ADC.PINS2 = (byte)(ADC.PINS2 | 1 << (input - 8));
+    }
+}
+
+// One reading of an input of the converter's, by its number in the
+// datasheet.
+static uint AdcInput(int input) {
+    if ((ADC.CONTROL & 0x80) == 0) AdcOn();
+    ADC.MORE = (byte)(ADC.MORE & ~0x20 | (input & 0x20));
+    ADC.INPUT = (byte)(0x40 | input & 0x1F);
+    // The chip's own 1.1 V takes time to be there once it is asked for:
+    // the datasheet's 70 microseconds, and it is a weak source.
+    if (input == AdcOwnVolts) Delay(1000);
+    ADC.CONTROL = (byte)(ADC.CONTROL | 0x40);
+    while ((ADC.CONTROL & 0x40) != 0) { }
+    return ADC.RESULT;
+}
+
+// A pin's voltage now: 0 to 1,023, the supply being 1,023.
+static uint AdcRead(int pin)
+    requires AdcInputOf(pin) >= 0
+{
+    return AdcInput(AdcInputOf(pin));
+}
+
+// The chip's supply in millivolts: the chip's own 1.1 V read against it.
+// As good as that voltage, which is 1.0 to 1.2 from chip to chip: within
+// a tenth.
+static uint AdcSupply() {
+    uint reading = AdcInput(AdcOwnVolts);
+    return reading == 0 ? 0 : (uint)1100 * 1023 / reading;
+}
+
+// A reading in millivolts, the supply being what AdcSupply says.
+static uint AdcMillivolts(uint reading, uint supply) {
+    return reading * supply / 1023;
+}

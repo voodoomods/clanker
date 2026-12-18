@@ -1,0 +1,240 @@
+// A Linux program on a 64-bit computer: what the chips' libraries give a
+// program, as a computer has it, and what is a computer's own. The core
+// library's files (print.clank, text.clank, json.clank, queue.clank) are
+// compiled with it as they are; they find what they need of a chip here,
+// in the namespace they look in.
+//
+// Below this file there is no C library: the start-up code and the system
+// calls are LLVM IR (clanker/lib/cpu/linux.ll and the architecture's own,
+// x86_64.ll or arm64.ll), which gives the `extern` functions here their
+// bodies.
+
+namespace Chip;
+
+using Console;
+global using Chip;          // a program names what is here without `Chip.`
+
+// ---- the compiler's own (clanker/lib/cpu/linux.ll) ----
+extern long OsWrite(int fd, in byte[] s, int start, int count);     // write(2): bytes written, or -errno
+extern long OsRead(int fd, ref byte[] s, int start, int count);     // read(2): bytes read, 0 at the end, or -errno
+extern void OsExit(int code);                                       // exit_group(2): never returns
+extern long OsClock(int clock);                                     // clock_gettime(2), in nanoseconds
+extern long OsSleep(long ns);                                       // nanosleep(2), the whole time: 0 or -errno
+extern bool OsTerminal(int fd);                                     // whether fd is a terminal
+extern int ArgCount();                                              // argc
+extern int ArgCopy(int i, ref byte[] into);                         // argv[i]: its length, and as much as fits
+
+const int Monotonic = 1;    // CLOCK_MONOTONIC
+const int Interrupted = -4; // -EINTR
+const int Again = -11;      // -EAGAIN
+
+// ---- what print.clank asks of a chip ----
+
+// One thread: no other core to stop.
+static int Cores() { return 1; }
+static int ThisCore() { return 0; }
+static void OtherStill() { }
+
+// A computer divides 64 bits as fast as 32: one routine prints them all.
+const bool DecimalsByLong = true;
+
+static void StopLine(int line) { PrintLong(line); }
+
+// Where a failed check ends (Console.StopAt): what it printed is on standard
+// error, and the program's exit code is 3.
+static void Halt() {
+    ConsoleFlush();
+    OsExit(3);
+}
+
+// ---- standard output ----
+//
+// Kept in memory and written out when the buffer is full, when the program
+// ends (Main returns, Exit, a failed check), and, when standard output is a
+// terminal, at the end of each line. ConsoleFlush writes it out now.
+
+const int OutSize = 65536;
+static byte[65536] outBuf;
+static int outN;
+static bool outLines;       // standard output is a terminal: each line goes out as it ends
+static bool outBroken;      // a write failed: what comes after is dropped
+
+// Writes count bytes of s, from s[start] on. While a failed check is being
+// said (Console.StopAt), to standard error, after what standard output held.
+static void Write(in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length - start      // not start + count: an int wraps
+{
+    if (stopping) {
+        ConsoleFlush();
+        WriteAll(2, s, start, count);
+        return;
+    }
+    if (count > OutSize - outN) {
+        ConsoleFlush();
+        if (count >= OutSize) {
+            WriteAll(1, s, start, count);
+            return;
+        }
+    }
+    bool line = false;
+    for (int i = 0; i < count; i++) {
+        byte b = s[start + i];
+        outBuf[outN + i] = b;
+        line = line || b == '\n';
+    }
+    outN += count;
+    if (line && outLines) ConsoleFlush();
+}
+
+// Writes out what standard output holds.
+static void ConsoleFlush() {
+    int n = outN;
+    outN = 0;
+    if (n > 0) WriteAll(1, outBuf, 0, n);
+}
+
+// All of it, as many writes as it takes. A write that fails for good (a
+// pipe whose reader has gone, with SIGPIPE ignored; a full disk) ends the
+// program with exit code 1; with SIGPIPE as Linux starts a program, the
+// signal has ended it already.
+static void WriteAll(int fd, in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length - start      // not start + count: an int wraps
+{
+    if (outBroken && fd == 1) return;
+    int at = start;
+    int left = count;
+    while (left > 0) {
+        long n = OsWrite(fd, s, at, left);
+        if (n == Interrupted || n == Again) continue;
+        if (n <= 0) {
+            if (fd == 1) {
+                outBroken = true;
+                string said = "clanker: standard output can't be written: the program ends\n";
+                OsWrite(2, said, 0, said.Length);
+                OsExit(1);
+            }
+            return;
+        }
+        at += (int)n;
+        left -= (int)n;
+    }
+}
+
+// ---- standard input ----
+
+// Reads up to `most` bytes into data from data[at] on, waiting until there
+// is at least one: how many came, and 0 at the end of the input.
+static int Read(ref byte[] data, int at, int most)
+    requires 0 <= at && at <= data.Length
+    requires 0 <= most && most <= data.Length - at
+{
+    if (most == 0) return 0;
+    while (true) {
+        long n = OsRead(0, ref data, at, most);
+        if (n == Interrupted || n == Again) continue;
+        return n < 0 ? 0 : (int)n;
+    }
+}
+
+static byte[65536] inBuf;
+static int inAt;
+static int inN;
+
+// The next byte of standard input, 0 to 255, or -1 at its end.
+static int ReadByte() {
+    if (inAt == inN) {
+        inN = Read(ref inBuf, 0, 65536);
+        inAt = 0;
+        if (inN == 0) return -1;
+    }
+    int b = inBuf[inAt];
+    inAt++;
+    return b;
+}
+
+// The next line of standard input into line, without its '\n': its length,
+// or -1 at the end of the input. A line longer than the array fills it, and
+// the rest of it is the next line.
+static int ReadLine(ref byte[] line) {
+    int n = 0;
+    while (n < line.Length) {
+        int b = ReadByte();
+        if (b < 0) return n == 0 ? -1 : n;
+        if (b == '\n') return n;
+        line[n] = (byte)b;
+        n++;
+    }
+    return n;
+}
+
+// ---- the program's arguments ----
+
+// How many: the program's own name is the first.
+static int Args() { return ArgCount(); }
+
+// Argument i into `into`, as much of it as fits: its whole length, or -1
+// where there is no argument i.
+static int Arg(int i, ref byte[] into) { return ArgCopy(i, ref into); }
+
+// ---- the end ----
+
+// Ends the program now, with this exit code, after writing out what it printed.
+// The code is its low 8 bits, 0 to 255, on every system: Linux keeps no
+// more (Exit(256) is 0, Exit(-1) is 255), and Windows, which keeps 32, is
+// given the same.
+static void Exit(int code) {
+    ConsoleFlush();
+    OsExit(code & 255);
+}
+
+// ---- time, from CLOCK_MONOTONIC ----
+
+static long started;        // the clock when the program started, in nanoseconds
+
+// Nanoseconds since the program started.
+static ulong Nanos() {
+    return (ulong)(OsClock(Monotonic) - started);
+}
+
+// Microseconds since the program started, 64 bits of them.
+static ulong Uptime() {
+    return Nanos() / 1000;
+}
+
+// Microseconds since the program started, 32 bits of them, as a chip's
+// Micros: they start again from 0 every 71 minutes 35 seconds, and the
+// difference of two readings is right for spans up to that.
+static uint Micros() {
+    return (uint)Uptime();
+}
+
+// A wait of at least so many microseconds: the program sleeps meanwhile.
+static void Sleep(uint us) {
+    OsSleep((long)us * 1000);
+}
+
+// A wait of at least so many microseconds, as a chip's Delay.
+static void Delay(uint us) {
+    Sleep(us);
+}
+
+// The same in milliseconds.
+static void DelayMs(uint ms) {
+    OsSleep((long)ms * 1000000);
+}
+
+// ---- what the start-up code calls ----
+
+// Before Main.
+static void Boot() {
+    started = OsClock(Monotonic);
+    outLines = OsTerminal(1);
+}
+
+// When Main has returned: the exit code is 0.
+static void Finish() {
+    ConsoleFlush();
+    OsExit(0);
+}

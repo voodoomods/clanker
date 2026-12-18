@@ -1,0 +1,30 @@
+// Hello: the board says what it is and how long it has been on, once a
+// second, on its USB console.
+//
+//     clanker build examples/mcu/xiao-esp32s3/hello.clank --board xiao-esp32s3-sense --elf hello.elf
+//
+// The XIAO has one USB socket, and it is the chip's own USB port: there
+// is no USB-serial chip on the board. The board file sets the console
+// there (`console = "usb"`), so Print needs no setting up. The build
+// writes hello.bin next to the ELF; write it at 0 in flash:
+//
+//     esptool --chip esp32s3 --port COM13 write-flash 0x0 hello.bin
+//
+// What the program prints before a terminal has the port open is lost:
+// the computer throws away what came before it opened it. So this program
+// says hello again every second. (A program that prints once and must be
+// read whole can call ConsoleWaitComputer(ms) first, which waits until
+// the terminal sends a byte: press a key in it.) The terminal's speed
+// doesn't matter on this port.
+//
+// Before Main the library has set the clock to 240 MHz; ClockOk says
+// whether that worked. Uptime is microseconds since the start, in 64 bits.
+
+void Main() {
+    while (true) {
+        Print("hello from a XIAO ESP32-S3 Sense, ");
+        if (ClockOk()) Print($"at {ClockHz / 1000000} MHz, ");
+        Print($"on for {Uptime() / 1000000} s\n");
+        DelayMs(1000);
+    }
+}

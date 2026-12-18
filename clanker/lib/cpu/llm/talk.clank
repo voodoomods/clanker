@@ -1,0 +1,296 @@
+// Text from a model: a conversation with it, or any text gone on with.
+//
+//     Llm.Open(path, 0, n, 0);
+//     while (Llm.More()) { ... }              loading: Llm.loaded of Llm.toLoad
+//
+//     Llm.Ask("What is a pointer?", 0, 18);
+//     while (Llm.answering) {
+//         if (Llm.Turn()) { ... }             there is more text in the last message
+//     }
+//
+// The messages are talkText[sayAt[i] .. + sayN[i]), from 0 to `says`, the
+// one being answered last. Each question is given to the model with all
+// that came before it, in the format the model was trained on; what of it
+// the card's context holds already is not computed again. When it no longer
+// fits, the oldest question and its answer are left out of what the model
+// sees (sayFirst is the first it still does), and stay among the messages.
+//
+// Turn does one step and never waits longer than the card takes for one
+// token; a program that draws calls it once a pass.
+
+namespace Llm;
+
+const int MostTalk = 1048576;           // bytes of a conversation
+const int MostSays = 2048;              // and its messages
+const int User = 1, Model = 2;
+
+static byte[MostTalk] talkText;
+static int talkN;
+static int says;
+static int[MostSays] sayAt, sayN, sayRole;
+static int sayFirst;
+static byte[16384] systemText;          // what the model is told before the conversation
+static int systemN;
+
+static Sampler sampler;                 // how the next token is picked
+static int most;                        // the tokens an answer may have, 0: as many as the context has room for
+
+static bool answering;
+static bool stopAsked;
+static byte[256] said;                  // why a question was not taken, or an answer ended early; empty when all is well
+static int saidN;
+
+static int[131072] held;                // the tokens in the card's context
+static int heldN;
+static int[131072] ids;                 // a prompt's
+static int[1] one;
+static int[64] recent;                  // the tokens a repeat penalty is for
+static byte[4096] piece;
+
+// The answer's numbers: tokens taken in (and those that were there already), tokens made, and the seconds of each.
+static int promptN, reusedN, answerN;
+static float promptTook, answerTook;
+static ulong askedWhen, firstWhen;
+
+// The sampling that llama.cpp starts with, and another seed each time. Temperature 0 always takes the likeliest.
+static void Usual(double temperature) {
+    SamplerSet(ref sampler, temperature, 40, 0.9, 0.05, 1.0f, Uptime() * 2654435761uL);
+}
+
+static void Tell(in byte[] s) {
+    saidN = 0;
+    for (int i = 0; i < s.Length && i < 256; i++) {
+        said[i] = s[i];
+        saidN = i + 1;
+    }
+}
+
+// A new conversation. What the model is told before it stays.
+static void Forget() {
+    if (answering) Stop();
+    talkN = 0;
+    says = 0;
+    sayFirst = 0;
+    saidN = 0;
+}
+
+static void System(in byte[] s, int at, int n) {
+    systemN = 0;
+    for (int i = Max(at, 0); i < s.Length && i < at + n && systemN < 16384; i++) {
+        systemText[systemN] = s[i];
+        systemN++;
+    }
+}
+
+// What a model was trained to be told when the program tells it nothing: its template has that as a text
+// that starts "You are". The template itself is not run.
+static byte[2048] usualText;
+static int usualN;
+
+static void UsualSystem(in byte[] s, int at, int n) {
+    usualN = 0;
+    int from = at, end = at + n;
+    while (from < end) {
+        int k = Text.FindAt(s, from, end - from, "You are ");
+        if (k < 0) return;
+        // Templates have another for models that call functions: not that one.
+        if (Text.FindAt(s, k, Min(end - k, 16), "provided") < 0) {
+            byte quote = k > 0 && k <= s.Length ? s[k - 1] : (byte)0;
+            bool quoted = quote == '\'' || quote == '"';
+            for (int i = k; i < end && i >= 0 && i < s.Length && usualN < 2048; i++) {
+                byte c = s[i];
+                if (c == (quoted ? quote : (byte)'\'') || Text.SameAt(s, i, 10, "<|im_end|>")) return;
+                if (c == '\\' && i + 1 < s.Length) {
+                    i++;
+                    c = s[i] == 'n' ? (byte)'\n' : s[i];
+                }
+                usualText[usualN] = c;
+                usualN++;
+            }
+            usualN = 0;                         // no end to it
+            return;
+        }
+        from = k + 8;
+    }
+}
+
+static bool NewSay(int role, in byte[] s, int at, int n) {
+    if (at < 0 || n < 0 || at > s.Length || n > s.Length - at) return false;
+    if (says < 0 || says >= MostSays || talkN < 0 || n > MostTalk - 65536 - talkN) {
+        Tell("this conversation is full: start a new one");
+        return false;
+    }
+    for (int i = 0; i < n; i++) talkText[talkN + i] = s[at + i];
+    sayAt[says] = talkN;
+    sayN[says] = n;
+    sayRole[says] = role;
+    talkN += n;
+    says++;
+    return true;
+}
+
+// The prompt of the conversation from message sayFirst on: how many tokens, in ids, or -1.
+static int Prompt() {
+    ChatBegin();
+    if (systemN > 0) ChatAdd("system", systemText, 0, Within(systemN, 16384));
+    else if (usualN > 0) ChatAdd("system", usualText, 0, Within(usualN, 2048));
+    for (int i = Max(sayFirst, 0); i < says && i < MostSays; i++) {
+        int at = sayAt[i], n = sayN[i];
+        if (at < 0 || n < 0 || at > MostTalk || n > MostTalk - at) return -1;
+        if (sayRole[i] == User) ChatAdd("user", talkText, at, n);
+        else ChatAdd("assistant", talkText, at, n);
+    }
+    if (!ChatEnd(true)) return -1;
+    return ChatEncode(ref ids);
+}
+
+// A question. False, and `said`, when it can't be taken.
+static bool Ask(in byte[] s, int at, int n) {
+    if (stage != 2 || answering) return false;
+    saidN = 0;
+    if (!NewSay(User, s, at, n)) return false;
+    int was = sayFirst;
+    int k = Prompt();
+    // The oldest turns are left out until there is room for an answer: a quarter of the context, up to
+    // 1024 tokens. (The question alone needs no more than 16 free.)
+    int room = Min(ctx / 4, 1024);
+    while ((k < 0 || k + room > ctx) && sayFirst + 2 < says) {
+        sayFirst += 2;
+        k = Prompt();
+    }
+    if (k < 0 || k + 16 > ctx) {
+        Tell("that message is too long for this context");
+        sayFirst = was;
+        says--;
+        talkN = sayAt[Within(says, MostSays - 1)];
+        return false;
+    }
+    NewSay(Model, s, 0, 0);
+    return Begin(k);
+}
+
+// Text gone on with, as it stands and in no chat format. The answer is message 1.
+static bool GoOn(in byte[] s, int at, int n) {
+    if (stage != 2 || answering || at < 0 || n < 0 || at > s.Length || n > s.Length - at) return false;
+    Forget();
+    int k = Encode(s, at, n, true, -1, ref ids);
+    if (k < 1 || k > ctx) {
+        Tell(k < 1 ? "there is nothing to go on with" : "that text is too long for this context");
+        return false;
+    }
+    if (!NewSay(User, s, at, n) || !NewSay(Model, s, 0, 0)) return false;
+    return Begin(k);
+}
+
+// Takes the k tokens of ids in as the whole context: what is there already of them stays.
+static bool Begin(int k) {
+    int same = 0;
+    while (same < k && same < heldN && same < 131072 && held[same] == ids[same]) same++;
+    same = Max(Min(same, k - 1), 0);        // the last one is computed again, for what comes after it
+    if (same < pos) Rewind(same);
+    same = Min(same, pos);
+    for (int i = same; i < k && i < 131072; i++) held[i] = ids[i];
+    heldN = k;
+    promptN = k - same;
+    reusedN = same;
+    answerN = 0;
+    promptTook = 0.0f;
+    answerTook = 0.0f;
+    stopAsked = false;
+    askedWhen = Uptime();
+    firstWhen = askedWhen;
+    if (!Feed(ids, same, k - same)) {
+        heldN = 0;
+        return false;
+    }
+    answering = true;
+    return true;
+}
+
+// Ends the answer where it is.
+static void Stop() {
+    if (!answering) return;
+    Finish();
+    End();
+}
+
+static void End() {
+    answering = false;
+    heldN = Min(heldN, pos);
+    if (answerN > 0) answerTook = (float)(uint)(Uptime() - firstWhen) * 1.0e-6f;
+}
+
+// One step of the answer: true when it has more text, or has ended. It sleeps until the card has the next
+// token; while a long question is taken in, two milliseconds at a time.
+static bool Turn() {
+    if (!answering) return false;
+    if (phase == 2) Gpu.Wait();
+    if (!Work()) {
+        DelayMs(2);
+        return false;
+    }
+    if (troubleN != 0 || !ready) {
+        answering = false;
+        heldN = 0;
+        Tell("the graphics card failed");
+        return true;
+    }
+    ulong t = Uptime();
+    if (answerN == 0) {
+        promptTook = (float)(uint)(t - askedWhen) * 1.0e-6f;
+        firstWhen = t;
+    } else answerTook = (float)(uint)(t - firstWhen) * 1.0e-6f;
+    int recentN = Max(Min(Min(heldN, 64), 131072), 0);
+    for (int i = 0; i < recentN && i < 64; i++) recent[i] = held[Within(heldN - recentN + i, 131071)];
+    int next = Pick(ref sampler, logits, vocab, recent, recentN);
+    if (IsEnd(next)) {
+        End();
+        return true;
+    }
+    answerN++;
+    int at = 0, n = Max(Piece(next, false, 0, ref piece), 0);
+    if (answerN == 1 && n > 0 && piece[0] == ' ' && StripsFirstSpace()) at = 1;
+    int i = Within(says - 1, MostSays - 1);
+    for (int k = at; k < n && k < 4096 && talkN >= 0 && talkN < MostTalk; k++) {
+        talkText[talkN] = piece[k];
+        talkN++;
+        sayN[i]++;
+    }
+    if (heldN < 0 || heldN >= ctx || heldN >= 131072 || talkN > MostTalk - 4096) {
+        Tell("the context is full: the answer stops here");
+        End();
+        return true;
+    }
+    if (most > 0 && answerN >= most) {
+        End();
+        return true;
+    }
+    held[heldN] = next;
+    heldN++;
+    one[0] = next;
+    if (!Feed(one, 0, 1)) {
+        Tell("the graphics card failed");
+        answering = false;
+        heldN = 0;
+    }
+    return true;
+}
+
+// How many of message i's bytes are whole characters: an answer may stop inside one for a step.
+static int Shown(int i) {
+    if (i < 0 || i >= says || i >= MostSays) return 0;
+    int at = sayAt[i], n = sayN[i];
+    for (int back = 1; back <= 3 && back <= n; back++) {
+        int k = at + n - back;
+        if (k < 0 || k >= MostTalk) return 0;
+        uint b = (uint)talkText[k];
+        if ((b & 0xC0u) == 0x80u) continue;
+        int needs = b >= 0xF0u ? 4 : b >= 0xE0u ? 3 : b >= 0xC0u ? 2 : 1;
+        return needs > back ? n - back : n;
+    }
+    return n;
+}
+
+// Tokens a second, of the question and of the answer.
+static float PromptSpeed() { return promptTook > 0.0f ? (float)promptN / promptTook : 0.0f; }
+static float AnswerSpeed() { return answerTook > 0.0f && answerN > 1 ? (float)(answerN - 1) / answerTook : 0.0f; }

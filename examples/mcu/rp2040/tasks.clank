@@ -1,0 +1,85 @@
+// Three tasks at three priorities: how late a woken task runs, measured
+// while a less urgent one keeps the processor busy.
+//
+//     clanker build examples/mcu/rp2040/tasks.clank --board pico --elf tasks.elf --uf2 tasks.uf2
+//     clanker build examples/mcu/rp2040/tasks.clank --board canbed-dual --elf tasks.elf --uf2 tasks.uf2
+//
+// Nothing to wire.
+//
+// The alarm rings every 10 milliseconds. Its handler notes the time and
+// raises a Signal; a handler can't wait, but it can wake a task. Tick,
+// the most urgent task, waits on the signal and sends how many
+// microseconds after the alarm it ran down a Channel to Report, which
+// prints the least, the most and the average of each hundred. Busy, the
+// least urgent, never waits: it counts primes, and runs whenever the
+// other two are waiting. So each wake-up is measured in the middle of
+// Busy's work: Tick runs the moment it is woken, without Busy giving way.
+//
+// A Signal doesn't count: raised twice before Tick waits is raised once.
+// At 10 ms apart that doesn't happen here.
+//
+// The RP2040 has two cores, but clanker runs a program's tasks on the
+// first so far. The microsecond clock is the finest it has: the
+// Cortex-M0+ counts no cycles.
+//
+// After five reports Report calls Finish: the console goes to flash and
+// the chip to its USB mode, ready for the next program with no button.
+
+const uint Period = 10000;          // microseconds between alarms
+const uint Round = 100;             // wake-ups in a report
+
+static Signal rang;
+static uint rangAt;                 // when the alarm last rang, by Micros
+static Channel late;                // Tick -> Report: microseconds late
+static uint primes;                 // what Busy has found so far
+
+[Interrupt(IrqAlarm)]
+void OnAlarm() {
+    if (!AlarmRang()) return;
+    rangAt = Micros();
+    rang.Raise();
+}
+
+[Task(3)]
+void Tick() {
+    while (true) {
+        rang.Wait();
+        late.Send(Micros() - rangAt);
+    }
+}
+
+[Task(2)]
+void Report() {
+    for (int report = 1; report <= 5; report++) {
+        uint least = 0xFFFFFFFF;
+        uint most = 0;
+        uint sum = 0;
+        for (uint n = 0; n < Round; n++) {
+            uint us = late.Receive();
+            if (us < least) least = us;
+            if (us > most) most = us;
+            sum += us;
+        }
+        Print($"woken {least} to {most} us after the alarm, {sum / Round} on average; {primes} primes so far\n");
+    }
+    Finish();
+}
+
+static bool Prime(uint n) {
+    if (n < 2) return false;
+    for (uint d = 2; d * d <= n; d++) {
+        if (n % d == 0) return false;
+    }
+    return true;
+}
+
+[Task(1)]
+void Busy() {
+    for (uint n = 2; ; n++) {
+        if (Prime(n)) primes++;
+    }
+}
+
+void Main() {
+    AlarmEvery(Period);             // the tasks start when Main returns
+}

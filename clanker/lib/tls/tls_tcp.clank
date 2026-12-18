@@ -1,0 +1,148 @@
+// TLS 1.3 on TCP: tls.clank's client on one of net.clank's sockets. Part
+// of the library net.clank describes.
+//
+//     Tls.Connect(address, 443, "example.com", 0, 11, random, 0);   // 64 random bytes
+//     ... Net.Poll(ms); Tls.Poll(); ...
+//     if (Tls.Checking()) Tls.Check(Roots, Roots.Length, seconds);  // seconds since 1970 (SNTP's)
+//     if (Tls.State() == Tls.Status.Open) {
+//         int taken = Tls.Write(data, 0, n);
+//         int got = Tls.Read(ref data, 0, data.Length);
+//     }
+//     Tls.Close();                // close_notify; TCP closes once it has gone
+//     if (Tls.State() == Tls.Status.Closed) ... Tls.Why() ...
+//
+// One connection at a time. Poll moves the records: what the client has
+// made goes into the socket as far as it has room, what has arrived goes
+// to the client a record at a time, and a record waits in TCP while
+// application data the program hasn't read is in the way (so a program
+// that stops reading stops the server, through TCP's window). The
+// handshake has HandshakeWait to finish, Check's time included; a server
+// that closes TCP without close_notify ends it as Dropped.
+
+namespace Tls;
+
+const uint HandshakeWait = 20000;       // ms from the SYN to the server's Finished
+const uint CloseWait = 5000;            // ms for TCP to close once close_notify has gone
+
+static int sock = -1;
+static uint since;                      // when the connection began, or began to close
+static bool linked;                     // TCP was connected
+static bool closing;                    // TCP's FIN has gone
+
+// Starts a connection to address and port, the server called name[at ..
+// at + count], with 64 random bytes from r[rAt ..] (Begin says what they
+// must be). False: no socket free, no port, or the name isn't one Begin
+// takes.
+static bool Connect(uint address, uint port, in byte[] name, int at, int count, in byte[] r, int rAt)
+    requires 0 <= at && at <= name.Length && 0 <= count && count <= name.Length && at + count <= name.Length
+    requires 0 <= rAt && rAt <= r.Length - 64
+{
+    Forget();
+    if (port < 1 || port > 65535) return false;
+    if (!Begin(name, at, count, r, rAt)) return false;
+    int s = Net.TcpConnect(address, port);
+    if (s < 0) {
+        End(Ending.Unreachable);
+        return false;
+    }
+    sock = s;
+    since = Net.now;
+    linked = false;
+    closing = false;
+    return true;
+}
+
+// The same on a socket already connected, or one listening (Net.TcpListen)
+// that the server will connect to: TLS doesn't mind which end opened TCP.
+// The handshake's HandshakeWait counts from here.
+static bool On(int s, in byte[] name, int at, int count, in byte[] r, int rAt)
+    requires 0 <= at && at <= name.Length && 0 <= count && count <= name.Length && at + count <= name.Length
+    requires 0 <= rAt && rAt <= r.Length - 64
+{
+    if (s < 0 || s >= Net.TcpSockets) return false;
+    if (s != sock) Forget();
+    if (!Begin(name, at, count, r, rAt)) return false;
+    sock = s;
+    since = Net.now;
+    linked = false;
+    closing = false;
+    return true;
+}
+
+// The socket let go of at once, whatever its state (a new Connect does this).
+static void Forget() {
+    int s = sock;
+    if (s >= 0 && s < Net.TcpSockets) Net.TcpFree(s);
+    sock = -1;
+}
+
+static void Poll() {
+    int s = sock;
+    if (s < 0 || s >= Net.TcpSockets) return;
+    if (Net.TcpWhy(s) != Net.TcpEnd.Not) {
+        // TCP is over: never through, cut off, or closed as it should be.
+        if (status == Status.Handshaking || status == Status.Open) End(linked ? Ending.Dropped : Ending.Unreachable);
+        Net.TcpFree(s);
+        sock = -1;
+        return;
+    }
+    if (closing) {
+        if (Net.Due(since + CloseWait)) Forget();
+        return;
+    }
+    if (!Net.TcpConnected(s)) {
+        if (!linked && Net.Due(since + HandshakeWait)) {
+            End(Ending.Unreachable);
+            Forget();
+        }
+        return;
+    }
+    linked = true;
+    Push(s);
+    Pull(s);
+    Push(s);
+    if (status == Status.Handshaking && Net.Due(since + HandshakeWait)) {
+        End(Ending.TimedOut);
+        Shut(s);
+        return;
+    }
+    if ((status == Status.Handshaking || status == Status.Open) && Net.TcpEnded(s) && Need() > 0) {
+        End(Ending.Dropped);            // TCP closed, close_notify never came
+    }
+    if (status == Status.Closed && outEnd == outAt) Shut(s);
+}
+
+// What the client has made into the socket, as far as it has room.
+static void Push(int s)
+    requires 0 <= s && s < Net.TcpSockets
+{
+    if (outEnd <= outAt) return;
+    Compact();
+    int n = outEnd;
+    if (n < 0 || n > output.Length) return;
+    Sent(Net.TcpSend(s, output, n));
+}
+
+// What has arrived to the client, a record at a time, as long as it takes some.
+static void Pull(int s)
+    requires 0 <= s && s < Net.TcpSockets
+{
+    while (true) {
+        int need = Need();
+        int at = inputHave;
+        if (need <= 0 || at < 0 || at > input.Length) return;
+        int got = Net.TcpReceiveAt(s, ref input, at, need);
+        if (got <= 0) return;
+        Got(got);
+    }
+}
+
+// TCP closed from this side, once.
+static void Shut(int s)
+    requires 0 <= s && s < Net.TcpSockets
+{
+    if (closing) return;
+    Net.TcpClose(s);
+    closing = true;
+    since = Net.now;
+}

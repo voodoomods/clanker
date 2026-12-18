@@ -1,0 +1,31 @@
+// An LED that breathes: PWM brings it up and down, smoothly.
+//
+//     clanker build examples/mcu/esp32-s3/fade.clank --chip esp32s3 --elf fade.elf
+//
+// Wire an LED and a resistor (220 to 1,000 ohms) in a line from GPIO 5 to
+// GND, the LED's longer leg towards the pin.
+//
+// PWM switches the pin on and off a thousand times a second; the part of
+// each period it is on (the duty, in 65,535ths) is how bright the LED
+// looks. Eyes see brightness roughly as the square of the duty, so the
+// program steps a level from 0 to 255 and sets the duty to its square:
+// the fade looks even, not stuck bright for most of the way.
+//
+// The S3 has four PWM channels here, 0 to 3, each on any pin.
+
+const int Led = 5;
+const int Channel0 = 0;
+
+void Main() {
+    PwmOn(Channel0, Led, 1000);
+    while (true) {
+        for (uint level = 0; level < 256; level++) {
+            PwmDuty(Channel0, level * level);
+            DelayMs(4);
+        }
+        for (uint level = 255; level > 0; level--) {
+            PwmDuty(Channel0, level * level);
+            DelayMs(4);
+        }
+    }
+}

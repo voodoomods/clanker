@@ -1,0 +1,31 @@
+// A knob: a potentiometer's position, read by the analog converter, as a
+// bar and in millivolts, and as an LED's brightness.
+//
+//     clanker build examples/mcu/pico-2-w/knob.clank --chip rp2350 --elf knob.elf
+//
+// The potentiometer's outer legs to 3V3 (pin 36) and AGND (pin 33), its
+// middle leg to GP26 (pin 31). An LED and resistor from GP15 to GND, as
+// in blink.clank. GP26 to GP28 are the converter's pins; AdcRead takes the
+// pin and gives 0 to 4,095 for 0 to 3.3 V.
+//
+// Runs for ever: hold BOOTSEL while plugging in to load the next program.
+
+const int Knob = 26;
+const int Led = 15;
+
+void Main() {
+    AdcOn();
+    AdcPin(Knob);
+    PwmOn(Led, 1000);
+    uint last = 9999;
+    while (true) {
+        uint now = AdcRead(Knob);
+        PwmDuty(Led, now * now / 256);              // 0 to 65,504: brightness by its square
+        if (now / 64 != last / 64) {
+            for (uint i = 0; i < now / 128; i++) Print("#");
+            Print($" {now * 3300 / 4095} mV\n");
+            last = now;
+        }
+        DelayMs(50);
+    }
+}

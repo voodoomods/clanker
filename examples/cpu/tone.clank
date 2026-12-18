@@ -1,0 +1,45 @@
+// Plays a scale, a note at a time, through the computer's sound: eight notes
+// of a third of a second, from the left to the right.
+//
+//     clanker cpu build examples/cpu/tone.clank -o tone         (or -o tone.exe)
+//
+//     ./tone
+
+using Sound;
+
+const int Rate = 48000;                         // frames a second
+const int Long = 16000;                         // frames a note
+const int[8] Notes = {262, 294, 330, 349, 392, 440, 494, 523};      // Hz: C to C
+
+// The sine of t (65536 is a turn), about -32768 to 32767: a parabola through
+// its top and zeros, and a second one that brings it within 0.1% of the truth.
+static int Sine(int t) {
+    int x = (t & 65535) - 32768;
+    int y = (int)(-(long)x * (long)(32768 - Abs(x)) / 8192L);
+    return (int)((long)y * (25395L + 7373L * (long)Abs(y) / 32768L) / 32768L);
+}
+
+void Main() {
+    short[2048] s;                              // left, right, left, right ...
+    if (!Start(Rate)) {
+        Print("this computer has no sound\n");
+        Exit(1);
+    }
+    int all = Notes.Length * Long;
+    int at = 0;
+    while (at < all && On()) {
+        int n = Min(Min(Room(), 1024), all - at);
+        for (int i = 0; i < n; i++) {
+            int note = (at + i) / Long;
+            int within = (at + i) % Long;
+            int loud = Min(Min(within, Long - within), 1000);       // up and down at its ends: no clicks
+            int v = Sine((int)((long)Notes[note % 8] * (long)within * 65536L / (long)Rate)) / 5 * loud / 1000;
+            s[2 * i] = (short)(v * (7 - note) / 7);
+            s[2 * i + 1] = (short)(v * note / 7);
+        }
+        at += Put(s, n);
+        DelayMs(10);
+    }
+    Finish();
+    Print($"{at} frames\n");
+}

@@ -1,0 +1,31 @@
+// Hello from an RP2040: a few lines on the console, then the board waits
+// for the next program.
+//
+//     clanker build examples/mcu/rp2040/hello.clank --board pico --elf hello.elf --uf2 hello.uf2
+//     clanker build examples/mcu/rp2040/hello.clank --board canbed-dual --elf hello.elf --uf2 hello.uf2
+//
+// For the Raspberry Pi Pico and Longan's CANBed Dual. --board picks the
+// chip (an RP2040 on both) and gives the program the board's names: Tx
+// and Rx, the console's pins, are GP0 and GP1 on both.
+//
+// To load it, hold the board's BOOT button (BOOTSEL on the Pico) while
+// plugging it in, and copy hello.uf2 to the drive that appears.
+//
+// The console is UART 0 on Tx and Rx, at 115,200 baud: a USB-serial
+// adapter there shows it as it is printed. With nothing there, it is not
+// lost: the library keeps what was printed, and when Main returns, Finish
+// stores it in flash and puts the chip back in its USB mode. picotool
+// then reads it back, and the next program loads with no button:
+//
+//     picotool save -r 0x101f0000 0x101f2000 console.bin
+//
+// ClockOk says whether the start-up reached 125 MHz from the board's
+// crystal. If it didn't, the chip runs on its slower clock of its own and
+// every time is off.
+
+void Main() {
+    Print("hello from an RP2040\n");
+    if (ClockOk()) Print($"the clock is at {ClockHz / 1000000} MHz\n");
+    else Print("the clock stayed on the chip's own oscillator: times are off\n");
+    Print($"Main began {Micros()} us after the start\n");
+}

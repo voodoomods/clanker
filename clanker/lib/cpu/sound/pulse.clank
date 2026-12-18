@@ -1,0 +1,572 @@
+// ---- sound on Linux: the sound server's protocol (clanker/lib/cpu/sound/pulse.clank) ----
+//
+// The program speaks PulseAudio's native protocol to the server itself, over
+// its unix socket, with system calls (clanker/lib/cpu/unix.ll): no libpulse.
+// PipeWire's pipewire-pulse speaks the same, so this is a desktop's sound
+// today whichever of the two it has. A computer with no such server (a bare
+// ALSA one) has no sound here, and neither has a server on another computer.
+//
+// Where the server is: $PULSE_SERVER, $PULSE_RUNTIME_PATH/native,
+// $XDG_RUNTIME_DIR/pulse/native, /var/run/pulse/native, the first that
+// answers. $PULSE_SINK names the output, if set; else the user's own choice.
+//
+// A packet is 20 bytes (its length, its channel, an offset of two words,
+// flags; big-endian) and what it carries: a command, on channel 0xFFFFFFFF, is
+// values each after a letter for its kind; sound is the frames as they are,
+// on the stream's own channel. What the server sends is tested before it is
+// used: a value of another kind than expected, or past the packet's end, is
+// `bad`; a packet longer than the buffer, a server silent for 2 s while an
+// answer is awaited, and a closed socket end the connection, and the program
+// goes on without sound.
+
+namespace SoundOut;
+
+using Unix;
+
+const int Version = 14;         // of the protocol (PulseAudio 0.9.12, 2008): all that is needed here
+const int Patience = 2000;      // ms an answer may take
+
+// The commands (PulseAudio's pulsecore/native-common.h).
+const uint CmdError = 0;
+const uint CmdReply = 2;
+const uint CmdCreate = 3;       // a playback stream
+const uint CmdAuth = 8;
+const uint CmdName = 9;
+const uint CmdDrain = 12;
+const uint CmdLatency = 14;
+const uint CmdCork = 41;
+const uint CmdFlush = 42;
+const uint CmdRequest = 61;     // the server wants so many bytes more
+const uint CmdKilled = 64;
+
+static bool good;
+static int sock = -1;
+static int perSecond;
+static int want;                // frames to keep waiting
+static uint stream;             // its channel
+static long credit;             // bytes the server has asked for and not been given
+static long sent;               // frames given, all told
+static uint tag;                // the number of the last command
+
+// ---- sending ----
+
+static byte[8192] o;
+static int oN;
+
+static void O8(int v) {
+    if (oN < o.Length) {
+        o[oN] = (byte)v;
+        oN++;
+    }
+}
+
+static void O32(uint v) {
+    O8((int)(v >> 24));
+    O8((int)((v >> 16) & 255));
+    O8((int)((v >> 8) & 255));
+    O8((int)(v & 255));
+}
+
+static void PutU32(uint v) { O8('L'); O32(v); }
+static void PutBool(bool v) { O8(v ? '1' : '0'); }
+
+// The first n bytes of s as a string; n 0: none.
+static void PutString(in byte[] s, int n) {
+    if (n <= 0) {
+        O8('N');
+        return;
+    }
+    O8('t');
+    for (int i = 0; i < n && i < s.Length; i++) O8(s[i]);
+    O8(0);
+}
+
+// One property of a list: its name, and its value as bytes with a 0 after them.
+static void PutProperty(in byte[] name, in byte[] value) {
+    PutString(name, name.Length);
+    PutU32((uint)value.Length + 1u);
+    O8('x');
+    O32((uint)value.Length + 1u);
+    for (int i = 0; i < value.Length; i++) O8(value[i]);
+    O8(0);
+}
+
+static bool SendAll(in byte[] s, int n) {
+    int at = 0;
+    while (at < n) {
+        long k = UnixSend(sock, s, at, n - at);
+        if (k == -4) continue;          // interrupted
+        if (k <= 0) {
+            Lost();
+            return false;
+        }
+        at += (int)k;
+    }
+    return true;
+}
+
+static void Head(int n, uint channel) {
+    oN = 0;
+    O32((uint)n);
+    O32(channel);
+    O32(0);
+    O32(0);
+    O32(0);
+}
+
+static void Command(uint cmd) {
+    Head(0, 0xFFFFFFFFu);
+    tag++;
+    PutU32(cmd);
+    PutU32(tag);
+}
+
+static bool Send() {
+    int n = oN;
+    int body = n - 20;
+    o[0] = (byte)(body >> 24);
+    o[1] = (byte)((body >> 16) & 255);
+    o[2] = (byte)((body >> 8) & 255);
+    o[3] = (byte)(body & 255);
+    return SendAll(o, n);
+}
+
+// ---- what the server sends ----
+
+static byte[65536] r;
+static int rN;                  // what has come
+static int at, end;             // what is being read of it
+static bool bad;
+static uint awaited;            // the command whose answer Await wants; 0: none
+static int answer;              // 1 it came, and is at `at`; -1 the server refused
+
+static void Lost() {
+    if (sock >= 0) UnixClose(sock);
+    sock = -1;
+    good = false;
+}
+
+static int In8() {
+    if (at >= end || at >= r.Length) {
+        bad = true;
+        return 0;
+    }
+    int v = r[at];
+    at++;
+    return v;
+}
+
+static uint In32() {
+    uint a = (uint)In8();
+    uint b = (uint)In8();
+    uint c = (uint)In8();
+    return (a << 24) | (b << 16) | (c << 8) | (uint)In8();
+}
+
+static ulong In64() {
+    ulong hi = In32();
+    return (hi << 32) | (ulong)In32();
+}
+
+static void Kind(int k) {
+    if (In8() != k) bad = true;
+}
+
+static uint TakeU32() { Kind('L'); return In32(); }
+
+// Takes what has come without waiting longer than ms for the first of it.
+static bool More(int ms) {
+    if (sock < 0) return false;
+    long p = UnixPoll(sock, ms);
+    if (p == -4) return true;
+    if (p == 0) return false;
+    if (p < 0 || rN >= r.Length) {
+        Lost();
+        return false;
+    }
+    long got = OsRead(sock, ref r, rN, r.Length - rN);
+    if (got == -4 || got == -11) return true;
+    if (got <= 0) {
+        Lost();
+        return false;
+    }
+    rN += (int)got;
+    return true;
+}
+
+// The packets that have come whole, one after another, each acted on; the
+// answer awaited stops it, with `at` and `end` round its values (they are
+// good until the next call).
+static int used;                // bytes of r done with
+
+static void Packets() {
+    if (used > 0) {
+        for (int i = used; i < rN; i++) r[i - used] = r[i];
+        rN -= used;
+        used = 0;
+    }
+    while (sock >= 0 && rN - used >= 20) {
+        bad = false;
+        at = used;
+        end = used + 20;
+        uint n = In32();
+        uint channel = In32();
+        if (n > (uint)r.Length - 20u) {
+            Lost();
+            return;
+        }
+        if (rN - used < 20 + (int)n) return;
+        at = used + 20;
+        end = at + (int)n;
+        used = end;
+        if (channel != 0xFFFFFFFFu) continue;
+        uint cmd = TakeU32();
+        uint t = TakeU32();
+        if (bad) continue;
+        if (cmd == CmdReply || cmd == CmdError) {
+            if (t == awaited && awaited != 0) {
+                awaited = 0;
+                answer = cmd == CmdReply ? 1 : -1;
+                return;
+            }
+            if (t == asked && asked != 0) {
+                asked = 0;
+                if (cmd == CmdReply) Heard();
+            }
+        } else if (cmd == CmdRequest) {
+            uint c = TakeU32();
+            uint bytes = TakeU32();
+            if (!bad && c == stream) credit += (long)bytes;
+        } else if (cmd == CmdKilled) {
+            if (TakeU32() == stream && !bad) Lost();
+        }
+    }
+}
+
+// Sends the command made, and waits for its answer: true, with its values
+// to be read; false when the server refused, or is gone.
+static bool Ask() {
+    awaited = tag;
+    answer = 0;
+    if (!Send()) return false;
+    long until = OsClock(1) + (long)Patience * 1000000L;
+    while (answer == 0 && sock >= 0) {
+        long left = (until - OsClock(1)) / 1000000L;
+        if (left <= 0) break;
+        More((int)left);
+        Packets();
+    }
+    awaited = 0;
+    return answer == 1;
+}
+
+// ---- how much is not heard yet ----
+//
+// The server is asked now and then (its answer comes when it comes, and
+// nothing waits for it), and between answers the clock says how much was
+// heard since.
+
+static uint asked;              // the question's number, 0: none under way
+static long askedAt;            // when, in ns
+static long askedSent;          // what had been given then
+static long leftThen;           // frames not heard when the last answer was true
+static long thenAt, thenSent;
+static bool running;            // the server was playing
+
+static void AskLatency() {
+    Command(CmdLatency);
+    PutU32(stream);
+    O8('T');                    // a time of ours, which comes back
+    O32(0);
+    O32(0);
+    asked = tag;
+    askedAt = OsClock(1);
+    askedSent = sent;
+    Send();
+}
+
+static void Heard() {
+    Kind('U');
+    long toEar = (long)In64();            // microseconds from the stream's buffer to the ear
+    Kind('U');
+    In64();
+    running = In8() == '1';
+    Kind('T');
+    In64();
+    Kind('T');
+    In64();
+    Kind('r');
+    long written = (long)In64();
+    Kind('r');
+    long read = (long)In64();
+    if (bad || toEar < 0 || toEar > 10000000L) return;
+    leftThen = (written - read) / 4L + toEar * (long)perSecond / 1000000L;
+    thenAt = askedAt + (OsClock(1) - askedAt) / 2L;
+    thenSent = askedSent;
+}
+
+static int Ahead() {
+    Serve();
+    long now = OsClock(1);
+    if (asked == 0 && now - askedAt > 100000000L) AskLatency();
+    long gone = running ? (now - thenAt) / 1000L * (long)perSecond / 1000000L : 0L;
+    long left = leftThen - gone + sent - thenSent;
+    if (left < 0) return 0;
+    if (left > (long)perSecond * 4L) return perSecond * 4;
+    return (int)left;
+}
+
+// ---- the stream ----
+
+static void Serve() {
+    while (More(0)) Packets();
+    Packets();
+}
+
+static int Room() {
+    Serve();
+    return credit / 4L < (long)want ? (int)(credit / 4L) : want;
+}
+
+static byte[4116] pcm;          // a packet of 1024 frames at most
+
+// n frames, at most Room().
+static void Put(in short[] s, int n) {
+    int from = 0;
+    if (sent == thenSent && leftThen == 0) thenAt = OsClock(1);
+    running = true;
+    while (from < n && good) {
+        int k = n - from < 1024 ? n - from : 1024;
+        Head(k * 4, stream);
+        for (int i = 0; i < 20; i++) pcm[i] = o[i];
+        for (int i = 0; i < k * 2; i++) {
+            int v = s[from * 2 + i];
+            pcm[20 + 2 * i] = (byte)(v & 255);
+            pcm[21 + 2 * i] = (byte)((v >> 8) & 255);
+        }
+        if (!SendAll(pcm, 20 + k * 4)) return;
+        credit -= (long)k * 4L;
+        sent += (long)k;
+        from += k;
+    }
+}
+
+static void Drop() {
+    Command(CmdFlush);
+    PutU32(stream);
+    Send();
+    asked = 0;                  // an answer under way is about what was dropped
+    askedAt = 0;
+    leftThen = 0;
+    thenSent = sent;
+    thenAt = OsClock(1);
+}
+
+static void Hold(bool on) {
+    Command(CmdCork);
+    PutU32(stream);
+    PutBool(on);
+    Send();
+    leftThen = (long)Ahead();
+    thenSent = sent;
+    thenAt = OsClock(1);
+    running = !on;
+}
+
+// The server answers when it has played all of it; 2 s at most.
+static void Drain() {
+    Command(CmdDrain);
+    PutU32(stream);
+    Ask();
+}
+
+static void End() { Lost(); }
+
+// ---- finding the server ----
+
+static byte[4096] path;
+static int pathN;
+
+static void PathAdd(in byte[] s) {
+    for (int i = 0; i < s.Length && pathN < path.Length; i++) {
+        path[pathN] = s[i];
+        pathN++;
+    }
+}
+
+// The path made the variable's value; false when it is not set.
+static bool PathFrom(in byte[] name) {
+    pathN = UnixEnv(name, name.Length, ref path);
+    if (pathN <= 0 || pathN > 4000) {
+        pathN = 0;
+        return false;
+    }
+    return true;
+}
+
+static bool TryPath() {
+    long s = UnixSocket();
+    if (s < 0) return false;
+    if (pathN > 0 && pathN < 108 && UnixConnect((int)s, path, pathN) == 0) {
+        sock = (int)s;
+        rN = 0;
+        used = 0;
+        return true;
+    }
+    UnixClose((int)s);
+    return false;
+}
+
+// $PULSE_SERVER: addresses with spaces between them, each maybe with a
+// computer's "{id}" before it; those of a unix socket are tried.
+static bool TryServers() {
+    byte[4096] all;
+    int n = UnixEnv("PULSE_SERVER", 12, ref all);
+    if (n <= 0 || n > 4096) return false;
+    int i = 0;
+    while (i < n) {
+        int e = i;
+        while (e < n && all[e] != ' ') e++;
+        int a = i;
+        if (a < e && all[a] == '{') {
+            while (a < e && all[a] != '}') a++;
+            if (a < e) a++;
+        }
+        if (e - a > 5 && all[a] == 'u' && all[a + 1] == 'n' && all[a + 2] == 'i' && all[a + 3] == 'x'
+            && all[a + 4] == ':') a += 5;
+        if (a < e && all[a] == '/') {
+            pathN = 0;
+            for (int k = a; k < e; k++) {
+                path[pathN] = all[k];
+                pathN++;
+            }
+            if (TryPath()) return true;
+        }
+        i = e + 1;
+    }
+    return false;
+}
+
+static bool Connect() {
+    if (UnixEnv("PULSE_SERVER", 12, ref path) > 0) return TryServers();     // said, and so the only one
+    if (PathFrom("PULSE_RUNTIME_PATH")) {
+        PathAdd("/native");
+        if (TryPath()) return true;
+    }
+    if (PathFrom("XDG_RUNTIME_DIR")) {
+        PathAdd("/pulse/native");
+        if (TryPath()) return true;
+    }
+    pathN = 0;
+    PathAdd("/var/run/pulse/native");
+    return TryPath();
+}
+
+// The 256 bytes that say who asks, from the user's file; zeros without one
+// (the server then goes by the user the socket's other end belongs to).
+static byte[256] cookie;
+
+static bool CookieAt() {
+    long f = UnixOpenFile(path, pathN);
+    if (f < 0) return false;
+    int n = 0;
+    while (n < 256) {
+        long k = OsRead((int)f, ref cookie, n, 256 - n);
+        if (k == -4) continue;
+        if (k <= 0) break;
+        n += (int)k;
+    }
+    UnixClose((int)f);
+    return n == 256;
+}
+
+static void Cookie() {
+    if (PathFrom("PULSE_COOKIE") && CookieAt()) return;
+    if (PathFrom("HOME")) {
+        PathAdd("/.config/pulse/cookie");
+        if (CookieAt()) return;
+        PathFrom("HOME");
+        PathAdd("/.pulse-cookie");
+        if (CookieAt()) return;
+    }
+    for (int i = 0; i < 256; i++) cookie[i] = 0;
+}
+
+static bool Open(int rate, int keep) {
+    good = false;
+    perSecond = rate;
+    want = keep;
+    credit = 0;
+    sent = 0;
+    asked = 0;
+    askedAt = 0;
+    leftThen = 0;
+    thenSent = 0;
+    thenAt = OsClock(1);
+    running = false;
+    stream = 0xFFFFFFFFu;
+    if (!Connect()) return false;
+    Cookie();
+    Command(CmdAuth);
+    PutU32((uint)Version);
+    O8('x');
+    O32(256);
+    for (int i = 0; i < 256; i++) O8(cookie[i]);
+    if (!Ask()) { Lost(); return false; }
+    uint theirs = TakeU32() & 0xFFFFu;
+    if (bad || theirs < (uint)Version) { Lost(); return false; }
+
+    // the program's name, as a volume control shows it
+    byte[256] self;
+    int n = Max(0, Min(Arg(0, ref self), 255));
+    int from = 0;
+    for (int i = 0; i < n; i++) if (self[i] == '/') from = i + 1;
+    Command(CmdName);
+    O8('P');
+    PutString("application.name", 16);
+    PutU32((uint)(n - from) + 1u);
+    O8('x');
+    O32((uint)(n - from) + 1u);
+    for (int i = from; i < n; i++) O8(self[i]);
+    O8(0);
+    O8('N');
+    if (!Ask()) { Lost(); return false; }
+
+    Command(CmdCreate);
+    O8('a');                    // 16 bits little-endian, 2 channels
+    O8(3);
+    O8(2);
+    O32((uint)rate);
+    O8('m');                    // left and right
+    O8(2);
+    O8(1);
+    O8(2);
+    PutU32(0xFFFFFFFFu);        // the output: by name, or the user's own
+    byte[256] sink;
+    PutString(sink, Min(UnixEnv("PULSE_SINK", 10, ref sink), 256));
+    PutU32(0xFFFFFFFFu);        // the longest buffer: the server's most
+    PutBool(false);             // not paused
+    PutU32((uint)keep * 4u);    // what to keep waiting
+    PutU32(4);                  // play from the first frame on, and again after a gap
+    PutU32((uint)(rate / 100) * 4u);        // ask for 10 ms at least
+    PutU32(0);                  // in step with no other stream
+    O8('v');                    // a volume, which the flag below says not to use
+    O8(2);
+    O32(65536);
+    O32(65536);
+    for (int i = 0; i < 7; i++) PutBool(false);     // no remap, remix, fixed format, rate, channels, move; the rate varies
+    PutBool(false);             // not muted
+    PutBool(true);              // `keep` is the whole way to the ear
+    O8('P');
+    PutProperty("media.name", "sound");
+    O8('N');
+    PutBool(false);             // the volume is the user's
+    PutBool(false);
+    if (!Ask()) { Lost(); return false; }
+    stream = TakeU32();
+    TakeU32();
+    credit = (long)TakeU32();
+    if (bad) { Lost(); return false; }
+    good = true;
+    return true;
+}

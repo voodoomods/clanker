@@ -1,0 +1,59 @@
+// A race on group memory, and its fix: examples/cpu/gpu/spread.clank runs
+// both many times and counts the wrong answers. The compiler does not find
+// this kind of fault.
+//
+//     clanker gpu build examples/gpu/race.clank --gpu bc-250 -o race.co
+//
+// Each group of 256 items finds how far its 256 numbers spread around
+// their mean: the mean of (x - mean) squared. That takes two sums over the
+// group, one after the other, through the same group array.
+
+[Group] static float[256] lane;
+
+// The sum of every item's v. Wrong: it returns lane[0] while the caller may
+// already be writing lane again for the next sum. An item that is quick to
+// get there overwrites lane[0] before a slower one has read it.
+float SumTooSoon(float v) {
+    int i = LocalX() & 255;
+    lane[i] = v;
+    Barrier();
+    for (int step = 128; step > 0; step >>= 1) {
+        if (i < step) lane[i] += lane[(i + step) & 255];
+        Barrier();
+    }
+    return lane[0];
+}
+
+// The same, right: every item has read lane[0] before any goes on.
+float Sum(float v) {
+    int i = LocalX() & 255;
+    lane[i] = v;
+    Barrier();
+    for (int step = 128; step > 0; step >>= 1) {
+        if (i < step) lane[i] += lane[(i + step) & 255];
+        Barrier();
+    }
+    float all = lane[0];
+    Barrier();
+    return all;
+}
+
+[Kernel(256)]
+void SpreadTooSoon(in float[] v, ref float[] spread)
+    requires v.Length >= Items() && spread.Length >= Items() / 256 {
+    float x = v[Item()];
+    float mean = SumTooSoon(x) / 256.0f;
+    float d = x - mean;
+    float s = SumTooSoon(d * d) / 256.0f;
+    if (LocalX() == 0) spread[GroupX()] = s;
+}
+
+[Kernel(256)]
+void Spread(in float[] v, ref float[] spread)
+    requires v.Length >= Items() && spread.Length >= Items() / 256 {
+    float x = v[Item()];
+    float mean = Sum(x) / 256.0f;
+    float d = x - mean;
+    float s = Sum(d * d) / 256.0f;
+    if (LocalX() == 0) spread[GroupX()] = s;
+}

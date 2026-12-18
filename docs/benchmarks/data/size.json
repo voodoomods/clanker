@@ -1,0 +1,2836 @@
+{
+ "area": "size",
+ "title": "Firmware size and the cost of checks",
+ "intro": "How large a whole clanker firmware is against the same rig in C, and what clanker's safety checks cost: the bytes they add, the time they take, and how many the compiler proves away, on the STM32H7, the Pico 2 W and the ESP32-S3.",
+ "groups": [
+  {
+   "id": "firmware-flash-vs-c",
+   "title": "A whole firmware: the benchmark rig with nothing underneath, against C",
+   "metric": "bytes of flash (code, constants and the vector table)",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker, nothing underneath",
+     "kind": "clanker"
+    },
+    {
+     "key": "c_bare",
+     "name": "C, GCC, nothing underneath",
+     "kind": "c"
+    },
+    {
+     "key": "c_vendor",
+     "name": "C on the vendor's library",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "STM32H7, built for speed",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 12512,
+       "shown": "12,512 |",
+       "quote": "| clanker, nothing underneath | 12,512 | 5,318 |"
+      },
+      "c_bare": {
+       "v": 5476,
+       "shown": "5,476 |",
+       "quote": "| C, nothing underneath | 5,476 | 5,384 |"
+      },
+      "c_vendor": {
+       "v": 8512,
+       "shown": "8,512 |",
+       "quote": "| C on ST's library and startup file | 8,512 | 8,480 |"
+      }
+     },
+     "source": "stage1/README.md",
+     "run": "stage1/results/20261214T023836Z-h7-bare-c-O2-ck-O2-patch43",
+     "as_of": "2026-12-13",
+     "note": "C on the vendor's library is C on ST's library and startup file."
+    },
+    {
+     "label": "STM32H7, built for size",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5318,
+       "shown": "5,318 |",
+       "quote": "| clanker, nothing underneath | 12,512 | 5,318 |"
+      },
+      "c_bare": {
+       "v": 5384,
+       "shown": "5,384 |",
+       "quote": "| C, nothing underneath | 5,476 | 5,384 |"
+      },
+      "c_vendor": {
+       "v": 8480,
+       "shown": "8,480 |",
+       "quote": "| C on ST's library and startup file | 8,512 | 8,480 |"
+      }
+     },
+     "source": "stage1/README.md",
+     "run": "stage1/results/20261214T023723Z-h7-bare-c-Os-ck-Os-patch43",
+     "as_of": "2026-12-13",
+     "note": "C on the vendor's library is C on ST's library and startup file."
+    },
+    {
+     "label": "Pico 2 W, built for speed",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 18200,
+       "shown": "18,200 |",
+       "quote": "| clanker, nothing underneath | 18,200 | 6,845 |"
+      },
+      "c_bare": {
+       "v": 7527,
+       "shown": "7,527 |",
+       "quote": "| C, nothing underneath | 7,527 | 7,485 |"
+      },
+      "c_vendor": {
+       "v": 34208,
+       "shown": "34,208 |",
+       "quote": "| C on the Pico SDK | 34,208 | 33,396 |"
+      }
+     },
+     "source": "stage1/README.md",
+     "run": "stage1/results/20261209T214623Z-pico-bare-c-O2-ck-O2",
+     "as_of": "2026-12-09",
+     "note": "C on the vendor's library is C on the Pico SDK."
+    },
+    {
+     "label": "Pico 2 W, built for size",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 6845,
+       "shown": "6,845 |",
+       "quote": "| clanker, nothing underneath | 18,200 | 6,845 |"
+      },
+      "c_bare": {
+       "v": 7485,
+       "shown": "7,485 |",
+       "quote": "| C, nothing underneath | 7,527 | 7,485 |"
+      },
+      "c_vendor": {
+       "v": 33396,
+       "shown": "33,396 |",
+       "quote": "| C on the Pico SDK | 34,208 | 33,396 |"
+      }
+     },
+     "source": "stage1/README.md",
+     "run": "stage1/results/20261209T214713Z-pico-bare-c-Os-ck-Os",
+     "as_of": "2026-12-09",
+     "note": "C on the vendor's library is C on the Pico SDK."
+    },
+    {
+     "label": "ESP32-S3, built for speed",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 12368,
+       "shown": "12,368 |",
+       "quote": "| clanker, nothing underneath | 12,368 | 8,116 |"
+      },
+      "c_bare": {
+       "v": 8016,
+       "shown": "8,016 |",
+       "quote": "| C, nothing underneath | 8,016 | 8,252 |"
+      },
+      "c_vendor": {
+       "v": 173376,
+       "shown": "173,376 |",
+       "quote": "| C on ESP-IDF | 173,376 | 172,384 |"
+      }
+     },
+     "source": "stage1/README.md",
+     "run": "stage1/results/20261214T023611Z-s3-bare-c-O2-ck-O2-patch43",
+     "as_of": "2026-12-13",
+     "note": "C on the vendor's library is C on ESP-IDF. ESP-IDF's boot loader (21,120 bytes) is not in that row."
+    },
+    {
+     "label": "ESP32-S3, built for size",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 8116,
+       "shown": "8,116 |",
+       "quote": "| clanker, nothing underneath | 12,368 | 8,116 |"
+      },
+      "c_bare": {
+       "v": 8252,
+       "shown": "8,252 |",
+       "quote": "| C, nothing underneath | 8,016 | 8,252 |"
+      },
+      "c_vendor": {
+       "v": 172384,
+       "shown": "172,384 |",
+       "quote": "| C on ESP-IDF | 173,376 | 172,384 |"
+      }
+     },
+     "source": "stage1/README.md",
+     "run": "stage1/results/20261214T023516Z-s3-bare-c-Os-ck-Os-patch43",
+     "as_of": "2026-12-13",
+     "note": "C on the vendor's library is C on ESP-IDF. ESP-IDF's boot loader (21,120 bytes) is not in that row."
+    }
+   ],
+   "caveat": "Each firmware holds its own eight kernels, its side of the rig and what starts the chip: the two do the same job but are not the same program. Built for speed clanker's is larger because LLVM at O2 also unrolls the rig's run-once loops; GCC at -O2 does not. The Pico's figures are from 2026-12-09, before its code moved to RAM; the H7's and the S3's from 2026-12-13."
+  },
+  {
+   "id": "checks-left-in-libraries",
+   "title": "Safety checks in each chip's library that the compiler could not prove away",
+   "metric": "checks left as a compare and branch in the firmware",
+   "unit": "checks",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "left in the code now",
+     "kind": "clanker"
+    },
+    {
+     "key": "before",
+     "name": "left before the libraries were read again",
+     "kind": "clanker"
+    },
+    {
+     "key": "all",
+     "name": "checks in all, proven or not",
+     "kind": "clanker"
+    }
+   ],
+   "rows": [
+    {
+     "label": "STM32H7",
+     "board": "stm32h7",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 28,
+       "shown": "28 |",
+       "quote": "| Left in the code now | 28 | 30 | 35 |"
+      },
+      "before": {
+       "v": 66,
+       "shown": "66 |",
+       "quote": "| Left in the code before the libraries were read again | 66 | 87 | 100 |"
+      },
+      "all": {
+       "v": 254,
+       "shown": "254 |",
+       "quote": "| In all | 254 | 244 | 307 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "Pico 2 W",
+     "board": "rp2350",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 30,
+       "shown": "30 |",
+       "quote": "| Left in the code now | 28 | 30 | 35 |"
+      },
+      "before": {
+       "v": 87,
+       "shown": "87 |",
+       "quote": "| Left in the code before the libraries were read again | 66 | 87 | 100 |"
+      },
+      "all": {
+       "v": 244,
+       "shown": "244 |",
+       "quote": "| In all | 254 | 244 | 307 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "ESP32-S3",
+     "board": "esp32s3",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 35,
+       "shown": "35 |",
+       "quote": "| Left in the code now | 28 | 30 | 35 |"
+      },
+      "before": {
+       "v": 100,
+       "shown": "100 |",
+       "quote": "| Left in the code before the libraries were read again | 66 | 87 | 100 |"
+      },
+      "all": {
+       "v": 307,
+       "shown": "307 |",
+       "quote": "| In all | 254 | 244 | 307 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    }
+   ],
+   "caveat": "All three bars are clanker: the checks the libraries contain, how many the compiler left in before the libraries were rewritten with requires clauses, and how many it leaves now. A check proven away costs nothing."
+  },
+  {
+   "id": "checks-kernel-time",
+   "title": "What the checks cost the eight kernels in time",
+   "metric": "largest change in any of the eight kernel times, before the checks and with them",
+   "unit": "%",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "bare C, the same two runs",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "STM32H7, built for speed",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 0.04,
+       "shown": "0.04%",
+       "quote": "| STM32H7 | `-O 2` | 0.04% | 0.00% |"
+      },
+      "c": {
+       "v": 0,
+       "shown": "0.00%",
+       "quote": "| STM32H7 | `-O 2` | 0.04% | 0.00% |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "STM32H7, built for size",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 0.03,
+       "shown": "0.03%",
+       "quote": "| STM32H7 | `-O s` | 0.03% | 0.00% |"
+      },
+      "c": {
+       "v": 0,
+       "shown": "0.00%",
+       "quote": "| STM32H7 | `-O s` | 0.03% | 0.00% |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "Pico 2 W, built for speed",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 0,
+       "shown": "0.00%",
+       "quote": "| Pico 2 W | `-O 2` | 0.00% | 0.00% |"
+      },
+      "c": {
+       "v": 0,
+       "shown": "0.00%",
+       "quote": "| Pico 2 W | `-O 2` | 0.00% | 0.00% |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "Pico 2 W, built for size",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 0,
+       "shown": "0.00%",
+       "quote": "| Pico 2 W | `-O s` | 0.00% | 0.00% |"
+      },
+      "c": {
+       "v": 0,
+       "shown": "0.00%",
+       "quote": "| Pico 2 W | `-O s` | 0.00% | 0.00% |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "ESP32-S3, built for speed",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 0,
+       "shown": "0.00%",
+       "quote": "| ESP32-S3 | `-O 2` | 0.00% | 0.00% |"
+      },
+      "c": {
+       "v": 0,
+       "shown": "0.00%",
+       "quote": "| ESP32-S3 | `-O 2` | 0.00% | 0.00% |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "ESP32-S3, built for size",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 0,
+       "shown": "0.00%",
+       "quote": "| ESP32-S3 | `-O s` | 0.00% | 0.00% |"
+      },
+      "c": {
+       "v": 0,
+       "shown": "0.00%",
+       "quote": "| ESP32-S3 | `-O s` | 0.00% | 0.00% |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    }
+   ],
+   "caveat": "Bare C did not change between the two runs; its column shows how much a time moves by itself. The runs are paired in stage2/results/moved.md."
+  },
+  {
+   "id": "checks-driver-time",
+   "title": "Driver timings where a check is left in the timed code",
+   "metric": "the driver measurement the row names, before the checks and with them, against bare C",
+   "unit": "cycles",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker with the checks",
+     "kind": "clanker"
+    },
+    {
+     "key": "before",
+     "name": "clanker before the checks",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "bare C",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "1,000 bytes of SPI through DMA: until the start returns",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 792,
+       "shown": "792 |",
+       "quote": "| S3, `-O s` | 1,000 bytes of SPI through DMA: until the start returns | 682 | 792 | 737 |"
+      },
+      "before": {
+       "v": 682,
+       "shown": "682 |",
+       "quote": "| S3, `-O s` | 1,000 bytes of SPI through DMA: until the start returns | 682 | 792 | 737 |"
+      },
+      "c": {
+       "v": 737,
+       "shown": "737 |",
+       "quote": "| S3, `-O s` | 1,000 bytes of SPI through DMA: until the start returns | 682 | 792 | 737 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "100 bytes of SPI in one call",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 22217,
+       "shown": "22,217 |",
+       "quote": "| S3, `-O 2` | 100 bytes of SPI in one call | 21,406 | 22,217 | 23,878 |"
+      },
+      "before": {
+       "v": 21406,
+       "shown": "21,406 |",
+       "quote": "| S3, `-O 2` | 100 bytes of SPI in one call | 21,406 | 22,217 | 23,878 |"
+      },
+      "c": {
+       "v": 23878,
+       "shown": "23,878 |",
+       "quote": "| S3, `-O 2` | 100 bytes of SPI in one call | 21,406 | 22,217 | 23,878 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "1,000 bytes of SPI with no DMA",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 219352,
+       "shown": "219,352 |",
+       "quote": "| S3, `-O 2` | 1,000 bytes of SPI with no DMA | 211,943 | 219,352 | 236,648 |"
+      },
+      "before": {
+       "v": 211943,
+       "shown": "211,943 |",
+       "quote": "| S3, `-O 2` | 1,000 bytes of SPI with no DMA | 211,943 | 219,352 | 236,648 |"
+      },
+      "c": {
+       "v": 236648,
+       "shown": "236,648 |",
+       "quote": "| S3, `-O 2` | 1,000 bytes of SPI with no DMA | 211,943 | 219,352 | 236,648 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "Reading one setting of thirty",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 306,
+       "shown": "306 |",
+       "quote": "| S3, `-O s` | Reading one setting of thirty | 278 | 306 | 300 |"
+      },
+      "before": {
+       "v": 278,
+       "shown": "278 |",
+       "quote": "| S3, `-O s` | Reading one setting of thirty | 278 | 306 | 300 |"
+      },
+      "c": {
+       "v": 300,
+       "shown": "300 |",
+       "quote": "| S3, `-O s` | Reading one setting of thirty | 278 | 306 | 300 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "CAN: the call that gives a frame to be sent",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 68,
+       "shown": "68 |",
+       "quote": "| H7, `-O 2` | CAN: the call that gives a frame to be sent | 60 | 68 | 140 |"
+      },
+      "before": {
+       "v": 60,
+       "shown": "60 |",
+       "quote": "| H7, `-O 2` | CAN: the call that gives a frame to be sent | 60 | 68 | 140 |"
+      },
+      "c": {
+       "v": 140,
+       "shown": "140 |",
+       "quote": "| H7, `-O 2` | CAN: the call that gives a frame to be sent | 60 | 68 | 140 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "Setting the I2S up, once a boot",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 552,
+       "shown": "552 |",
+       "quote": "| H7, `-O 2` | Setting the I2S up, once a boot | 523 | 552 | 444 |"
+      },
+      "before": {
+       "v": 523,
+       "shown": "523 |",
+       "quote": "| H7, `-O 2` | Setting the I2S up, once a boot | 523 | 552 | 444 |"
+      },
+      "c": {
+       "v": 444,
+       "shown": "444 |",
+       "quote": "| H7, `-O 2` | Setting the I2S up, once a boot | 523 | 552 | 444 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "Setting the I2S up, once a boot",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 2569,
+       "shown": "2,569 |",
+       "quote": "| Pico, `-O s` | Setting the I2S up, once a boot | 2,072 | 2,569 | 1,987 |"
+      },
+      "before": {
+       "v": 2072,
+       "shown": "2,072 |",
+       "quote": "| Pico, `-O s` | Setting the I2S up, once a boot | 2,072 | 2,569 | 1,987 |"
+      },
+      "c": {
+       "v": 1987,
+       "shown": "1,987 |",
+       "quote": "| Pico, `-O s` | Setting the I2S up, once a boot | 2,072 | 2,569 | 1,987 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "Setting the LED strip up, once a boot",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 1690,
+       "shown": "1,690 |",
+       "quote": "| Pico, `-O s` | Setting the LED strip up, once a boot | 1,368 | 1,690 | 1,414 |"
+      },
+      "before": {
+       "v": 1368,
+       "shown": "1,368 |",
+       "quote": "| Pico, `-O s` | Setting the LED strip up, once a boot | 1,368 | 1,690 | 1,414 |"
+      },
+      "c": {
+       "v": 1414,
+       "shown": "1,414 |",
+       "quote": "| Pico, `-O s` | Setting the LED strip up, once a boot | 1,368 | 1,690 | 1,414 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "An interrupt asked for: to the handler's first statement",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 41,
+       "shown": "41 |",
+       "quote": "| H7, `-O s` | An interrupt asked for: to the handler's first statement | 39 | 41 | 40 |"
+      },
+      "before": {
+       "v": 39,
+       "shown": "39 |",
+       "quote": "| H7, `-O s` | An interrupt asked for: to the handler's first statement | 39 | 41 | 40 |"
+      },
+      "c": {
+       "v": 40,
+       "shown": "40 |",
+       "quote": "| H7, `-O s` | An interrupt asked for: to the handler's first statement | 39 | 41 | 40 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "An interrupt asked for: until the interrupted code runs again",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 168,
+       "shown": "168 |",
+       "quote": "| S3, `-O s` | An interrupt asked for: until the interrupted code runs again | 156 | 168 | 165 |"
+      },
+      "before": {
+       "v": 156,
+       "shown": "156 |",
+       "quote": "| S3, `-O s` | An interrupt asked for: until the interrupted code runs again | 156 | 168 | 165 |"
+      },
+      "c": {
+       "v": 165,
+       "shown": "165 |",
+       "quote": "| S3, `-O s` | An interrupt asked for: until the interrupted code runs again | 156 | 168 | 165 |"
+      }
+     },
+     "source": "stage2/README.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    }
+   ],
+   "caveat": "Processor cycles, as stage2/results/moved.md gives the drivers. These are only the measurements where a test is left in timed code: of clanker's 271 driver numbers, 55 moved by 1% or more (38 slower, 17 quicker). The interrupt rows are the benchmark's own handler, which indexes an array by a static; C's handler has no test. Rust was not measured on the drivers."
+  },
+  {
+   "id": "checks-size-stm32h7-size",
+   "title": "STM32H7: bytes the safety checks add, built for size",
+   "metric": "bytes of flash of each benchmark firmware, with the checks and with them left out",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker with the checks",
+     "kind": "clanker"
+    },
+    {
+     "key": "nochecks",
+     "name": "clanker, checks left out (CLANKER_CHECKS=0)",
+     "kind": "clanker"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3088,
+       "shown": "3,088 |",
+       "quote": "| hello | STM32H7 | `-O s` | 2,526 | 3,088 | +562 (+22.2%) |"
+      },
+      "nochecks": {
+       "v": 2526,
+       "shown": "2,526 |",
+       "quote": "| hello | STM32H7 | `-O s` | 2,526 | 3,088 | +562 (+22.2%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "kernels",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5454,
+       "shown": "5,454 |",
+       "quote": "| kernels | STM32H7 | `-O s` | 4,887 | 5,454 | +567 (+11.6%) |"
+      },
+      "nochecks": {
+       "v": 4887,
+       "shown": "4,887 |",
+       "quote": "| kernels | STM32H7 | `-O s` | 4,887 | 5,454 | +567 (+11.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "irq",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3808,
+       "shown": "3,808 |",
+       "quote": "| irq | STM32H7 | `-O s` | 3,158 | 3,808 | +650 (+20.6%) |"
+      },
+      "nochecks": {
+       "v": 3158,
+       "shown": "3,158 |",
+       "quote": "| irq | STM32H7 | `-O s` | 3,158 | 3,808 | +650 (+20.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "queue",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3776,
+       "shown": "3,776 |",
+       "quote": "| queue | STM32H7 | `-O s` | 3,183 | 3,776 | +593 (+18.6%) |"
+      },
+      "nochecks": {
+       "v": 3183,
+       "shown": "3,183 |",
+       "quote": "| queue | STM32H7 | `-O s` | 3,183 | 3,776 | +593 (+18.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "pins",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4288,
+       "shown": "4,288 |",
+       "quote": "| pins | STM32H7 | `-O s` | 3,639 | 4,288 | +649 (+17.8%) |"
+      },
+      "nochecks": {
+       "v": 3639,
+       "shown": "3,639 |",
+       "quote": "| pins | STM32H7 | `-O s` | 3,639 | 4,288 | +649 (+17.8%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "time",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4080,
+       "shown": "4,080 |",
+       "quote": "| time | STM32H7 | `-O s` | 3,462 | 4,080 | +618 (+17.9%) |"
+      },
+      "nochecks": {
+       "v": 3462,
+       "shown": "3,462 |",
+       "quote": "| time | STM32H7 | `-O s` | 3,462 | 4,080 | +618 (+17.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "uart",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4376,
+       "shown": "4,376 |",
+       "quote": "| uart | STM32H7 | `-O s` | 3,766 | 4,376 | +610 (+16.2%) |"
+      },
+      "nochecks": {
+       "v": 3766,
+       "shown": "3,766 |",
+       "quote": "| uart | STM32H7 | `-O s` | 3,766 | 4,376 | +610 (+16.2%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "pwm",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4472,
+       "shown": "4,472 |",
+       "quote": "| pwm | STM32H7 | `-O s` | 3,789 | 4,472 | +683 (+18.0%) |"
+      },
+      "nochecks": {
+       "v": 3789,
+       "shown": "3,789 |",
+       "quote": "| pwm | STM32H7 | `-O s` | 3,789 | 4,472 | +683 (+18.0%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "adc",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4152,
+       "shown": "4,152 |",
+       "quote": "| adc | STM32H7 | `-O s` | 3,560 | 4,152 | +592 (+16.6%) |"
+      },
+      "nochecks": {
+       "v": 3560,
+       "shown": "3,560 |",
+       "quote": "| adc | STM32H7 | `-O s` | 3,560 | 4,152 | +592 (+16.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "spi",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3828,
+       "shown": "3,828 |",
+       "quote": "| spi | STM32H7 | `-O s` | 3,234 | 3,828 | +594 (+18.4%) |"
+      },
+      "nochecks": {
+       "v": 3234,
+       "shown": "3,234 |",
+       "quote": "| spi | STM32H7 | `-O s` | 3,234 | 3,828 | +594 (+18.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "i2c",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4152,
+       "shown": "4,152 |",
+       "quote": "| i2c | STM32H7 | `-O s` | 3,560 | 4,152 | +592 (+16.6%) |"
+      },
+      "nochecks": {
+       "v": 3560,
+       "shown": "3,560 |",
+       "quote": "| i2c | STM32H7 | `-O s` | 3,560 | 4,152 | +592 (+16.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "dma",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5288,
+       "shown": "5,288 |",
+       "quote": "| dma | STM32H7 | `-O s` | 4,696 | 5,288 | +592 (+12.6%) |"
+      },
+      "nochecks": {
+       "v": 4696,
+       "shown": "4,696 |",
+       "quote": "| dma | STM32H7 | `-O s` | 4,696 | 5,288 | +592 (+12.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "strip",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4424,
+       "shown": "4,424 |",
+       "quote": "| strip | STM32H7 | `-O s` | 3,783 | 4,424 | +641 (+16.9%) |"
+      },
+      "nochecks": {
+       "v": 3783,
+       "shown": "3,783 |",
+       "quote": "| strip | STM32H7 | `-O s` | 3,783 | 4,424 | +641 (+16.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "i2s",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5388,
+       "shown": "5,388 |",
+       "quote": "| i2s | STM32H7 | `-O s` | 4,675 | 5,388 | +713 (+15.3%) |"
+      },
+      "nochecks": {
+       "v": 4675,
+       "shown": "4,675 |",
+       "quote": "| i2s | STM32H7 | `-O s` | 4,675 | 5,388 | +713 (+15.3%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "settings",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5476,
+       "shown": "5,476 |",
+       "quote": "| settings | STM32H7 | `-O s` | 4,803 | 5,476 | +673 (+14.0%) |"
+      },
+      "nochecks": {
+       "v": 4803,
+       "shown": "4,803 |",
+       "quote": "| settings | STM32H7 | `-O s` | 4,803 | 5,476 | +673 (+14.0%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "can",
+     "board": "stm32h7",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4584,
+       "shown": "4,584 |",
+       "quote": "| can | STM32H7 | `-O s` | 4,000 | 4,584 | +584 (+14.6%) |"
+      },
+      "nochecks": {
+       "v": 4000,
+       "shown": "4,000 |",
+       "quote": "| can | STM32H7 | `-O s` | 4,000 | 4,584 | +584 (+14.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    }
+   ],
+   "caveat": "Mostly a fixed cost: the stop routine, its messages and a 16-byte record for each test left; a larger program pays the fixed part once. Measured when stage 2 was written (2026-12-10); the write-up does not say these were measured again after the 2026-12-13 reruns."
+  },
+  {
+   "id": "checks-size-stm32h7-speed",
+   "title": "STM32H7: bytes the safety checks add, built for speed",
+   "metric": "bytes of flash of each benchmark firmware, with the checks and with them left out",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker with the checks",
+     "kind": "clanker"
+    },
+    {
+     "key": "nochecks",
+     "name": "clanker, checks left out (CLANKER_CHECKS=0)",
+     "kind": "clanker"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 4162,
+       "shown": "4,162 |",
+       "quote": "| hello | STM32H7 | `-O 2` | 5,862 | 4,162 | -1,700 (-29.0%) |"
+      },
+      "nochecks": {
+       "v": 5862,
+       "shown": "5,862 |",
+       "quote": "| hello | STM32H7 | `-O 2` | 5,862 | 4,162 | -1,700 (-29.0%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "kernels",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 13232,
+       "shown": "13,232 |",
+       "quote": "| kernels | STM32H7 | `-O 2` | 16,312 | 13,232 | -3,080 (-18.9%) |"
+      },
+      "nochecks": {
+       "v": 16312,
+       "shown": "16,312 |",
+       "quote": "| kernels | STM32H7 | `-O 2` | 16,312 | 13,232 | -3,080 (-18.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "irq",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6306,
+       "shown": "6,306 |",
+       "quote": "| irq | STM32H7 | `-O 2` | 8,676 | 6,306 | -2,370 (-27.3%) |"
+      },
+      "nochecks": {
+       "v": 8676,
+       "shown": "8,676 |",
+       "quote": "| irq | STM32H7 | `-O 2` | 8,676 | 6,306 | -2,370 (-27.3%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "queue",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 5858,
+       "shown": "5,858 |",
+       "quote": "| queue | STM32H7 | `-O 2` | 8,933 | 5,858 | -3,075 (-34.4%) |"
+      },
+      "nochecks": {
+       "v": 8933,
+       "shown": "8,933 |",
+       "quote": "| queue | STM32H7 | `-O 2` | 8,933 | 5,858 | -3,075 (-34.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "pins",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 7142,
+       "shown": "7,142 |",
+       "quote": "| pins | STM32H7 | `-O 2` | 10,421 | 7,142 | -3,279 (-31.5%) |"
+      },
+      "nochecks": {
+       "v": 10421,
+       "shown": "10,421 |",
+       "quote": "| pins | STM32H7 | `-O 2` | 10,421 | 7,142 | -3,279 (-31.5%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "time",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6390,
+       "shown": "6,390 |",
+       "quote": "| time | STM32H7 | `-O 2` | 9,316 | 6,390 | -2,926 (-31.4%) |"
+      },
+      "nochecks": {
+       "v": 9316,
+       "shown": "9,316 |",
+       "quote": "| time | STM32H7 | `-O 2` | 9,316 | 6,390 | -2,926 (-31.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "uart",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 7778,
+       "shown": "7,778 |",
+       "quote": "| uart | STM32H7 | `-O 2` | 10,788 | 7,778 | -3,010 (-27.9%) |"
+      },
+      "nochecks": {
+       "v": 10788,
+       "shown": "10,788 |",
+       "quote": "| uart | STM32H7 | `-O 2` | 10,788 | 7,778 | -3,010 (-27.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "pwm",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6996,
+       "shown": "6,996 |",
+       "quote": "| pwm | STM32H7 | `-O 2` | 10,329 | 6,996 | -3,333 (-32.3%) |"
+      },
+      "nochecks": {
+       "v": 10329,
+       "shown": "10,329 |",
+       "quote": "| pwm | STM32H7 | `-O 2` | 10,329 | 6,996 | -3,333 (-32.3%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "adc",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6118,
+       "shown": "6,118 |",
+       "quote": "| adc | STM32H7 | `-O 2` | 9,054 | 6,118 | -2,936 (-32.4%) |"
+      },
+      "nochecks": {
+       "v": 9054,
+       "shown": "9,054 |",
+       "quote": "| adc | STM32H7 | `-O 2` | 9,054 | 6,118 | -2,936 (-32.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "spi",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6046,
+       "shown": "6,046 |",
+       "quote": "| spi | STM32H7 | `-O 2` | 8,976 | 6,046 | -2,930 (-32.6%) |"
+      },
+      "nochecks": {
+       "v": 8976,
+       "shown": "8,976 |",
+       "quote": "| spi | STM32H7 | `-O 2` | 8,976 | 6,046 | -2,930 (-32.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "i2c",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6166,
+       "shown": "6,166 |",
+       "quote": "| i2c | STM32H7 | `-O 2` | 9,090 | 6,166 | -2,924 (-32.2%) |"
+      },
+      "nochecks": {
+       "v": 9090,
+       "shown": "9,090 |",
+       "quote": "| i2c | STM32H7 | `-O 2` | 9,090 | 6,166 | -2,924 (-32.2%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "dma",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 9754,
+       "shown": "9,754 |",
+       "quote": "| dma | STM32H7 | `-O 2` | 12,702 | 9,754 | -2,948 (-23.2%) |"
+      },
+      "nochecks": {
+       "v": 12702,
+       "shown": "12,702 |",
+       "quote": "| dma | STM32H7 | `-O 2` | 12,702 | 9,754 | -2,948 (-23.2%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "strip",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 7838,
+       "shown": "7,838 |",
+       "quote": "| strip | STM32H7 | `-O 2` | 11,109 | 7,838 | -3,271 (-29.4%) |"
+      },
+      "nochecks": {
+       "v": 11109,
+       "shown": "11,109 |",
+       "quote": "| strip | STM32H7 | `-O 2` | 11,109 | 7,838 | -3,271 (-29.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "i2s",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 9516,
+       "shown": "9,516 |",
+       "quote": "| i2s | STM32H7 | `-O 2` | 12,791 | 9,516 | -3,275 (-25.6%) |"
+      },
+      "nochecks": {
+       "v": 12791,
+       "shown": "12,791 |",
+       "quote": "| i2s | STM32H7 | `-O 2` | 12,791 | 9,516 | -3,275 (-25.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "settings",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 10618,
+       "shown": "10,618 |",
+       "quote": "| settings | STM32H7 | `-O 2` | 13,901 | 10,618 | -3,283 (-23.6%) |"
+      },
+      "nochecks": {
+       "v": 13901,
+       "shown": "13,901 |",
+       "quote": "| settings | STM32H7 | `-O 2` | 13,901 | 10,618 | -3,283 (-23.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "can",
+     "board": "stm32h7",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 7654,
+       "shown": "7,654 |",
+       "quote": "| can | STM32H7 | `-O 2` | 10,702 | 7,654 | -3,048 (-28.5%) |"
+      },
+      "nochecks": {
+       "v": 10702,
+       "shown": "10,702 |",
+       "quote": "| can | STM32H7 | `-O 2` | 10,702 | 7,654 | -3,048 (-28.5%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    }
+   ],
+   "caveat": "Built for speed the difference is LLVM's inlining moving (a console routine with one more caller is kept as one function), not the checks; the write-up calls it neither a gain nor a cost. Measured when stage 2 was written (2026-12-10); the write-up does not say these were measured again after the 2026-12-13 reruns."
+  },
+  {
+   "id": "checks-size-rp2350-size",
+   "title": "Pico 2 W: bytes the safety checks add, built for size",
+   "metric": "bytes of flash of each benchmark firmware, with the checks and with them left out",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker with the checks",
+     "kind": "clanker"
+    },
+    {
+     "key": "nochecks",
+     "name": "clanker, checks left out (CLANKER_CHECKS=0)",
+     "kind": "clanker"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3636,
+       "shown": "3,636 |",
+       "quote": "| hello | Pico 2 W | `-O s` | 3,216 | 3,636 | +420 (+13.1%) |"
+      },
+      "nochecks": {
+       "v": 3216,
+       "shown": "3,216 |",
+       "quote": "| hello | Pico 2 W | `-O s` | 3,216 | 3,636 | +420 (+13.1%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "kernels",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 7564,
+       "shown": "7,564 |",
+       "quote": "| kernels | Pico 2 W | `-O s` | 7,141 | 7,564 | +423 (+5.9%) |"
+      },
+      "nochecks": {
+       "v": 7141,
+       "shown": "7,141 |",
+       "quote": "| kernels | Pico 2 W | `-O s` | 7,141 | 7,564 | +423 (+5.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "irq",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4624,
+       "shown": "4,624 |",
+       "quote": "| irq | Pico 2 W | `-O s` | 4,134 | 4,624 | +490 (+11.9%) |"
+      },
+      "nochecks": {
+       "v": 4134,
+       "shown": "4,134 |",
+       "quote": "| irq | Pico 2 W | `-O s` | 4,134 | 4,624 | +490 (+11.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "queue",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4500,
+       "shown": "4,500 |",
+       "quote": "| queue | Pico 2 W | `-O s` | 4,059 | 4,500 | +441 (+10.9%) |"
+      },
+      "nochecks": {
+       "v": 4059,
+       "shown": "4,059 |",
+       "quote": "| queue | Pico 2 W | `-O s` | 4,059 | 4,500 | +441 (+10.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "pins",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4720,
+       "shown": "4,720 |",
+       "quote": "| pins | Pico 2 W | `-O s` | 4,231 | 4,720 | +489 (+11.6%) |"
+      },
+      "nochecks": {
+       "v": 4231,
+       "shown": "4,231 |",
+       "quote": "| pins | Pico 2 W | `-O s` | 4,231 | 4,720 | +489 (+11.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "time",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4716,
+       "shown": "4,716 |",
+       "quote": "| time | Pico 2 W | `-O s` | 4,258 | 4,716 | +458 (+10.8%) |"
+      },
+      "nochecks": {
+       "v": 4258,
+       "shown": "4,258 |",
+       "quote": "| time | Pico 2 W | `-O s` | 4,258 | 4,716 | +458 (+10.8%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "uart",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4856,
+       "shown": "4,856 |",
+       "quote": "| uart | Pico 2 W | `-O s` | 4,414 | 4,856 | +442 (+10.0%) |"
+      },
+      "nochecks": {
+       "v": 4414,
+       "shown": "4,414 |",
+       "quote": "| uart | Pico 2 W | `-O s` | 4,414 | 4,856 | +442 (+10.0%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "pwm",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5080,
+       "shown": "5,080 |",
+       "quote": "| pwm | Pico 2 W | `-O s` | 4,537 | 5,080 | +543 (+12.0%) |"
+      },
+      "nochecks": {
+       "v": 4537,
+       "shown": "4,537 |",
+       "quote": "| pwm | Pico 2 W | `-O s` | 4,537 | 5,080 | +543 (+12.0%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "adc",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4660,
+       "shown": "4,660 |",
+       "quote": "| adc | Pico 2 W | `-O s` | 4,220 | 4,660 | +440 (+10.4%) |"
+      },
+      "nochecks": {
+       "v": 4220,
+       "shown": "4,220 |",
+       "quote": "| adc | Pico 2 W | `-O s` | 4,220 | 4,660 | +440 (+10.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "spi",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4420,
+       "shown": "4,420 |",
+       "quote": "| spi | Pico 2 W | `-O s` | 3,918 | 4,420 | +502 (+12.8%) |"
+      },
+      "nochecks": {
+       "v": 3918,
+       "shown": "3,918 |",
+       "quote": "| spi | Pico 2 W | `-O s` | 3,918 | 4,420 | +502 (+12.8%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "i2c",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4740,
+       "shown": "4,740 |",
+       "quote": "| i2c | Pico 2 W | `-O s` | 4,228 | 4,740 | +512 (+12.1%) |"
+      },
+      "nochecks": {
+       "v": 4228,
+       "shown": "4,228 |",
+       "quote": "| i2c | Pico 2 W | `-O s` | 4,228 | 4,740 | +512 (+12.1%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "dma",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5104,
+       "shown": "5,104 |",
+       "quote": "| dma | Pico 2 W | `-O s` | 4,612 | 5,104 | +492 (+10.7%) |"
+      },
+      "nochecks": {
+       "v": 4612,
+       "shown": "4,612 |",
+       "quote": "| dma | Pico 2 W | `-O s` | 4,612 | 5,104 | +492 (+10.7%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "strip",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4940,
+       "shown": "4,940 |",
+       "quote": "| strip | Pico 2 W | `-O s` | 4,347 | 4,940 | +593 (+13.6%) |"
+      },
+      "nochecks": {
+       "v": 4347,
+       "shown": "4,347 |",
+       "quote": "| strip | Pico 2 W | `-O s` | 4,347 | 4,940 | +593 (+13.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "i2s",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 6184,
+       "shown": "6,184 |",
+       "quote": "| i2s | Pico 2 W | `-O s` | 5,351 | 6,184 | +833 (+15.6%) |"
+      },
+      "nochecks": {
+       "v": 5351,
+       "shown": "5,351 |",
+       "quote": "| i2s | Pico 2 W | `-O s` | 5,351 | 6,184 | +833 (+15.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "settings",
+     "board": "rp2350",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5720,
+       "shown": "5,720 |",
+       "quote": "| settings | Pico 2 W | `-O s` | 5,279 | 5,720 | +441 (+8.4%) |"
+      },
+      "nochecks": {
+       "v": 5279,
+       "shown": "5,279 |",
+       "quote": "| settings | Pico 2 W | `-O s` | 5,279 | 5,720 | +441 (+8.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    }
+   ],
+   "caveat": "Mostly a fixed cost: the stop routine, its messages and a 16-byte record for each test left; a larger program pays the fixed part once. Measured when stage 2 was written (2026-12-10); the write-up does not say these were measured again after the 2026-12-13 reruns."
+  },
+  {
+   "id": "checks-size-rp2350-speed",
+   "title": "Pico 2 W: bytes the safety checks add, built for speed",
+   "metric": "bytes of flash of each benchmark firmware, with the checks and with them left out",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker with the checks",
+     "kind": "clanker"
+    },
+    {
+     "key": "nochecks",
+     "name": "clanker, checks left out (CLANKER_CHECKS=0)",
+     "kind": "clanker"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 8200,
+       "shown": "8,200 |",
+       "quote": "| hello | Pico 2 W | `-O 2` | 7,350 | 8,200 | +850 (+11.6%) |"
+      },
+      "nochecks": {
+       "v": 7350,
+       "shown": "7,350 |",
+       "quote": "| hello | Pico 2 W | `-O 2` | 7,350 | 8,200 | +850 (+11.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "kernels",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 20256,
+       "shown": "20,256 |",
+       "quote": "| kernels | Pico 2 W | `-O 2` | 18,516 | 20,256 | +1,740 (+9.4%) |"
+      },
+      "nochecks": {
+       "v": 18516,
+       "shown": "18,516 |",
+       "quote": "| kernels | Pico 2 W | `-O 2` | 18,516 | 20,256 | +1,740 (+9.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "irq",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 9768,
+       "shown": "9,768 |",
+       "quote": "| irq | Pico 2 W | `-O 2` | 10,488 | 9,768 | -720 (-6.9%) |"
+      },
+      "nochecks": {
+       "v": 10488,
+       "shown": "10,488 |",
+       "quote": "| irq | Pico 2 W | `-O 2` | 10,488 | 9,768 | -720 (-6.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "queue",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 8576,
+       "shown": "8,576 |",
+       "quote": "| queue | Pico 2 W | `-O 2` | 9,467 | 8,576 | -891 (-9.4%) |"
+      },
+      "nochecks": {
+       "v": 9467,
+       "shown": "9,467 |",
+       "quote": "| queue | Pico 2 W | `-O 2` | 9,467 | 8,576 | -891 (-9.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "pins",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 10228,
+       "shown": "10,228 |",
+       "quote": "| pins | Pico 2 W | `-O 2` | 11,067 | 10,228 | -839 (-7.6%) |"
+      },
+      "nochecks": {
+       "v": 11067,
+       "shown": "11,067 |",
+       "quote": "| pins | Pico 2 W | `-O 2` | 11,067 | 10,228 | -839 (-7.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "time",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 9032,
+       "shown": "9,032 |",
+       "quote": "| time | Pico 2 W | `-O 2` | 9,862 | 9,032 | -830 (-8.4%) |"
+      },
+      "nochecks": {
+       "v": 9862,
+       "shown": "9,862 |",
+       "quote": "| time | Pico 2 W | `-O 2` | 9,862 | 9,032 | -830 (-8.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "uart",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 10740,
+       "shown": "10,740 |",
+       "quote": "| uart | Pico 2 W | `-O 2` | 11,502 | 10,740 | -762 (-6.6%) |"
+      },
+      "nochecks": {
+       "v": 11502,
+       "shown": "11,502 |",
+       "quote": "| uart | Pico 2 W | `-O 2` | 11,502 | 10,740 | -762 (-6.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "pwm",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 10220,
+       "shown": "10,220 |",
+       "quote": "| pwm | Pico 2 W | `-O 2` | 10,281 | 10,220 | -61 (-0.6%) |"
+      },
+      "nochecks": {
+       "v": 10281,
+       "shown": "10,281 |",
+       "quote": "| pwm | Pico 2 W | `-O 2` | 10,281 | 10,220 | -61 (-0.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "adc",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 9288,
+       "shown": "9,288 |",
+       "quote": "| adc | Pico 2 W | `-O 2` | 9,824 | 9,288 | -536 (-5.5%) |"
+      },
+      "nochecks": {
+       "v": 9824,
+       "shown": "9,824 |",
+       "quote": "| adc | Pico 2 W | `-O 2` | 9,824 | 9,288 | -536 (-5.5%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "spi",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 9224,
+       "shown": "9,224 |",
+       "quote": "| spi | Pico 2 W | `-O 2` | 9,554 | 9,224 | -330 (-3.5%) |"
+      },
+      "nochecks": {
+       "v": 9554,
+       "shown": "9,554 |",
+       "quote": "| spi | Pico 2 W | `-O 2` | 9,554 | 9,224 | -330 (-3.5%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "i2c",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 9032,
+       "shown": "9,032 |",
+       "quote": "| i2c | Pico 2 W | `-O 2` | 9,572 | 9,032 | -540 (-5.6%) |"
+      },
+      "nochecks": {
+       "v": 9572,
+       "shown": "9,572 |",
+       "quote": "| i2c | Pico 2 W | `-O 2` | 9,572 | 9,032 | -540 (-5.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "dma",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 10708,
+       "shown": "10,708 |",
+       "quote": "| dma | Pico 2 W | `-O 2` | 10,972 | 10,708 | -264 (-2.4%) |"
+      },
+      "nochecks": {
+       "v": 10972,
+       "shown": "10,972 |",
+       "quote": "| dma | Pico 2 W | `-O 2` | 10,972 | 10,708 | -264 (-2.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "strip",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 9968,
+       "shown": "9,968 |",
+       "quote": "| strip | Pico 2 W | `-O 2` | 10,055 | 9,968 | -87 (-0.9%) |"
+      },
+      "nochecks": {
+       "v": 10055,
+       "shown": "10,055 |",
+       "quote": "| strip | Pico 2 W | `-O 2` | 10,055 | 9,968 | -87 (-0.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "i2s",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 11892,
+       "shown": "11,892 |",
+       "quote": "| i2s | Pico 2 W | `-O 2` | 11,707 | 11,892 | +185 (+1.6%) |"
+      },
+      "nochecks": {
+       "v": 11707,
+       "shown": "11,707 |",
+       "quote": "| i2s | Pico 2 W | `-O 2` | 11,707 | 11,892 | +185 (+1.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "settings",
+     "board": "rp2350",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 13276,
+       "shown": "13,276 |",
+       "quote": "| settings | Pico 2 W | `-O 2` | 13,511 | 13,276 | -235 (-1.7%) |"
+      },
+      "nochecks": {
+       "v": 13511,
+       "shown": "13,511 |",
+       "quote": "| settings | Pico 2 W | `-O 2` | 13,511 | 13,276 | -235 (-1.7%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    }
+   ],
+   "caveat": "Built for speed the difference is LLVM's inlining moving (a console routine with one more caller is kept as one function), not the checks; the write-up calls it neither a gain nor a cost. Measured when stage 2 was written (2026-12-10); the write-up does not say these were measured again after the 2026-12-13 reruns."
+  },
+  {
+   "id": "checks-size-esp32s3-size",
+   "title": "ESP32-S3: bytes the safety checks add, built for size",
+   "metric": "bytes of flash of each benchmark firmware, with the checks and with them left out",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker with the checks",
+     "kind": "clanker"
+    },
+    {
+     "key": "nochecks",
+     "name": "clanker, checks left out (CLANKER_CHECKS=0)",
+     "kind": "clanker"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4526,
+       "shown": "4,526 |",
+       "quote": "| hello | ESP32-S3 | `-O s` | 3,974 | 4,526 | +552 (+13.9%) |"
+      },
+      "nochecks": {
+       "v": 3974,
+       "shown": "3,974 |",
+       "quote": "| hello | ESP32-S3 | `-O s` | 3,974 | 4,526 | +552 (+13.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "kernels",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 9122,
+       "shown": "9,122 |",
+       "quote": "| kernels | ESP32-S3 | `-O s` | 8,546 | 9,122 | +576 (+6.7%) |"
+      },
+      "nochecks": {
+       "v": 8546,
+       "shown": "8,546 |",
+       "quote": "| kernels | ESP32-S3 | `-O s` | 8,546 | 9,122 | +576 (+6.7%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "irq",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5370,
+       "shown": "5,370 |",
+       "quote": "| irq | ESP32-S3 | `-O s` | 4,766 | 5,370 | +604 (+12.7%) |"
+      },
+      "nochecks": {
+       "v": 4766,
+       "shown": "4,766 |",
+       "quote": "| irq | ESP32-S3 | `-O s` | 4,766 | 5,370 | +604 (+12.7%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "queue",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5218,
+       "shown": "5,218 |",
+       "quote": "| queue | ESP32-S3 | `-O s` | 4,630 | 5,218 | +588 (+12.7%) |"
+      },
+      "nochecks": {
+       "v": 4630,
+       "shown": "4,630 |",
+       "quote": "| queue | ESP32-S3 | `-O s` | 4,630 | 5,218 | +588 (+12.7%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "pins",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5710,
+       "shown": "5,710 |",
+       "quote": "| pins | ESP32-S3 | `-O s` | 5,030 | 5,710 | +680 (+13.5%) |"
+      },
+      "nochecks": {
+       "v": 5030,
+       "shown": "5,030 |",
+       "quote": "| pins | ESP32-S3 | `-O s` | 5,030 | 5,710 | +680 (+13.5%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "time",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5878,
+       "shown": "5,878 |",
+       "quote": "| time | ESP32-S3 | `-O s` | 5,270 | 5,878 | +608 (+11.5%) |"
+      },
+      "nochecks": {
+       "v": 5270,
+       "shown": "5,270 |",
+       "quote": "| time | ESP32-S3 | `-O s` | 5,270 | 5,878 | +608 (+11.5%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "uart",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 6326,
+       "shown": "6,326 |",
+       "quote": "| uart | ESP32-S3 | `-O s` | 5,738 | 6,326 | +588 (+10.2%) |"
+      },
+      "nochecks": {
+       "v": 5738,
+       "shown": "5,738 |",
+       "quote": "| uart | ESP32-S3 | `-O s` | 5,738 | 6,326 | +588 (+10.2%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "pwm",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 6650,
+       "shown": "6,650 |",
+       "quote": "| pwm | ESP32-S3 | `-O s` | 5,975 | 6,650 | +675 (+11.3%) |"
+      },
+      "nochecks": {
+       "v": 5975,
+       "shown": "5,975 |",
+       "quote": "| pwm | ESP32-S3 | `-O s` | 5,975 | 6,650 | +675 (+11.3%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "adc",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5970,
+       "shown": "5,970 |",
+       "quote": "| adc | ESP32-S3 | `-O s` | 5,378 | 5,970 | +592 (+11.0%) |"
+      },
+      "nochecks": {
+       "v": 5378,
+       "shown": "5,378 |",
+       "quote": "| adc | ESP32-S3 | `-O s` | 5,378 | 5,970 | +592 (+11.0%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "spi",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5950,
+       "shown": "5,950 |",
+       "quote": "| spi | ESP32-S3 | `-O s` | 5,266 | 5,950 | +684 (+13.0%) |"
+      },
+      "nochecks": {
+       "v": 5266,
+       "shown": "5,266 |",
+       "quote": "| spi | ESP32-S3 | `-O s` | 5,266 | 5,950 | +684 (+13.0%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "i2c",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 6158,
+       "shown": "6,158 |",
+       "quote": "| i2c | ESP32-S3 | `-O s` | 5,502 | 6,158 | +656 (+11.9%) |"
+      },
+      "nochecks": {
+       "v": 5502,
+       "shown": "5,502 |",
+       "quote": "| i2c | ESP32-S3 | `-O s` | 5,502 | 6,158 | +656 (+11.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "dma",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 7837,
+       "shown": "7,837 |",
+       "quote": "| dma | ESP32-S3 | `-O s` | 7,093 | 7,837 | +744 (+10.5%) |"
+      },
+      "nochecks": {
+       "v": 7093,
+       "shown": "7,093 |",
+       "quote": "| dma | ESP32-S3 | `-O s` | 7,093 | 7,837 | +744 (+10.5%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "strip",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5906,
+       "shown": "5,906 |",
+       "quote": "| strip | ESP32-S3 | `-O s` | 5,314 | 5,906 | +592 (+11.1%) |"
+      },
+      "nochecks": {
+       "v": 5314,
+       "shown": "5,314 |",
+       "quote": "| strip | ESP32-S3 | `-O s` | 5,314 | 5,906 | +592 (+11.1%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "i2s",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 7578,
+       "shown": "7,578 |",
+       "quote": "| i2s | ESP32-S3 | `-O s` | 6,855 | 7,578 | +723 (+10.5%) |"
+      },
+      "nochecks": {
+       "v": 6855,
+       "shown": "6,855 |",
+       "quote": "| i2s | ESP32-S3 | `-O s` | 6,855 | 7,578 | +723 (+10.5%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "settings",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 6342,
+       "shown": "6,342 |",
+       "quote": "| settings | ESP32-S3 | `-O s` | 5,754 | 6,342 | +588 (+10.2%) |"
+      },
+      "nochecks": {
+       "v": 5754,
+       "shown": "5,754 |",
+       "quote": "| settings | ESP32-S3 | `-O s` | 5,754 | 6,342 | +588 (+10.2%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "can",
+     "board": "esp32s3",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 6594,
+       "shown": "6,594 |",
+       "quote": "| can | ESP32-S3 | `-O s` | 6,006 | 6,594 | +588 (+9.8%) |"
+      },
+      "nochecks": {
+       "v": 6006,
+       "shown": "6,006 |",
+       "quote": "| can | ESP32-S3 | `-O s` | 6,006 | 6,594 | +588 (+9.8%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    }
+   ],
+   "caveat": "Mostly a fixed cost: the stop routine, its messages and a 16-byte record for each test left; a larger program pays the fixed part once. Measured when stage 2 was written (2026-12-10); the write-up does not say these were measured again after the 2026-12-13 reruns."
+  },
+  {
+   "id": "checks-size-esp32s3-speed",
+   "title": "ESP32-S3: bytes the safety checks add, built for speed",
+   "metric": "bytes of flash of each benchmark firmware, with the checks and with them left out",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker with the checks",
+     "kind": "clanker"
+    },
+    {
+     "key": "nochecks",
+     "name": "clanker, checks left out (CLANKER_CHECKS=0)",
+     "kind": "clanker"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 5362,
+       "shown": "5,362 |",
+       "quote": "| hello | ESP32-S3 | `-O 2` | 5,470 | 5,362 | -108 (-2.0%) |"
+      },
+      "nochecks": {
+       "v": 5470,
+       "shown": "5,470 |",
+       "quote": "| hello | ESP32-S3 | `-O 2` | 5,470 | 5,362 | -108 (-2.0%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "kernels",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 13570,
+       "shown": "13,570 |",
+       "quote": "| kernels | ESP32-S3 | `-O 2` | 13,402 | 13,570 | +168 (+1.3%) |"
+      },
+      "nochecks": {
+       "v": 13402,
+       "shown": "13,402 |",
+       "quote": "| kernels | ESP32-S3 | `-O 2` | 13,402 | 13,570 | +168 (+1.3%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "irq",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6258,
+       "shown": "6,258 |",
+       "quote": "| irq | ESP32-S3 | `-O 2` | 5,974 | 6,258 | +284 (+4.8%) |"
+      },
+      "nochecks": {
+       "v": 5974,
+       "shown": "5,974 |",
+       "quote": "| irq | ESP32-S3 | `-O 2` | 5,974 | 6,258 | +284 (+4.8%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "queue",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 5922,
+       "shown": "5,922 |",
+       "quote": "| queue | ESP32-S3 | `-O 2` | 5,746 | 5,922 | +176 (+3.1%) |"
+      },
+      "nochecks": {
+       "v": 5746,
+       "shown": "5,746 |",
+       "quote": "| queue | ESP32-S3 | `-O 2` | 5,746 | 5,922 | +176 (+3.1%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "pins",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6406,
+       "shown": "6,406 |",
+       "quote": "| pins | ESP32-S3 | `-O 2` | 6,150 | 6,406 | +256 (+4.2%) |"
+      },
+      "nochecks": {
+       "v": 6150,
+       "shown": "6,150 |",
+       "quote": "| pins | ESP32-S3 | `-O 2` | 6,150 | 6,406 | +256 (+4.2%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "time",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6846,
+       "shown": "6,846 |",
+       "quote": "| time | ESP32-S3 | `-O 2` | 6,646 | 6,846 | +200 (+3.0%) |"
+      },
+      "nochecks": {
+       "v": 6646,
+       "shown": "6,646 |",
+       "quote": "| time | ESP32-S3 | `-O 2` | 6,646 | 6,846 | +200 (+3.0%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "uart",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 7918,
+       "shown": "7,918 |",
+       "quote": "| uart | ESP32-S3 | `-O 2` | 7,726 | 7,918 | +192 (+2.5%) |"
+      },
+      "nochecks": {
+       "v": 7726,
+       "shown": "7,726 |",
+       "quote": "| uart | ESP32-S3 | `-O 2` | 7,726 | 7,918 | +192 (+2.5%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "pwm",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 7962,
+       "shown": "7,962 |",
+       "quote": "| pwm | ESP32-S3 | `-O 2` | 7,517 | 7,962 | +445 (+5.9%) |"
+      },
+      "nochecks": {
+       "v": 7517,
+       "shown": "7,517 |",
+       "quote": "| pwm | ESP32-S3 | `-O 2` | 7,517 | 7,962 | +445 (+5.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "adc",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 7074,
+       "shown": "7,074 |",
+       "quote": "| adc | ESP32-S3 | `-O 2` | 6,786 | 7,074 | +288 (+4.2%) |"
+      },
+      "nochecks": {
+       "v": 6786,
+       "shown": "6,786 |",
+       "quote": "| adc | ESP32-S3 | `-O 2` | 6,786 | 7,074 | +288 (+4.2%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "spi",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6842,
+       "shown": "6,842 |",
+       "quote": "| spi | ESP32-S3 | `-O 2` | 6,370 | 6,842 | +472 (+7.4%) |"
+      },
+      "nochecks": {
+       "v": 6370,
+       "shown": "6,370 |",
+       "quote": "| spi | ESP32-S3 | `-O 2` | 6,370 | 6,842 | +472 (+7.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "i2c",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6994,
+       "shown": "6,994 |",
+       "quote": "| i2c | ESP32-S3 | `-O 2` | 6,666 | 6,994 | +328 (+4.9%) |"
+      },
+      "nochecks": {
+       "v": 6666,
+       "shown": "6,666 |",
+       "quote": "| i2c | ESP32-S3 | `-O 2` | 6,666 | 6,994 | +328 (+4.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "dma",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 8846,
+       "shown": "8,846 |",
+       "quote": "| dma | ESP32-S3 | `-O 2` | 8,350 | 8,846 | +496 (+5.9%) |"
+      },
+      "nochecks": {
+       "v": 8350,
+       "shown": "8,350 |",
+       "quote": "| dma | ESP32-S3 | `-O 2` | 8,350 | 8,846 | +496 (+5.9%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "strip",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6730,
+       "shown": "6,730 |",
+       "quote": "| strip | ESP32-S3 | `-O 2` | 6,430 | 6,730 | +300 (+4.7%) |"
+      },
+      "nochecks": {
+       "v": 6430,
+       "shown": "6,430 |",
+       "quote": "| strip | ESP32-S3 | `-O 2` | 6,430 | 6,730 | +300 (+4.7%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "i2s",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 8938,
+       "shown": "8,938 |",
+       "quote": "| i2s | ESP32-S3 | `-O 2` | 8,405 | 8,938 | +533 (+6.3%) |"
+      },
+      "nochecks": {
+       "v": 8405,
+       "shown": "8,405 |",
+       "quote": "| i2s | ESP32-S3 | `-O 2` | 8,405 | 8,938 | +533 (+6.3%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "settings",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 8226,
+       "shown": "8,226 |",
+       "quote": "| settings | ESP32-S3 | `-O 2` | 7,938 | 8,226 | +288 (+3.6%) |"
+      },
+      "nochecks": {
+       "v": 7938,
+       "shown": "7,938 |",
+       "quote": "| settings | ESP32-S3 | `-O 2` | 7,938 | 8,226 | +288 (+3.6%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    },
+    {
+     "label": "can",
+     "board": "esp32s3",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 8362,
+       "shown": "8,362 |",
+       "quote": "| can | ESP32-S3 | `-O 2` | 8,170 | 8,362 | +192 (+2.4%) |"
+      },
+      "nochecks": {
+       "v": 8170,
+       "shown": "8,170 |",
+       "quote": "| can | ESP32-S3 | `-O 2` | 8,170 | 8,362 | +192 (+2.4%) |"
+      }
+     },
+     "source": "stage2/results/sizes.md",
+     "run": "",
+     "as_of": "2026-12-10",
+     "note": ""
+    }
+   ],
+   "caveat": "Built for speed the difference is LLVM's inlining moving (a console routine with one more caller is kept as one function), not the checks; the write-up calls it neither a gain nor a cost. Measured when stage 2 was written (2026-12-10); the write-up does not say these were measured again after the 2026-12-13 reruns."
+  }
+ ]
+}

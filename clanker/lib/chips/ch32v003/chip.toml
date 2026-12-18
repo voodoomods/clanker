@@ -1,0 +1,40 @@
+# CH32V003: WCH's RISC-V chip with 16 KB of flash and 2 KB of RAM.
+name = "CH32V003"
+family = "riscv"    # whose startup code, linker script and link
+
+# What LLVM is told. The processor is WCH's QingKe V2A, which is RV32EC:
+# sixteen registers, short instructions, no multiply or divide instruction
+# (clanker/lib/rt has the routines), and for RV32E LLVM's calling
+# convention is ilp32e by itself. relax: the linker shortens a call or a
+# jump to what its distance needs, which the compiler can't know (a call is
+# 8 bytes without it, and 2 or 4 with). zicsr: the startup code and
+# `atomic` read and write the processor's control registers.
+[processor]
+llvm = "RISCV"
+triple = "riscv32-unknown-none-elf"
+cpu = "generic-rv32"
+features = "+e,+c,+zicsr,+relax"
+
+# constants_apart: every constant is in a section of its own, so that the
+# linker leaves out each one that nothing kept uses.
+# atomic_free_alone: in a firmware with no interrupt handler and no task,
+# `atomic` is its body and nothing more: nothing can come in between.
+[compiler]
+constants_apart = true
+atomic_free_alone = true
+
+# flash and ram: [first address, bytes]. The chip also shows its flash at
+# address 0, where it starts. irqs: the words of its table of vectors, the
+# reset's included.
+[firmware]
+runtime = "riscv.ll"
+flash = [0x0000_0000, 0x4000]
+ram = [0x2000_0000, 0x800]
+irqs = 39
+
+# The files of every firmware for this chip, in the order they are compiled.
+# A bare name is in this folder; one with a folder is from clanker/lib. The
+# list is short on purpose: what a program doesn't call isn't in its
+# firmware, but what it does call has to fit.
+[library]
+files = ["core/print.clank", "core/text.clank", "core/json.clank", "chip.clank", "pins.clank", "time.clank", "rt/small.clank", "rt/long.clank"]

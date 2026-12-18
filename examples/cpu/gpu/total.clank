@@ -1,0 +1,58 @@
+// The sum of four million numbers: whole numbers, added by the graphics card a
+// group of 256 at a time (the kernel of examples/gpu/sums.clank), and again by
+// the program, to compare.
+//
+//     clanker gpu build examples/gpu/sums.clank --gpu sm_75 -o examples/cpu/gpu/sums.co
+//     clanker cpu build examples/cpu/gpu/total.clank -o total
+//
+// The first command is needed only after a change to the kernel: sums.co and
+// sums.json are here already. It runs on an NVIDIA card, on Windows and Linux.
+
+using Gpu;
+
+const int Many = 1 << 22;
+const int Groups = Many / 256;
+const byte[] Code = File("sums.co");
+const byte[] About = File("sums.json");
+
+static int[Many] numbers;
+static byte[Groups * 4] back;           // the groups' sums, as the card has them: 4 bytes each
+
+void Main() {
+    uint seed = 2463534242u;            // whole numbers from -1000 to 999, by xorshift
+    long mine = 0L;
+    for (int i = 0; i < Many; i++) {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        numbers[i] = (int)(seed % 2000u) - 1000;
+        mine += (long)numbers[i];
+    }
+
+    Gpu.Open(0);
+    int program = Gpu.Program(Code, About);
+    int values = Gpu.Memory((long)Many * 4L), sums = Gpu.Memory((long)Groups * 4L);
+    Gpu.GiveInts(values, numbers, Many);
+
+    int list = Gpu.List();
+    Gpu.Step(list, Gpu.Kernel(program, "GroupSums"), Many, 1, 1);
+    Gpu.Array("values", values);
+    Gpu.Array("sums", sums);
+    if (!Gpu.Run(list) || !Gpu.Get(sums, 0L, ref back, 0, Groups * 4)) {
+        Write(Gpu.why, 0, Gpu.whyN);
+        Print("\n");
+        Exit(1);
+    }
+
+    long card = 0L;
+    for (int g = 0; g < Groups; g++) {
+        int at = g * 4;
+        card += (long)(int)((uint)back[at] | (uint)back[at + 1] << 8 | (uint)back[at + 2] << 16 | (uint)back[at + 3] << 24);
+    }
+    Print($"{Groups} groups of 256 in ");
+    PrintFixed((long)(Gpu.seconds * 10000000.0f + 0.5f), 1);
+    Print(" microseconds\n");
+    Print($"the card's sum:    {card}\n");
+    Print($"the program's sum: {mine}\n");
+    Gpu.Close();
+}

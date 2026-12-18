@@ -1,0 +1,85 @@
+# ESP32-S3: two Xtensa LX7 cores at 240 MHz with a single precision float
+# unit and 128-bit vector registers, WiFi and Bluetooth.
+name = "ESP32-S3"
+family = "xtensa"   # whose startup code, linker script and link
+
+# What LLVM is told. The CPU name turns on what the chip has: the float
+# unit, windowed registers, zero-overhead loops, the vector instructions.
+[processor]
+llvm = "Xtensa"
+triple = "xtensa-none-elf"
+cpu = "esp32s3"
+features = ""
+
+# What the compiler writes differently for this chip.
+# vector_loads: an array a loop goes through is laid on 16 bytes, for the
+# vector registers' aligned loads. nsau: the processor counts leading
+# zeros in one instruction.
+[compiler]
+vector_loads = 16
+nsau = true
+
+# The chip's ROM loads the whole firmware into RAM: code where the
+# processor fetches instructions from (the same memory has a second
+# address for data), variables after it, both below what the ROM itself
+# uses while it loads. code and ram: [first address, bytes]. external_ram:
+# the PSRAM's place in the data bus, the upper 16 MB of the cache's 32, so
+# the MMU's first 256 entries stay for flash (ESP-IDF's split,
+# ext_mem_defs.h). flash_mode, flash_size_speed and chip_id go in the
+# header of the image for flash.
+[firmware]
+runtime = "xtensa.ll"
+code = [0x4037_8000, 0x2_0000]
+ram = [0x3FCA_8000, 0x3_8000]
+external_ram = [0x3D00_0000, 0x100_0000]
+flash_mode = 2
+flash_size_speed = 0x4F
+chip_id = 9
+rom_flash_size = true
+usb_console = true
+
+# Routines of the chip's ROM that the library calls, at the addresses
+# Espressif publishes (ESP-IDF's rom.ld, rom.regi2c.ld): name = [address,
+# what it gives ("void" or "uint"), its parameters]. RomAnalogWrite and
+# RomAnalogWriteMask: a write to a register of an analog part, whole or
+# its bits msb..lsb. RomSetAppStart (ets_set_appcpu_boot_addr): where the
+# second CPU, which waits in the ROM, is to go. For the PSRAM (ESP-IDF's
+# esp_psram_impl_octal.c and the boot loader's cache code): the octal
+# pins' functions; a command on SPI1 (esp_rom_opiflash_exec_cmd); SPI1's
+# DTR byte swap; and the data cache: on and off, emptied, its size, ways
+# and line, some of its lines dropped (Cache_Invalidate_Addr: what a DMA
+# wrote there is then read). RomFlash...: reading, writing and erasing the
+# flash chip the ROM started from, 0 if it went well. rom_flash_size: the
+# compiler's RomFlashSetSize is for this ROM.
+# usb_console, in [firmware]: the chip has a USB port of its own that the
+# console can be on (`--set console=usb`).
+[firmware.rom]
+RomAnalogWrite = [0x4000_5D60, "void", ["block", "host", "reg", "data"]]
+RomAnalogWriteMask = [0x4000_5D6C, "void", ["block", "host", "reg", "msb", "lsb", "data"]]
+RomSetAppStart = [0x4000_0720, "void", ["entry"]]
+RomOctalPins = [0x4000_0894, "void", []]
+RomOctalCommand = [0x4000_08B8, "void", ["spi", "mode", "cmd", "cmdBits", "addr", "addrBits", "dummyBits", "out",
+                                         "outBits", "into", "inBits", "cs", "writing"]]
+RomDtrSwap = [0x4000_093C, "void", ["spi", "writeSwap", "readSwap"]]
+RomCacheOnD = [0x4000_1890, "void", ["ahead"]]
+RomCacheEmptyD = [0x4000_16E0, "void", []]
+RomCacheGoD = [0x4000_18C0, "void", ["ahead"]]
+RomCacheModeD = [0x4000_1A28, "void", ["size", "ways", "line"]]
+RomCacheDrop = [0x4000_16B0, "void", ["at", "bytes"]]
+RomCacheOffD = [0x4000_1884, "uint", []]
+RomCacheStopD = [0x4000_18B4, "uint", []]
+RomFlashRead = [0x4000_0A20, "uint", ["at", "into", "bytes"]]
+RomFlashWrite = [0x4000_0A14, "uint", ["at", "from", "bytes"]]
+RomFlashEraseSector = [0x4000_09FC, "uint", ["sector"]]
+
+# The files of every firmware for this chip, in the order they are compiled.
+# A bare name is in this folder; one with a folder is from clanker/lib.
+# tasks: added for a program with tasks. cores: for one whose tasks name
+# their core.
+[library]
+files = ["chip.clank", "pins.clank", "time.clank", "uart.clank", "pwm.clank", "adc.clank", "arch/espressif/spi.clank", "spi.clank", "arch/espressif/i2c.clank", "i2c.clank",
+         "dma.clank", "aes.clank", "strip.clank", "i2s.clank", "flash.clank", "core/settings.clank", "can.clank",
+         "psram.clank", "camera.clank", "core/print.clank", "core/text.clank", "core/json.clank", "core/queue.clank", "rt/long.clank", "rt/fmod.clank",
+         "rt/double.clank", "rt/float.clank"]
+tasks = ["core/tasks.clank", "arch/xtensa/tasks.clank"]
+cores = ["cores.clank"]

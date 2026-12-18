@@ -1,0 +1,29 @@
+// The RP2350's PWM counters: twelve of them. The driver is the RP2 chips'
+// own: clanker/lib/arch/rp2/pwm.clank.
+//
+// GP0 and GP1 have counter 0, GP2 and GP3 counter 1, and so on to GP15,
+// then again from GP16.
+
+namespace Chip;
+
+// The frequencies PwmOn takes: the system clock (150 MHz) through the
+// counter's whole range, and half of it.
+const uint PwmSlowest = 9;
+const uint PwmFastest = 75000000;
+
+registers PWMS at 0x400A8000 {
+    PwmSlice[12] SLICE at 0x000 every 0x14;
+}
+
+// The same registers where a write changes the bits written 1 and leaves
+// the others: no other writer of the register is undone.
+registers PWMS_CHANGE at 0x400A9000 {
+    PwmSlice[12] SLICE at 0x000 every 0x14;
+}
+
+// The counter a pin has.
+static int PwmCounter(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    return pin < 32 ? pin >> 1 & 7 : 8 + (pin >> 1 & 3);
+}

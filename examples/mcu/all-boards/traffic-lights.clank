@@ -1,0 +1,67 @@
+// Traffic lights as a state machine: an enum for the lights, a function
+// for what follows what, and the alarm ringing once at the end of each
+// phase.
+//
+//     clanker build examples/mcu/all-boards/traffic-lights.clank --chip esp32s3 --elf traffic-lights.elf
+//     clanker build examples/mcu/all-boards/traffic-lights.clank --chip stm32h7 --elf traffic-lights.elf
+//     clanker build examples/mcu/all-boards/traffic-lights.clank --chip rp2350 --elf traffic-lights.elf
+//
+// check: run h7 "amber for 1 s"; run s3 "amber for 1 s"
+//
+// AlarmIn rings once, so many microseconds from now; the handler only
+// notes it. Main does the rest between interrupts, sleeping in Wait. The
+// test and the sleep are in one `atomic` block: an alarm that rang
+// between the two would otherwise be slept through, and this one rings
+// once. To light real lamps, put PinHigh and PinLow where it prints.
+//
+// The choices are `switch`es over the enum. A light's name is a `string`:
+// a text that never changes, given back like any value.
+
+enum Light { Red, RedAndAmber, Green, Amber }
+
+static bool rang;
+
+[Interrupt(IrqAlarm)]
+void OnAlarm() {
+    if (AlarmRang()) rang = true;
+}
+
+static Light After(Light l) {
+    switch (l) {
+        case Light.Red: return Light.RedAndAmber;
+        case Light.RedAndAmber: return Light.Green;
+        case Light.Green: return Light.Amber;
+        default: return Light.Red;
+    }
+}
+
+// How long each lasts, in seconds.
+static uint Seconds(Light l) {
+    switch (l) {
+        case Light.Red: return 4;
+        case Light.Green: return 3;
+        default: return 1;
+    }
+}
+
+static string Name(Light l) {
+    switch (l) {
+        case Light.Red: return "red";
+        case Light.RedAndAmber: return "red and amber";
+        case Light.Green: return "green";
+        default: return "amber";
+    }
+}
+
+void Main() {
+    Light now = Light.Red;
+    while (true) {
+        Print($"{Name(now)} for {Seconds(now)} s\n");
+        atomic { rang = false; }
+        AlarmIn(Seconds(now) * 1000000);
+        atomic {
+            while (!rang) Wait();
+        }
+        now = After(now);
+    }
+}

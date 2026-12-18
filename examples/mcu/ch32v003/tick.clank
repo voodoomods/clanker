@@ -1,0 +1,45 @@
+// A timer tick: an interrupt every millisecond, counted, and the count
+// printed each second.
+//
+// The console is on PD5: a 3.3 V USB-serial adapter's RX there, at
+// 115,200 baud.
+//
+//     clanker build examples/mcu/ch32v003/tick.clank --chip ch32v003 --elf tick.elf
+//
+// TickEvery asks the processor's timer (SysTick) for an interrupt every
+// so many cycles of the clock, and OnTick is its handler:
+// [Interrupt(IrqSysTick)] puts it in the chip's table. ClockHz / 1000
+// cycles is a millisecond. (On this chip TickEvery counts cycles; on the
+// ATmegas it counts microseconds.) The handler calls TickSeen, which
+// takes the timer's request back, or it would run again at once.
+//
+// Main sleeps until a second's worth of ticks has come. The test and the
+// sleep are in one `atomic` block, so a tick that comes between the two
+// ends the sleep and is not slept through. `ms` is a `uint`, which this
+// 32-bit processor reads in one instruction: Main can read it anywhere,
+// and it wraps after 49 days, which `ms - last` doesn't mind.
+//
+// While the tick is on, Ticks, Micros and Delay are not for use: the
+// timer they read now starts again from 0 at every interrupt.
+
+static uint ms;
+
+[Interrupt(IrqSysTick)]
+void OnTick() {
+    TickSeen();
+    ms++;
+}
+
+void Main() {
+    TickEvery(ClockHz / 1000);              // in cycles: a millisecond
+    uint last = 0;
+    uint seconds = 0;
+    while (true) {
+        atomic {
+            while (ms - last < 1000) Wait();    // asleep until a second has gone
+        }
+        last += 1000;
+        seconds++;
+        Print($"{seconds} s, {ms} ticks\n");
+    }
+}

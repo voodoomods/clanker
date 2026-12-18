@@ -1,0 +1,44 @@
+# Arduino Leonardo (and its copies): an ATmega32U4 with a 16 MHz crystal,
+# whose USB port is the chip's own. The numbers printed on the board are
+# the pins' names here: D13 is the LED's.
+name = "Arduino Leonardo"
+usb = ["2341:8036", "2341:0036", "2a03:8036", "2a03:0036", "1209:0001"]     # its own firmware, its boot loader, and a clanker program
+tried = "on a Leonardo: the USB console, the boot loader asked for at 1200 baud, time, an interrupt, a pin with a pull read. The other pins are the board's papers'."
+
+[settings]
+console = "usb"
+
+[pins]
+Led = "PC7"
+LedRx = "PB0"       # lit low
+LedTx = "PD5"       # lit low
+Tx = "PD3"          # USART1: the pins marked 1 and 0, not the USB port
+Rx = "PD2"
+D0 = "PD2"
+D1 = "PD3"
+D2 = "PD1"
+D3 = "PD0"
+D4 = "PD4"
+D5 = "PC6"
+D6 = "PD7"
+D7 = "PE6"
+D8 = "PB4"
+D9 = "PB5"
+D10 = "PB6"
+D11 = "PB7"
+D12 = "PD6"
+D13 = "PC7"
+A0 = "PF7"
+A1 = "PF6"
+A2 = "PF5"
+A3 = "PF4"
+A4 = "PF1"
+A5 = "PF0"
+Sda = "PD1"
+Scl = "PD0"
+Miso = "PB3"
+Sck = "PB1"
+Mosi = "PB2"
+
+[flags]
+LedLitLow = false

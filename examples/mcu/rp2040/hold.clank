@@ -1,0 +1,84 @@
+// How long a button is held: one thing when it goes down, another when it
+// comes up.
+//
+//     clanker build examples/mcu/rp2040/hold.clank --board pico --elf hold.elf --uf2 hold.uf2
+//
+// For the Pico. A push button from GP14 (pin 19) to GND (pin 18). The
+// pin's pull-up holds it high; it falls when the button goes down and
+// rises when it is let go. The board's LED is lit while the button is
+// down. (BOOTSEL is not a pin of the chip's, so it can't be used.)
+//
+// PinWatch(Button, Edge.Both) asks for the pins' interrupt, IrqPins, on
+// both changes, and PinEdge tells the handler which it was. On the fall
+// the handler notes the time; on the rise it works out how long that was.
+//
+// A button's contacts bounce: one press closes and opens them several
+// times in a millisecond or two. A press counts only when the pin stayed
+// down for 30 milliseconds. The RP2040 keeps a rise and a fall apart, so
+// when both came before the handler ran, PinEdge says Edge.Both and
+// nobody knows which came first: the pin is read to see where it is now.
+//
+// Main sleeps until the handler has left it something; the look and the
+// sleep are in one `atomic` block, so a change between the two is not
+// missed.
+//
+// Runs for ever: hold BOOTSEL while plugging in to load the next program.
+
+const int Button = 14;
+const uint Bounce = 30000;          // microseconds
+
+static bool down;                   // the button is held
+static uint downAt;                 // when it went down, by Micros
+static uint heldFor;                // how long the last press lasted, in microseconds
+static uint presses;
+
+static void Up(uint now) {
+    if (down && now - downAt >= Bounce) {
+        heldFor = now - downAt;
+        presses++;
+    }
+    down = false;
+}
+
+[Interrupt(IrqPins)]
+void OnButton() {
+    uint now = Micros();
+    switch (PinEdge(Button)) {
+        case Edge.Falling:
+            down = true;
+            downAt = now;
+        case Edge.Rising:
+            Up(now);
+        case Edge.Both:             // a bounce: both before the handler ran
+            if (PinRead(Button)) {
+                Up(now);
+            } else {
+                down = true;
+                downAt = now;
+            }
+        default:                    // another pin's change, or none
+    }
+}
+
+void Main() {
+    PinOut(Led);
+    PinSet(Led, LedLitLow);         // off
+    PinIn(Button, Pull.Up);
+    PinWatch(Button, Edge.Both);
+    Print("press the button on GP14, and let go\n");
+    bool lit = false;
+    uint shown = 0;
+    while (true) {
+        atomic {
+            while (down == lit && presses == shown) Wait();
+        }
+        if (down != lit) {
+            lit = down;
+            PinSet(Led, lit != LedLitLow);
+        }
+        if (presses != shown) {
+            shown = presses;
+            Print($"press {shown}: held {heldFor / 1000} ms\n");
+        }
+    }
+}

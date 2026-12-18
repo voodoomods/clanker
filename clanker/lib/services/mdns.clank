@@ -1,0 +1,590 @@
+// mDNS (RFC 6762): this host answers to NAME.local on its own network,
+// with no name server, and finds other hosts' .local names. With DNS-SD
+// (RFC 6763) it can also offer one service, so that a browser of services
+// lists it. Part of the network library (net.clank); a program that uses
+// it adds this file.
+//
+//     Mdns.Start("kitchen");                  // kitchen.local
+//     Mdns.Offer("_http._tcp", 80);           // optional: "kitchen" among the web servers
+//     while (true) {
+//         Net.Poll(ms);
+//         Mdns.Poll();
+//     }
+//     Mdns.Ask("printer");                    // printer.local
+//     Net.Asked a = Mdns.Answer(out uint ip); // Waiting, then Found or Failed
+//
+// Before it answers to a name, it asks three times, a quarter of a second
+// apart, whether anybody else has it; if somebody answers that they do,
+// it takes the name with -2 after it (then -3, and on), and asks again.
+// Then it says so twice, a second apart, and answers questions from then
+// on. It starts again when this host's address changes. Mdns.Name says
+// which name it has.
+//
+// What it does not: IPv6; the tie-break when two hosts ask for the same
+// name at the same moment; more than one service; answers held back and
+// sent together (every answer goes at once); a reply to an old-style
+// resolver whose link address this host doesn't know yet (it asks again,
+// and by then it is known). Packets go with a time to live of 64, where
+// the RFC asks for 255.
+
+namespace Mdns;
+
+const uint Port = 5353;
+const uint Group = 0xE00000FB;      // 224.0.0.251
+const uint TypeA = 1;
+const uint TypePtr = 12;
+const uint TypeTxt = 16;
+const uint TypeSrv = 33;
+const uint TypeAny = 255;
+const uint Flush = 0x8000;          // in a record's class: this record replaces any other of its name and type
+const uint Unicast = 0x8000;        // in a question's class: answer me, not the group
+
+// What an answer carries: these bits.
+const uint WantA = 1;
+const uint WantPtr = 2;             // the service's type to its instance
+const uint WantList = 4;            // the list of types to the service's
+const uint WantSrv = 8;
+const uint WantTxt = 16;
+
+const byte StOff = 0;
+const byte StProbing = 1;               // asking whether the name is somebody's
+const byte StAnnouncing = 2;            // saying it is this host's
+const byte StReady = 3;
+
+static int sock = -1;
+static byte state;
+static uint tries;
+static uint nextAt;
+static uint announcedFor;           // the address the name was taken for
+static uint renames;
+
+static byte[64] label;              // the name asked for, without ".local"
+static int labelCount;
+static byte[80] myName;             // the name in use: "kitchen.local", in small letters
+static int myCount;
+
+static bool offering;
+static byte[80] typeName;           // "_http._tcp.local"
+static int typeCount;
+static byte[160] instName;          // "kitchen._http._tcp.local"
+static int instCount;
+static uint offerPort;
+
+static byte askState;               // a Net.Asked, as a number
+static byte[260] askName;
+static int askCount;
+static uint askNext;
+static uint askTries;
+static uint askFound;
+
+static byte[1472] m;                // a message that arrived
+static byte[512] o;                 // one being written
+static byte[256] seen;              // a name from m, as text
+
+static uint answered;               // questions answered, as a test may count them
+static uint conflicts;
+static uint conflictsFrom;          // when the latest run of them began,
+static uint conflictsRun;           // and how many it has had
+
+// ---- names ----
+
+// The name at m[at] as text in `seen`: its parts with dots between, in
+// small letters. Where the name ends in the message (after a pointer,
+// past the pointer's two bytes). -1: it runs off the end, or its
+// pointers go round.
+static int Read(int at, int end, out int count) {
+    count = 0;
+    int c = 0;
+    int next = -1;
+    int jumps = 0;
+    if (end > m.Length) end = m.Length;
+    while (at >= 0 && at < end) {
+        int n = m[at];
+        if (n == 0) {
+            count = c;
+            return next < 0 ? at + 1 : next;
+        }
+        if (n >= 192) {
+            if (at + 1 >= end || jumps >= 16) return -1;
+            if (next < 0) next = at + 2;
+            at = (n & 63) << 8 | m[at + 1];
+            jumps++;
+            continue;
+        }
+        if (n > 63 || c < 0) return -1;
+        if (c > 0) {
+            if (c >= seen.Length) return -1;
+            seen[c] = 46;
+            c++;
+        }
+        for (int k = 1; k <= n; k++) {
+            if (at + k >= end || c >= seen.Length) return -1;
+            seen[c] = Net.Small(m[at + k]);
+            c++;
+        }
+        at += n + 1;
+    }
+    return -1;
+}
+
+// Whether the name last read is `name`.
+static bool Is(in byte[] name, int count, int seenCount) {
+    if (count != seenCount || count > seen.Length || count > name.Length) return false;
+    for (int k = 0; k < count; k++) {
+        if (seen[k] != name[k]) return false;
+    }
+    return true;
+}
+
+// A record's name, type, class and time to live; where its data's length
+// goes (the data after it). -1: no room.
+static int PutHead(int at, in byte[] name, int count, uint type, uint class, uint ttl)
+    requires 0 <= count && count <= name.Length
+{
+    at = Net.PutName(ref o, at, name, count);
+    if (at < 0 || at + 10 > o.Length) return -1;
+    Net.Put16(ref o, at, type);
+    Net.Put16(ref o, at + 2, class);
+    Net.Put32(ref o, at + 4, ttl);
+    return at + 8;
+}
+
+// The data's length, now that it is written: from `at` (where PutHead
+// said) to `end`.
+static int Close(int at, int end) {
+    if (at < 0 || end < at + 2 || at > o.Length - 2) return -1;
+    Net.Put16(ref o, at, (uint)(end - at - 2));
+    return end;
+}
+
+// Text into one of the name arrays, in small letters; how many bytes.
+static int Join(ref byte[] to, int at, in byte[] from, int count)
+    requires 0 <= count && count <= from.Length
+{
+    for (int k = 0; k < count; k++) {
+        if (at < 0 || at >= to.Length) return -1;
+        to[at] = Net.Small(from[k]);
+        at++;
+    }
+    return at;
+}
+
+// The names in use, from the label and the number of renames.
+static void Names() {
+    int lc = labelCount;
+    if (lc < 0 || lc > label.Length) lc = 0;
+    int n = Join(ref myName, 0, label, lc);
+    if (renames > 0 && n >= 0 && n + 11 < myName.Length) {
+        myName[n] = 45;             // -2, -3, ... in as many digits as it takes
+        n++;
+        uint v = renames + 1;
+        uint ten = 1;
+        while (v / ten >= 10 && ten < 1000000000) ten *= 10;
+        while (ten > 0) {
+            myName[n] = (byte)(48 + v / ten % 10);
+            n++;
+            ten /= 10;
+        }
+    }
+    int bare = n;
+    n = Join(ref myName, n, ".local", 6);
+    myCount = n < 0 ? 0 : n;
+    if (!offering || bare < 0 || bare > myName.Length) return;
+    // The instance: the same name before the type.
+    int i = Join(ref instName, 0, myName, bare);
+    int tc = typeCount;
+    if (tc < 0 || tc > typeName.Length) tc = 0;
+    if (i >= 0 && i < instName.Length) {
+        instName[i] = 46;
+        i = Join(ref instName, i + 1, typeName, tc);
+    }
+    instCount = i < 0 ? 0 : i;
+}
+
+// A label as RFC 6762 allows one for a host: 1 to 63 letters, digits and
+// hyphens (UTF-8 is allowed too, but here a name is kept plain).
+static bool Plain(in byte[] name, int count)
+    requires 0 <= count && count <= name.Length
+{
+    if (count < 1 || count > 60) return false;
+    for (int k = 0; k < count; k++) {
+        byte c = name[k];
+        if (!(c >= 48 && c <= 57) && !(c >= 65 && c <= 90) && !(c >= 97 && c <= 122) && c != 45) return false;
+    }
+    return true;
+}
+
+// ---- what a program calls ----
+
+// Takes NAME.local (`name` without ".local": up to 60 letters, digits and
+// hyphens). False: not such a name, or no UDP socket free (or port 5353
+// already open).
+static bool Start(in byte[] name) {
+    int n = Net.TextLength(name);
+    if (n > name.Length || !Plain(name, n)) return false;
+    if (sock < 0) {
+        sock = Net.UdpOpen(Port);
+        if (sock < 0) return false;
+    }
+    labelCount = Join(ref label, 0, name, n);
+    if (labelCount < 0) labelCount = 0;
+    renames = 0;
+    Names();
+    Begin();
+    return true;
+}
+
+// Offers a service: `type` as DNS-SD writes it ("_http._tcp", "_mqtt._tcp")
+// on `port`, under this host's name. False: not such a type.
+static bool Offer(in byte[] type, uint port) {
+    int n = Net.TextLength(type);
+    if (n < 6 || n > 60 || n > type.Length || type[0] != 95 || port < 1 || port > 65535) return false;
+    int t = Join(ref typeName, 0, type, n);
+    t = Join(ref typeName, t, ".local", 6);
+    if (t < 0) return false;
+    typeCount = t;
+    offerPort = port;
+    offering = true;
+    Names();
+    if (state != StOff) Begin();      // announced again, with the service
+    return true;
+}
+
+// Whether the name is this host's now: asked for and announced.
+static bool Ready() {
+    return state == StReady;
+}
+
+// The name in use, without ".local", into `to`: how many bytes.
+static int Name(ref byte[] to) {
+    int n = myCount - 6;
+    if (n < 0) n = 0;
+    if (n > to.Length) n = to.Length;
+    if (n > myName.Length) n = myName.Length;
+    for (int k = 0; k < n; k++) to[k] = myName[k];
+    return n;
+}
+
+static void Begin() {
+    state = StProbing;
+    tries = 0;
+    nextAt = Net.now + Net.Random() % 250;
+    // Fifteen conflicts within ten seconds: five seconds before each probe
+    // after (RFC 6762, 8.1), so two hosts can't fight over names at full speed.
+    if (conflictsRun >= 15) nextAt = Net.now + 5000;
+    announcedFor = Net.address;
+}
+
+// Asks the network for NAME.local's address (`name` with or without
+// ".local"). Answer says when it has come; it is asked again after 1 and
+// 2 seconds, and given up 4 seconds after that. False: not a name, or
+// mDNS isn't started.
+static bool Ask(in byte[] name) {
+    int n = Net.TextLength(name);
+    if (sock < 0 || n < 1 || n > 240 || n > name.Length) return false;
+    int a = Join(ref askName, 0, name, n);
+    if (!EndsLocal(a)) a = Join(ref askName, a, ".local", 6);
+    if (a < 0) return false;
+    askCount = a;
+    askState = (byte)Net.Asked.Waiting;
+    askTries = 0;
+    askNext = Net.now;
+    AskSend();
+    return true;
+}
+
+// Whether the name asked for ends in ".local" already.
+static bool EndsLocal(int count) {
+    if (count < 6 || count > askName.Length) return false;
+    byte[6] local;
+    Join(ref local, 0, ".local", 6);
+    for (int k = 0; k < 6; k++) {
+        if (askName[count - 6 + k] != local[k]) return false;
+    }
+    return true;
+}
+
+static Net.Asked Answer(out uint ip) {
+    ip = askState == (byte)Net.Asked.Found ? askFound : 0;
+    return (Net.Asked)askState;
+}
+
+// ---- in ----
+
+static void Poll() {
+    int s = sock;
+    if (s < 0 || s >= Net.UdpSockets) return;
+    while (Net.UdpReceive(s, ref m, out int count, out uint from, out uint fromPort)) {
+        if (count >= 12 && count <= m.Length) In(count, from, fromPort);
+    }
+    if (state != StOff && Net.address == 0) return;
+    if (state == StReady && Net.address != announcedFor) Begin();
+    if (state == StProbing && Net.Due(nextAt)) {
+        if (tries < 3) {
+            if (Probe()) tries++;
+            nextAt = Net.now + 250;
+        } else {
+            state = StAnnouncing;
+            tries = 0;
+        }
+    }
+    if (state == StAnnouncing && Net.Due(nextAt)) {
+        uint want = WantA;
+        if (offering) want |= WantPtr | WantSrv | WantTxt;
+        if (Respond(want, 0, 0, 0, 0, false)) tries++;
+        nextAt = Net.now + 1000;
+        if (tries >= 2) state = StReady;
+    }
+    if (askState == (byte)Net.Asked.Waiting && Net.Due(askNext)) {
+        if (askTries >= 3) askState = (byte)Net.Asked.Failed;
+        else AskSend();
+    }
+}
+
+static void In(int count, uint from, uint fromPort) {
+    if (count < 12 || count > m.Length) return;
+    // Only from this network (RFC 6762, 11): a question from elsewhere,
+    // come through the gateway, would be answered to any port it named,
+    // and this host would echo for whoever sends one.
+    if (Net.address == 0 || ((from ^ Net.address) & Net.mask) != 0) return;
+    uint flags = Net.Get16(m, 2);
+    int questions = (int)Net.Get16(m, 4);
+    int records = (int)Net.Get16(m, 6) + (int)Net.Get16(m, 8) + (int)Net.Get16(m, 10);
+    if ((flags & 0x7800) != 0) return;      // not a plain question or answer
+    int at = 12;
+    if ((flags & 0x8000) != 0) {
+        // Answers: somebody else's name, or what this host asked for.
+        Skip(ref at, count, questions, true);
+        for (int r = 0; r < records && at >= 0; r++) Record(ref at, count, from);
+        return;
+    }
+    if (state != StReady && state != StAnnouncing) return;
+    // Questions: which of this host's records they want.
+    uint want = 0;
+    bool unicast = false;
+    for (int q = 0; q < questions; q++) {
+        int next = Read(at, count, out int n);
+        if (next < 0 || next + 4 > count) return;
+        uint type = Net.Get16(m, next);
+        uint class = Net.Get16(m, next + 2);
+        at = next + 4;
+        if ((class & 0x7FFF) != 1 && (class & 0x7FFF) != 255) continue;
+        if ((class & Unicast) != 0) unicast = true;
+        bool any = type == TypeAny;
+        if (Is(myName, myCount, n) && (any || type == TypeA)) want |= WantA;
+        if (offering) {
+            if (Is(typeName, typeCount, n) && (any || type == TypePtr)) want |= WantPtr;
+            if (Is("_services._dns-sd._udp.local", 28, n) && (any || type == TypePtr)) want |= WantList;
+            if (Is(instName, instCount, n)) {
+                if (any || type == TypeSrv) want |= WantSrv;
+                if (any || type == TypeTxt) want |= WantTxt;
+            }
+        }
+    }
+    int asked = at;
+    // What the asker says it knows already, and for long enough, needn't be said again.
+    for (int r = 0; r < records && at >= 0 && want != 0; r++) {
+        int next = Read(at, count, out int n);
+        if (next < 0 || next + 10 > count) return;
+        uint type = Net.Get16(m, next);
+        uint ttl = Net.Get32(m, next + 4);
+        int length = (int)Net.Get16(m, next + 8);
+        at = next + 10;
+        if (at + length > count) return;
+        if (type == TypeA && length == 4 && Is(myName, myCount, n) && ttl >= 60 &&
+                Net.Get32(m, at) == Net.address) want &= ~WantA;
+        if (type == TypePtr && offering && Is(typeName, typeCount, n) && ttl >= 2250) {
+            int end = Read(at, count, out int k);
+            if (end >= 0 && Is(instName, instCount, k)) want &= ~WantPtr;
+        }
+        at += length;
+    }
+    if (want == 0) return;
+    answered++;
+    if (fromPort != Port) {
+        // An old-style resolver, asking from a port of its own: it gets an
+        // answer of its own, as from a name server.
+        Respond(want, Net.Get16(m, 0), from, fromPort, asked, true);
+    } else if (!unicast || !Respond(want, 0, from, Port, 0, false)) {
+        Respond(want, 0, 0, 0, 0, false);
+    }
+}
+
+// Past `n` questions, or records.
+static void Skip(ref int at, int count, int n, bool questions) {
+    if (count > m.Length) count = m.Length;
+    for (int k = 0; k < n && at >= 0; k++) {
+        int next = Read(at, count, out int c);
+        if (next < 0) {
+            at = -1;
+            return;
+        }
+        at = next + 4;
+        if (!questions) {
+            if (at + 6 > count) {
+                at = -1;
+                return;
+            }
+            at += 6 + (int)Net.Get16(m, at + 4);
+        }
+    }
+}
+
+// A record among answers.
+static void Record(ref int at, int count, uint from) {
+    if (count > m.Length) count = m.Length;
+    int next = Read(at, count, out int n);
+    if (next < 0 || next + 10 > count) {
+        at = -1;
+        return;
+    }
+    uint type = Net.Get16(m, next);
+    int length = (int)Net.Get16(m, next + 8);
+    int data = next + 10;
+    at = data + length;
+    if (at > count || type != TypeA || length != 4) return;
+    uint ip = Net.Get32(m, data);
+    if (askState == (byte)Net.Asked.Waiting && Is(askName, askCount, n)) {
+        askFound = ip;
+        askState = (byte)Net.Asked.Found;
+    }
+    if (state != StOff && Is(myName, myCount, n) && ip != Net.address && from != Net.address) {
+        // Somebody else has this name: another, and ask again.
+        conflicts++;
+        if (Net.now - conflictsFrom > 10000) {
+            conflictsFrom = Net.now;
+            conflictsRun = 0;
+        }
+        conflictsRun++;
+        renames++;
+        Names();
+        Begin();
+    }
+}
+
+// ---- out ----
+
+static bool Probe() {
+    int s = sock;
+    if (s < 0 || s >= Net.UdpSockets || Net.address == 0) return false;
+    Header(0, 0, 1, 0, 1, 0);
+    int at = Net.PutName(ref o, 12, myName, myCount);
+    if (at < 0 || at + 4 > o.Length) return false;
+    Net.Put16(ref o, at, TypeAny);
+    Net.Put16(ref o, at + 2, 1 | Unicast);
+    at = PutA(at + 4, 120, false);      // the record it proposes: never marked to flush (RFC 6762, 10.2)
+    if (at < 0) return false;
+    return Net.UdpSend(s, Group, Port, o, at);
+}
+
+static void Header(uint id, uint flags, uint questions, uint answers, uint authority, uint additional) {
+    Net.Put16(ref o, 0, id);
+    Net.Put16(ref o, 2, flags);
+    Net.Put16(ref o, 4, questions);
+    Net.Put16(ref o, 6, answers);
+    Net.Put16(ref o, 8, authority);
+    Net.Put16(ref o, 10, additional);
+}
+
+static int PutA(int at, uint ttl, bool flush) {
+    int d = PutHead(at, myName, myCount, TypeA, flush ? 1 | Flush : 1, ttl);
+    if (d < 0 || d + 6 > o.Length) return -1;
+    Net.Put32(ref o, d + 2, Net.address);
+    return Close(d, d + 6);
+}
+
+static int PutSrv(int at, uint ttl, bool flush) {
+    int d = PutHead(at, instName, instCount, TypeSrv, flush ? 1 | Flush : 1, ttl);
+    if (d < 0 || d + 8 > o.Length) return -1;
+    Net.Put16(ref o, d + 2, 0);     // priority
+    Net.Put16(ref o, d + 4, 0);     // weight
+    Net.Put16(ref o, d + 6, offerPort);
+    return Close(d, Net.PutName(ref o, d + 8, myName, myCount));
+}
+
+static int PutTxt(int at, uint ttl, bool flush) {
+    int d = PutHead(at, instName, instCount, TypeTxt, flush ? 1 | Flush : 1, ttl);
+    if (d < 0 || d + 3 > o.Length) return -1;
+    o[d + 2] = 0;                   // no text: one string of none
+    return Close(d, d + 3);
+}
+
+static int PutPtr(int at, in byte[] name, int count, in byte[] to, int toCount, uint ttl)
+    requires 0 <= count && count <= name.Length
+    requires 0 <= toCount && toCount <= to.Length
+{
+    int d = PutHead(at, name, count, TypePtr, 1, ttl);
+    if (d < 0) return -1;
+    return Close(d, Net.PutName(ref o, d + 2, to, toCount));
+}
+
+// An answer with the records `want` asks for, and those that go with
+// them: to the group, to `to` if it isn't 0, or (`old`) to an old-style
+// resolver, with its id and its questions (m[12 .. asked]). False: it
+// couldn't go (a unicast answer whose link address isn't known yet).
+static bool Respond(uint want, uint id, uint to, uint toPort, int asked, bool old) {
+    int s = sock;
+    if (s < 0 || s >= Net.UdpSockets || Net.address == 0 || myCount == 0) return false;
+    if (!offering) want &= WantA;
+    uint extra = 0;                 // records that go with the answers
+    if ((want & WantPtr) != 0) extra = WantSrv | WantTxt | WantA;
+    if ((want & WantSrv) != 0) extra |= WantA;
+    extra &= ~want;
+    uint brief = old ? (uint)10 : 120;      // an old-style resolver keeps answers 10 s at most
+    uint lasting = old ? (uint)10 : 4500;
+    bool flush = !old;
+    int at = 12;
+    uint questions = 0;
+    if (old) {
+        int n = asked - 12;
+        if (n < 0 || n > 400 || asked > m.Length) return false;
+        Net.Copy(ref o, 12, m, 12, n);
+        at = asked;
+        questions = Net.Get16(m, 4);
+    }
+    uint answers = 0;
+    uint more = 0;
+    for (int part = 0; part < 2; part++) {
+        uint w = part == 0 ? want : extra;
+        uint c = 0;
+        if ((w & WantList) != 0 && at >= 0) {
+            at = PutPtr(at, "_services._dns-sd._udp.local", 28, typeName, typeCount, lasting);
+            c++;
+        }
+        if ((w & WantPtr) != 0 && at >= 0) {
+            at = PutPtr(at, typeName, typeCount, instName, instCount, lasting);
+            c++;
+        }
+        if ((w & WantSrv) != 0 && at >= 0) {
+            at = PutSrv(at, brief, flush);
+            c++;
+        }
+        if ((w & WantTxt) != 0 && at >= 0) {
+            at = PutTxt(at, lasting, flush);
+            c++;
+        }
+        if ((w & WantA) != 0 && at >= 0) {
+            at = PutA(at, brief, flush);
+            c++;
+        }
+        if (part == 0) answers = c;
+        else more = c;
+    }
+    if (at < 0) return false;
+    Header(id, 0x8400, questions, answers, 0, more);    // an answer, with authority
+    if (old || to != 0) return Net.UdpSend(s, to, toPort, o, at);
+    return Net.UdpSend(s, Group, Port, o, at);
+}
+
+static void AskSend() {
+    int s = sock;
+    askNext = Net.now + (askTries < 2 ? (uint)1000 << askTries : 4000);
+    askTries++;
+    if (s < 0 || s >= Net.UdpSockets || Net.address == 0) return;
+    Header(0, 0, 1, 0, 0, 0);
+    int at = Net.PutName(ref o, 12, askName, askCount);
+    if (at < 0 || at + 4 > o.Length) return;
+    Net.Put16(ref o, at, TypeA);
+    Net.Put16(ref o, at + 2, 1);
+    Net.UdpSend(s, Group, Port, o, at + 4);
+}

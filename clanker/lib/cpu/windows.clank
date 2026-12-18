@@ -1,0 +1,431 @@
+// ---- a Windows program's own part of the library (clanker/lib/cpu/windows.clank) ----
+//
+// What Windows gives as UTF-16 and a program sees as UTF-8: the command line,
+// cut into arguments, and the console, read and written. clanker/lib/cpu/
+// windows_x86_64.ll calls these and gives the `extern` functions here their
+// bodies (kernel32's GetCommandLineW, WriteConsoleW and ReadConsoleW).
+// Output to a file or a pipe does not come here: it is written as it is,
+// the same bytes as on Linux.
+
+namespace Win;
+
+extern int CmdLength();                                 // the command line's length in UTF-16 units, 32767 at most
+extern int CmdUnit(int i);                              // its unit i
+extern long WriteUnits(int fd, in ushort[] w, int count);   // WriteConsoleW, the whole of it: 0, or -1
+extern long ReadUnits(ref ushort[] w, int most);        // ReadConsoleW: units read, or -1
+
+const int Quote = 34;
+const int Backslash = 92;
+const int Space = 32;
+const int Tab = 9;
+const int Replacement = 0xFFFD;     // what an unpaired surrogate or a byte that is not UTF-8 becomes
+
+// ---- the arguments ----
+//
+// Cut as CommandLineToArgvW (shell32) cuts them, which is what a C program's
+// argv gets from Microsoft's C library too:
+// - the program's name: to the next quote if it starts with one, else to a
+//   space or a tab; backslashes there are plain;
+// - then each argument to a space or a tab outside quotes;
+// - 2n backslashes and a quote: n backslashes, and the quote opens or
+//   closes a quoted part; 2n + 1 backslashes and a quote: n backslashes and
+//   a quote; backslashes before anything else are plain;
+// - in a quoted part, two quotes are one quote, and the part ends there
+//   (shell32's rule, measured against it; Microsoft's C library since 2008
+//   goes on with the part instead).
+// Each argument is then UTF-8. The whole command line is 32,767 units at
+// most, so its text fits in 3 bytes a unit.
+
+static byte[98304] argText;
+static int[16385] argAt;    // where argument i starts in argText; argAt[argN] is where the last ends
+static int argN;
+static int textN;
+static int high;            // a high surrogate waiting for its low half, or 0
+static bool parsed;
+
+static void PutCode(int c) {
+    if (c < 0x80) {
+        argText[textN] = (byte)c;
+        textN += 1;
+    } else if (c < 0x800) {
+        argText[textN] = (byte)(0xC0 | (c >> 6));
+        argText[textN + 1] = (byte)(0x80 | (c & 0x3F));
+        textN += 2;
+    } else if (c < 0x10000) {
+        argText[textN] = (byte)(0xE0 | (c >> 12));
+        argText[textN + 1] = (byte)(0x80 | ((c >> 6) & 0x3F));
+        argText[textN + 2] = (byte)(0x80 | (c & 0x3F));
+        textN += 3;
+    } else {
+        argText[textN] = (byte)(0xF0 | (c >> 18));
+        argText[textN + 1] = (byte)(0x80 | ((c >> 12) & 0x3F));
+        argText[textN + 2] = (byte)(0x80 | ((c >> 6) & 0x3F));
+        argText[textN + 3] = (byte)(0x80 | (c & 0x3F));
+        textN += 4;
+    }
+}
+
+static void PutUnit(int u) {
+    if (high != 0) {
+        int h = high;
+        high = 0;
+        if (u >= 0xDC00 && u <= 0xDFFF) {
+            PutCode(0x10000 + ((h - 0xD800) << 10) + (u - 0xDC00));
+            return;
+        }
+        PutCode(Replacement);
+    }
+    if (u >= 0xD800 && u <= 0xDBFF) {
+        high = u;
+    } else if (u >= 0xDC00 && u <= 0xDFFF) {
+        PutCode(Replacement);
+    } else {
+        PutCode(u);
+    }
+}
+
+static void EndArg() {
+    if (high != 0) {
+        high = 0;
+        PutCode(Replacement);
+    }
+    argN += 1;
+    argAt[argN] = textN;
+}
+
+static void Parse() {
+    parsed = true;
+    int n = CmdLength();
+    int i = 0;
+    if (n > 0 && CmdUnit(0) == Quote) {
+        i = 1;
+        while (i < n && CmdUnit(i) != Quote) {
+            PutUnit(CmdUnit(i));
+            i += 1;
+        }
+        if (i < n) {
+            i += 1;
+        }
+    } else {
+        while (i < n && CmdUnit(i) != Space && CmdUnit(i) != Tab) {
+            PutUnit(CmdUnit(i));
+            i += 1;
+        }
+    }
+    EndArg();
+    while (true) {
+        while (i < n && (CmdUnit(i) == Space || CmdUnit(i) == Tab)) {
+            i += 1;
+        }
+        if (i >= n) {
+            return;
+        }
+        bool quoted = false;
+        while (i < n) {
+            int u = CmdUnit(i);
+            if (!quoted && (u == Space || u == Tab)) {
+                break;
+            }
+            if (u == Backslash) {
+                int k = 0;
+                while (i < n && CmdUnit(i) == Backslash) {
+                    k += 1;
+                    i += 1;
+                }
+                bool quoteNext = i < n && CmdUnit(i) == Quote;
+                int plain = quoteNext ? k / 2 : k;
+                for (int j = 0; j < plain; j++) {
+                    PutUnit(Backslash);
+                }
+                if (quoteNext && k % 2 == 1) {
+                    PutUnit(Quote);
+                    i += 1;
+                }
+            } else if (u == Quote) {
+                if (quoted && i + 1 < n && CmdUnit(i + 1) == Quote) {
+                    PutUnit(Quote);
+                    i += 2;
+                    quoted = false;
+                } else {
+                    quoted = !quoted;
+                    i += 1;
+                }
+            } else {
+                PutUnit(u);
+                i += 1;
+            }
+        }
+        EndArg();
+    }
+}
+
+// How many arguments, the program's name the first.
+static int ArgCount() {
+    if (!parsed) {
+        Parse();
+    }
+    return argN;
+}
+
+// Argument i copied into `into`, as much as fits: its whole length, or -1
+// where there is none.
+static int ArgCopy(int i, ref byte[] into) {
+    if (!parsed) {
+        Parse();
+    }
+    if (i < 0 || i >= argN) {
+        return -1;
+    }
+    int at = argAt[i];
+    int length = argAt[i + 1] - at;
+    int n = length < into.Length ? length : into.Length;
+    for (int k = 0; k < n; k++) {
+        into[k] = argText[at + k];
+    }
+    return length;
+}
+
+// ---- the console, written ----
+//
+// UTF-8 made UTF-16 for WriteConsoleW, so that the text reads right
+// whatever the console's code page, which is left as it is. A character cut
+// off at the end of one write waits for the rest in the next. A byte that
+// can't begin or continue a character is written as U+FFFD.
+
+static ushort[8192] wOut;
+static int wN;
+static byte[12] carry;      // up to 3 bytes for each of fd 0 (unused), 1 and 2
+static int[3] carryN;
+
+static bool FlushUnits(int fd) {
+    if (wN == 0) {
+        return true;
+    }
+    long r = WriteUnits(fd, wOut, wN);
+    wN = 0;
+    return r == 0;
+}
+
+static bool PutOut(int fd, int u) {
+    wOut[wN] = (ushort)u;
+    wN += 1;
+    if (wN >= 8190) {
+        return FlushUnits(fd);
+    }
+    return true;
+}
+
+// The length of the character byte b begins, or 0 where b begins none.
+static int Lead(int b) {
+    if (b < 0x80) {
+        return 1;
+    }
+    if (b >= 0xC2 && b <= 0xDF) {
+        return 2;
+    }
+    if (b >= 0xE0 && b <= 0xEF) {
+        return 3;
+    }
+    if (b >= 0xF0 && b <= 0xF4) {
+        return 4;
+    }
+    return 0;
+}
+
+// Whether c may follow lead byte b as the second byte of its character.
+static bool Second(int b, int c) {
+    int least = b == 0xE0 ? 0xA0 : b == 0xF0 ? 0x90 : 0x80;
+    int most = b == 0xED ? 0x9F : b == 0xF4 ? 0x8F : 0xBF;
+    return c >= least && c <= most;
+}
+
+// Writes count bytes of s from s[start] on to the console fd is (1 or 2):
+// count, or -5 if the console refused them.
+static long ConWrite(int fd, in byte[] s, int start, int count)
+    requires fd == 1 || fd == 2
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length - start
+{
+    byte[8] b;              // the bytes of one character, the carried ones first
+    int had = carryN[fd];
+    int k = 0;              // how many of s's bytes are used
+    bool ok = true;
+    while (ok && (had > 0 || k < count)) {
+        // The next character's bytes: what was carried, then s's.
+        int got = 0;
+        while (got < had) {
+            b[got] = carry[fd * 4 + got];
+            got += 1;
+        }
+        had = 0;
+        int first = got > 0 ? (int)b[0] : (int)s[start + k];
+        if (got == 0) {
+            b[0] = s[start + k];
+            k += 1;
+            got = 1;
+        }
+        int want = Lead(first);
+        if (want == 0) {
+            ok = PutOut(fd, Replacement);
+            // The carried bytes after the first are looked at again.
+            for (int j = 1; j < got; j++) {
+                carry[fd * 4 + j - 1] = b[j];
+            }
+            had = got - 1;
+            continue;
+        }
+        bool bad = false;
+        while (got < want && k < count) {
+            int c = (int)s[start + k];
+            bool fits = got == 1 ? Second(first, c) : c >= 0x80 && c <= 0xBF;
+            if (!fits) {
+                bad = true;
+                break;
+            }
+            b[got] = s[start + k];
+            got += 1;
+            k += 1;
+        }
+        if (bad) {
+            // As much as began a character, and then a byte that does not go
+            // on with it: one U+FFFD for what began it, as Unicode advises.
+            ok = PutOut(fd, Replacement);
+            continue;
+        }
+        if (got < want) {
+            // The rest comes in the next write.
+            for (int j = 0; j < got; j++) {
+                carry[fd * 4 + j] = b[j];
+            }
+            carryN[fd] = got;
+            return FlushUnits(fd) ? (long)count : -5;
+        }
+        int code;
+        if (want == 1) {
+            code = first;
+        } else if (want == 2) {
+            code = ((first & 0x1F) << 6) | ((int)b[1] & 0x3F);
+        } else if (want == 3) {
+            code = ((first & 0x0F) << 12) | (((int)b[1] & 0x3F) << 6) | ((int)b[2] & 0x3F);
+        } else {
+            code = ((first & 0x07) << 18) | (((int)b[1] & 0x3F) << 12) | (((int)b[2] & 0x3F) << 6)
+                | ((int)b[3] & 0x3F);
+        }
+        if (code >= 0x10000) {
+            ok = PutOut(fd, 0xD800 + ((code - 0x10000) >> 10));
+            ok = ok && PutOut(fd, 0xDC00 + ((code - 0x10000) & 0x3FF));
+        } else {
+            ok = PutOut(fd, code);
+        }
+    }
+    carryN[fd] = 0;
+    ok = ok && FlushUnits(fd);
+    return ok ? (long)count : -5;
+}
+
+// ---- the console, read ----
+//
+// ReadConsoleW's UTF-16 made UTF-8. The console ends a line with "\r\n";
+// the program is given "\n", as on Linux. Ctrl+Z at the start of a line
+// ends the input, as Ctrl+D does in a Linux terminal.
+
+static ushort[4096] wIn;
+static byte[16384] cIn;
+static int cAt;
+static int cN;
+static bool inEnded;
+static bool inCR;           // a "\r" waiting to see whether "\n" comes after it
+static bool lineStart = true;
+static int inHigh;
+
+static void PutInCode(int c) {
+    if (c < 0x80) {
+        cIn[cN] = (byte)c;
+        cN += 1;
+    } else if (c < 0x800) {
+        cIn[cN] = (byte)(0xC0 | (c >> 6));
+        cIn[cN + 1] = (byte)(0x80 | (c & 0x3F));
+        cN += 2;
+    } else if (c < 0x10000) {
+        cIn[cN] = (byte)(0xE0 | (c >> 12));
+        cIn[cN + 1] = (byte)(0x80 | ((c >> 6) & 0x3F));
+        cIn[cN + 2] = (byte)(0x80 | (c & 0x3F));
+        cN += 3;
+    } else {
+        cIn[cN] = (byte)(0xF0 | (c >> 18));
+        cIn[cN + 1] = (byte)(0x80 | ((c >> 12) & 0x3F));
+        cIn[cN + 2] = (byte)(0x80 | ((c >> 6) & 0x3F));
+        cIn[cN + 3] = (byte)(0x80 | (c & 0x3F));
+        cN += 4;
+    }
+}
+
+static void PutInUnit(int u) {
+    if (inHigh != 0) {
+        int h = inHigh;
+        inHigh = 0;
+        if (u >= 0xDC00 && u <= 0xDFFF) {
+            PutInCode(0x10000 + ((h - 0xD800) << 10) + (u - 0xDC00));
+            return;
+        }
+        PutInCode(Replacement);
+    }
+    if (u >= 0xD800 && u <= 0xDBFF) {
+        inHigh = u;
+    } else if (u >= 0xDC00 && u <= 0xDFFF) {
+        PutInCode(Replacement);
+    } else {
+        PutInCode(u);
+    }
+}
+
+// Reads into s from s[start] on, at most count bytes, from the console:
+// waits for a line; how many came, 0 at the end, or -5.
+static long ConRead(ref byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length - start
+{
+    while (cAt == cN) {
+        if (inEnded) {
+            return 0;
+        }
+        long got = ReadUnits(ref wIn, 4096);
+        if (got < 0) {
+            return -5;
+        }
+        cAt = 0;
+        cN = 0;
+        if (got == 0) {
+            inEnded = true;
+            return 0;
+        }
+        for (int i = 0; i < (int)got && i < 4096; i++) {
+            int u = (int)wIn[i];
+            if (lineStart && u == 0x1A) {
+                inEnded = true;
+                break;
+            }
+            lineStart = false;
+            if (inCR) {
+                inCR = false;
+                if (u != 10) {
+                    PutInUnit(13);
+                }
+            }
+            if (u == 13) {
+                inCR = true;
+                continue;
+            }
+            if (u == 10) {
+                lineStart = true;
+            }
+            PutInUnit(u);
+        }
+    }
+    int n = cN - cAt < count ? cN - cAt : count;
+    for (int k = 0; k < n; k++) {
+        s[start + k] = cIn[cAt + k];
+    }
+    cAt += n;
+    return (long)n;
+}

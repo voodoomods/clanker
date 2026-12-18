@@ -1,0 +1,193 @@
+// ---- files on Windows (clanker/lib/cpu/files/files_windows.clank) ----
+//
+// kernel32.dll's functions, called through Native. A name goes from UTF-8 to
+// the UTF-16 Windows has, and back.
+
+namespace FileSys;
+
+using Native;
+
+const int Utf8 = 65001;
+
+static long kernel;
+static long createFile, readFile, writeFile, closeHandle, fileSize, toWide, fromWide, findFirst, findNext, findClose, getVariable;
+static ushort[4100] wide;
+static ushort[4100] wide2;
+static ushort[64] wideKind;
+static int[4] done;
+static long[4] place;               // OVERLAPPED: where in the file, in its third long
+static long[1] big;
+
+static bool Ready() {
+    if (kernel != 0) return true;
+    long k = LibOpen("kernel32.dll\0");
+    if (k == 0) return false;
+    createFile = LibFind(k, "CreateFileW\0");
+    readFile = LibFind(k, "ReadFile\0");
+    writeFile = LibFind(k, "WriteFile\0");
+    closeHandle = LibFind(k, "CloseHandle\0");
+    fileSize = LibFind(k, "GetFileSizeEx\0");
+    toWide = LibFind(k, "MultiByteToWideChar\0");
+    fromWide = LibFind(k, "WideCharToMultiByte\0");
+    findFirst = LibFind(k, "FindFirstFileW\0");
+    findNext = LibFind(k, "FindNextFileW\0");
+    findClose = LibFind(k, "FindClose\0");
+    getVariable = LibFind(k, "GetEnvironmentVariableW\0");
+    if (createFile == 0 || readFile == 0 || writeFile == 0 || closeHandle == 0 || fileSize == 0 || toWide == 0 || fromWide == 0
+        || findFirst == 0 || findNext == 0 || findClose == 0 || getVariable == 0) return false;
+    kernel = k;
+    return true;
+}
+
+// A name as Windows has it, with a 0 at its end: how many units, 0 when it can't be (too long, not a name).
+static int Wide(in byte[] s, int at, int n, ref ushort[] to) {
+    if (n <= 0 || n > 4000 || !Ready() || !Files.Inside(s, at, n)) return 0;
+    for (int i = 0; i < n; i++) {
+        if (s[at + i] == 0) return 0;
+    }
+    int got = (int)LibCall(toWide, Utf8, 0, PlaceOf(s) + (long)at, (long)n, PlaceOfShorts(to), (long)(to.Length - 8), 0, 0, 0, 0, 0, 0);
+    if (got <= 0 || got >= to.Length) return 0;
+    to[got] = 0;
+    return got;
+}
+
+// n units of `from`'s as UTF-8, at the start of `to`: how many bytes, or -1 when they don't fit.
+static int Narrow(long from, int n, ref byte[] to) {
+    if (n <= 0 || to.Length == 0) return n == 0 ? 0 : -1;
+    int got = (int)LibCall(fromWide, Utf8, 0, from, (long)n, PlaceOf(to), (long)to.Length, 0, 0, 0, 0, 0, 0);
+    return got > 0 ? got : -1;
+}
+
+static long OpenRead(in byte[] path, int at, int n) {
+    if (Wide(path, at, n, ref wide) == 0) return -1;
+    // GENERIC_READ; shared with whoever reads, writes or deletes it; OPEN_EXISTING
+    return LibCall(createFile, PlaceOfShorts(wide), 0x80000000L, 7, 0, 3, 128, 0, 0, 0, 0, 0, 0);
+}
+
+static long OpenWrite(in byte[] path, int at, int n) {
+    if (Wide(path, at, n, ref wide) == 0) return -1;
+    // GENERIC_WRITE; shared with whoever reads it; CREATE_ALWAYS
+    return LibCall(createFile, PlaceOfShorts(wide), 0x40000000L, 1, 0, 2, 128, 0, 0, 0, 0, 0, 0);
+}
+
+static void Shut(long file) { LibCall(closeHandle, file, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0); }
+
+static long SizeOf(long file) {
+    big[0] = 0;
+    int ok = (int)LibCall(fileSize, file, PlaceOfLongs(big), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    return ok != 0 ? big[0] : -1;
+}
+
+static int ReadAt(long file, long from, ref byte[] into, int at, int count) {
+    place[0] = 0;
+    place[1] = 0;
+    place[2] = from;
+    place[3] = 0;
+    done[0] = 0;
+    int ok = (int)LibCall(readFile, file, PlaceOf(into) + (long)at, (long)count, PlaceOfInts(done), PlaceOfLongs(place), 0, 0, 0, 0, 0, 0, 0);
+    // Past the file's end it fails with nothing read, and so does a true failure: the size says which.
+    if (ok == 0) return from >= SizeOf(file) ? 0 : -1;
+    return Clamp0(done[0], count);
+}
+
+static int Append(long file, in byte[] from, int at, int count) {
+    done[0] = 0;
+    int ok = (int)LibCall(writeFile, file, PlaceOf(from) + (long)at, (long)count, PlaceOfInts(done), 0, 0, 0, 0, 0, 0, 0, 0);
+    return ok == 0 ? -1 : Clamp0(done[0], count);
+}
+
+static int Clamp0(int v, int most) { return v < 0 ? 0 : v > most ? most : v; }
+
+// ---- a folder ----
+
+static int[160] found;              // WIN32_FIND_DATAW: its first int the attributes, the name from byte 44 on
+static long search;
+static bool held;                   // `found` has one not yet given
+
+static bool ListStart(in byte[] folder, int at, int n) {
+    int w = Wide(folder, at, n, ref wide);
+    if (w == 0 || w > 4090) return false;
+    if (wide[w - 1] != 92 && wide[w - 1] != 47) {      // a backslash or a slash is there already
+        wide[w] = 92;
+        w++;
+    }
+    wide[w] = 42;                   // *
+    wide[w + 1] = 0;
+    search = LibCall(findFirst, PlaceOfShorts(wide), PlaceOfInts(found), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    held = search != -1;
+    return held;
+}
+
+static int ListNext(ref byte[] name, out bool folder) {
+    folder = false;
+    if (!held && (int)LibCall(findNext, search, PlaceOfInts(found), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) == 0) return 0;
+    held = false;
+    folder = (found[0] & 16) != 0;
+    int n = 0;
+    while (n < 260) {
+        int two = found[11 + n / 2];
+        int unit = (n & 1) == 0 ? two & 0xFFFF : (two >> 16) & 0xFFFF;
+        if (unit == 0) break;
+        n++;
+    }
+    if (n == 0) return -1;
+    return Narrow(PlaceOfInts(found) + 44L, n, ref name);
+}
+
+static void ListEnd() {
+    if (search != -1) LibCall(findClose, search, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    search = -1;
+    held = false;
+}
+
+static int HomeFolder(ref byte[] path) {
+    if (Wide("USERPROFILE", 0, 11, ref wide2) == 0) return 0;
+    int n = (int)LibCall(getVariable, PlaceOfShorts(wide2), PlaceOfShorts(wide), 4000, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    return n <= 0 || n >= 4000 ? 0 : Narrow(PlaceOfShorts(wide), n, ref path);
+}
+
+// ---- the window to choose a file ----
+
+static long[19] ask;                // OPENFILENAMEW
+static ushort[128] askTitle;
+
+static int AskFile(in byte[] title, in byte[] kind, in byte[] ending, ref byte[] path) {
+    if (!Ready()) return 0;
+    long dialogs = LibOpen("comdlg32.dll\0");
+    long user = LibOpen("user32.dll\0");
+    long open = dialogs == 0 ? 0L : LibFind(dialogs, "GetOpenFileNameW\0");
+    if (open == 0 || user == 0) return 0;
+    long active = LibFind(user, "GetActiveWindow\0");
+    // the list of kinds: "Models\0*.gguf\0\0"
+    int at = 0;
+    for (int i = 0; i < kind.Length && i < 30 && kind[i] != 0; i++) {
+        wideKind[at] = (ushort)kind[i];
+        at++;
+    }
+    wideKind[at] = 0;
+    wideKind[at + 1] = 42;
+    wideKind[at + 2] = 46;
+    at += 3;
+    for (int i = 0; i < ending.Length && i < 20 && ending[i] != 0; i++) {
+        wideKind[at] = (ushort)ending[i];
+        at++;
+    }
+    wideKind[at] = 0;
+    wideKind[at + 1] = 0;
+    Wide(title, 0, Min(title.Length, 100), ref askTitle);
+    for (int i = 0; i < 19; i++) ask[i] = 0;
+    wide[0] = 0;
+    ask[0] = 152;
+    ask[1] = active == 0 ? 0L : LibCall(active, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    ask[3] = PlaceOfShorts(wideKind);
+    ask[5] = 1L << 32;              // nFilterIndex
+    ask[6] = PlaceOfShorts(wide);
+    ask[7] = 4000;
+    ask[11] = PlaceOfShorts(askTitle);
+    ask[12] = 0x8180C;              // an Explorer window; the file and its folder must be there; the program's folder stays
+    int ok = (int)LibCall(open, PlaceOfLongs(ask), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    if (ok == 0) return 0;
+    int n = 0;
+    while (n < 4000 && wide[n] != 0) n++;
+    return Narrow(PlaceOfShorts(wide), n, ref path);
+}

@@ -1,0 +1,63 @@
+// The external RAM: 4 MB in the XIAO's PSRAM, written and read back, and
+// a camera frame's worth copied out of it and into it, each timed.
+//
+//     clanker build examples/mcu/xiao-esp32s3/psram.clank --board xiao-esp32s3-sense --elf psram.elf
+//
+// The XIAO's ESP32-S3 has 8 MB of PSRAM in its package, far more than
+// its own RAM. `[External]` puts an array in the PSRAM. When a program
+// has one, the library sets the PSRAM up before Main (at 80 MHz, as
+// ESP-IDF does) and the startup code zeroes the array, as it does the
+// rest of RAM. Past that, the array is an ordinary array: its indexes are
+// checked the same way.
+//
+// The processor reaches the PSRAM through its data cache, so reading in
+// order is quick and writing slower. The four loops are the ones
+// the benchmark measured against ESP-IDF on this board (there, in
+// processor cycles: 35.1 MB/s writing, 60.6 reading, 59.5 copying the
+// frame out and 40.1 copying it in). Here Micros times them, in
+// microseconds, and MB is a million bytes. A frame is a 240x240 picture
+// of two bytes a pixel, 115,200 bytes.
+//
+// The program prints its numbers every few seconds, because what it
+// prints before a terminal has the USB port open is lost.
+
+const int Words = 1048576;          // 4 MB
+const int FrameWords = 28800;       // 115,200 bytes
+
+[External] static uint[Words] big;  // in the PSRAM
+static uint[FrameWords] frame;      // in the chip's RAM
+
+// "N MB/s", to a tenth, for so many bytes in so many microseconds.
+static void Speed(string what, int bytes, uint us) {
+    if (us == 0) us = 1;
+    uint tenths = (uint)((ulong)bytes * 10 / us);
+    Print($"{what}: {us} us, {tenths / 10}.{tenths % 10} MB/s\n");
+}
+
+void Main() {
+    while (true) {
+        Print($"PSRAM: {ExternalSize() >> 20} MB\n");
+
+        uint t = Micros();
+        for (int i = 0; i < Words; i++) big[i] = (uint)i;
+        Speed("write 4 MB", Words * 4, Micros() - t);
+
+        t = Micros();
+        uint sum = 0;
+        for (int i = 0; i < Words; i++) sum += big[i];
+        Speed("read 4 MB", Words * 4, Micros() - t);
+
+        t = Micros();
+        for (int i = 0; i < FrameWords; i++) frame[i] = big[i];
+        Speed("a frame out of PSRAM", FrameWords * 4, Micros() - t);
+
+        t = Micros();
+        for (int i = 0; i < FrameWords; i++) big[Words - FrameWords + i] = frame[i];
+        Speed("a frame into PSRAM", FrameWords * 4, Micros() - t);
+
+        // 0 + 1 + ... + (Words - 1), in 32 bits: what was written came back.
+        uint want = (uint)((ulong)Words * (ulong)(Words - 1) / 2);
+        Print($"{(sum == want ? "read back right" : "READ BACK WRONG")}\n\n");
+        DelayMs(3000);
+    }
+}

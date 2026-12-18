@@ -1,0 +1,27 @@
+// The smallest window: a line of text and a button that closes it.
+//
+//     clanker cpu build examples/cpu/gui/hello.clank -o hello          (or -o hello.exe)
+//
+// With any argument it runs off the screen and prints its picture (PPM).
+
+using Gui;
+
+static void Ui() {
+    Heading("Hello");
+    Label("This window is drawn by Clanker, with no C library.");
+    if (Button("Close")) Close();
+}
+
+void Main() {
+    if (Args() > 1) {
+        OpenHidden(360, 140);
+        while (Frame()) Ui();
+        PrintPicture();
+        return;
+    }
+    if (!Open("Hello", 360, 140)) {
+        Print("no display\n");
+        Exit(1);
+    }
+    while (Frame()) Ui();
+}

@@ -1,0 +1,91 @@
+// A drawing canvas: hold the mouse button down and draw. The strokes are kept
+// in a fixed array of 4096 points; past that, new points are dropped (the
+// Clear button empties it).
+//
+//     clanker cpu build examples/cpu/gui/canvas.clank -o canvas        (or -o canvas.exe)
+
+using Gui;
+
+const int Most = 4096;
+static int[4096] xs;
+static int[4096] ys;
+static bool[4096] joined;        // drawn from the point before it
+static byte[4096] inks;
+static byte[4096] widths;
+static int points;
+static int colour;
+static int width = 4;
+static bool wasHeld;
+
+static uint Ink(int c) {
+    if (c == 1) return 0xFFE5484Du;
+    if (c == 2) return 0xFF3BE07Eu;
+    if (c == 3) return 0xFF3D8BFFu;
+    return 0xFFF4F6F8u;
+}
+
+static void Add(int x, int y, bool join) {
+    if (points >= Most) return;
+    xs[points] = x;
+    ys[points] = y;
+    joined[points] = join;
+    inks[points] = (byte)colour;
+    widths[points] = (byte)width;
+    points++;
+}
+
+static void Ui() {
+    Row(4);
+    Radio("White", ref colour, 0);
+    Radio("Red", ref colour, 1);
+    Radio("Green", ref colour, 2);
+    Radio("Blue", ref colour, 3);
+    Row(2);
+    Slider("Width", ref width, 1, 20);
+    if (Button("Clear")) points = 0;
+    Canvas(Width() - 32, Height() - 130);
+    Rect(0, 0, Width() - 32, Height() - 130, 0xFF15181Cu);
+    if (MouseHeld()) {
+        Add(MouseX(), MouseY(), wasHeld);
+        wasHeld = true;
+    } else {
+        wasHeld = false;
+    }
+    for (int i = 0; i < points; i++) {
+        uint c = Ink(inks[i]);
+        if (joined[i] && i > 0) Line(xs[i - 1], ys[i - 1], xs[i], ys[i], widths[i], c);
+        else Circle(xs[i], ys[i], widths[i] / 2 + 1, c);
+    }
+}
+
+void Main() {
+    if (Args() > 1) {
+        OpenHidden(480, 400);
+        while (Frame()) Ui();
+        // a drawn spiral, as if by hand
+        int cx = 240;
+        int cy = 250;
+        SendDown(cx, cy);
+        while (Frame()) Ui();
+        for (int t = 0; t < 120; t++) {
+            // a step of a square spiral, so no sine table is needed here
+            int side = (t / 10) % 4;
+            if (side == 0) cx += 3;
+            else if (side == 1) cy += 3;
+            else if (side == 2) cx -= 3;
+            else cy -= 3;
+            if (t % 40 == 39) { cx += 6; cy -= 6; }
+            SendMove(cx, cy);
+            while (Frame()) Ui();
+        }
+        SendUp(cx, cy);
+        while (Frame()) Ui();
+        PrintPicture();
+        return;
+    }
+    if (!Open("Canvas", 480, 400)) {
+        Print("no display\n");
+        Exit(1);
+    }
+    while (Frame()) Ui();
+}

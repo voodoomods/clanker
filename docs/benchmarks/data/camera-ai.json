@@ -1,0 +1,1990 @@
+{
+  "area": "camera-ai",
+  "title": "External RAM, camera and AI",
+  "intro": "External PSRAM speed against ESP-IDF on the XIAO ESP32-S3 Sense and an ESP32 WROVER, the OV3660 camera's frame rates and the processor left free against ESP-IDF's esp32-camera, and int8 inference against Espressif's ESP-DL on the same model files.",
+  "groups": [
+    {
+      "id": "psram-write",
+      "title": "PSRAM: Writing PSRAM a word at a time",
+      "metric": "MB/s (10^6 bytes)",
+      "unit": "MB/s",
+      "better": "higher",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "espidf",
+          "name": "ESP-IDF 6.1",
+          "kind": "c"
+        }
+      ],
+      "rows": [
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 35.1,
+              "shown": "35.1",
+              "quote": "| Write 4 MB | **35.1 MB/s** (28,704,675) | 35.0 (28,764,275) | 35.0 |"
+            },
+            "espidf": {
+              "v": 35,
+              "shown": "35.0",
+              "quote": "| Write 4 MB | **35.1 MB/s** (28,704,675) | 35.0 (28,764,275) | 35.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": "clanker's -O2 and -Os are one column in the write-up: the same within 5 cycles."
+        },
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 35.1,
+              "shown": "35.1",
+              "quote": "| Write 4 MB | **35.1 MB/s** (28,704,675) | 35.0 (28,764,275) | 35.0 |"
+            },
+            "espidf": {
+              "v": 35,
+              "shown": "35.0",
+              "quote": "| Write 4 MB | **35.1 MB/s** (28,704,675) | 35.0 (28,764,275) | 35.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": "clanker's -O2 and -Os are one column in the write-up: the same within 5 cycles."
+        },
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 18.6,
+              "shown": "18.6",
+              "quote": "| Write 4 MB | **18.6 MB/s** | 18.5 |"
+            },
+            "espidf": {
+              "v": 18.5,
+              "shown": "18.5",
+              "quote": "| Write 4 MB | **18.6 MB/s** | 18.5 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ESP32 WROVER, quad PSRAM at 40 MHz, -O2",
+          "board": "esp32",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 7.66,
+              "shown": "7.66",
+              "quote": "| Write 2 MB | **7.66 MB/s** (65,667,076) | 7.46 (67,490,122) | 7.52 (66,933,174) |"
+            },
+            "espidf": {
+              "v": 7.46,
+              "shown": "7.46",
+              "quote": "| Write 2 MB | **7.66 MB/s** (65,667,076) | 7.46 (67,490,122) | 7.52 (66,933,174) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": "On the WROVER the loops run on 2 MB, the most ESP-IDF's heap has in one piece. clanker's -O2 and -Os are one column: the same within 7 cycles."
+        },
+        {
+          "label": "ESP32 WROVER, quad PSRAM at 40 MHz, -Os",
+          "board": "esp32",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 7.66,
+              "shown": "7.66",
+              "quote": "| Write 2 MB | **7.66 MB/s** (65,667,076) | 7.46 (67,490,122) | 7.52 (66,933,174) |"
+            },
+            "espidf": {
+              "v": 7.52,
+              "shown": "7.52",
+              "quote": "| Write 2 MB | **7.66 MB/s** (65,667,076) | 7.46 (67,490,122) | 7.52 (66,933,174) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": "On the WROVER the loops run on 2 MB, the most ESP-IDF's heap has in one piece. clanker's -O2 and -Os are one column: the same within 7 cycles."
+        }
+      ],
+      "caveat": "The PSRAM sets the speed, not the code: the sides are within 2% on the S3 and 6% on the WROVER. Best of three runs; the data cache set alike on both sides. Both compile the frame copy into a call to memcpy."
+    },
+    {
+      "id": "psram-read",
+      "title": "PSRAM: Reading PSRAM back and adding it up",
+      "metric": "MB/s (10^6 bytes)",
+      "unit": "MB/s",
+      "better": "higher",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "espidf",
+          "name": "ESP-IDF 6.1",
+          "kind": "c"
+        }
+      ],
+      "rows": [
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 60.6,
+              "shown": "60.6",
+              "quote": "| Read 4 MB | **60.6 MB/s** (16,610,405) | 60.3 (16,703,951) | 60.3 |"
+            },
+            "espidf": {
+              "v": 60.3,
+              "shown": "60.3",
+              "quote": "| Read 4 MB | **60.6 MB/s** (16,610,405) | 60.3 (16,703,951) | 60.3 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": "clanker's -O2 and -Os are one column in the write-up: the same within 5 cycles."
+        },
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 60.6,
+              "shown": "60.6",
+              "quote": "| Read 4 MB | **60.6 MB/s** (16,610,405) | 60.3 (16,703,951) | 60.3 |"
+            },
+            "espidf": {
+              "v": 60.3,
+              "shown": "60.3",
+              "quote": "| Read 4 MB | **60.6 MB/s** (16,610,405) | 60.3 (16,703,951) | 60.3 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": "clanker's -O2 and -Os are one column in the write-up: the same within 5 cycles."
+        },
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 33.5,
+              "shown": "33.5",
+              "quote": "| Read 4 MB | **33.5 MB/s** | 33.3 |"
+            },
+            "espidf": {
+              "v": 33.3,
+              "shown": "33.3",
+              "quote": "| Read 4 MB | **33.5 MB/s** | 33.3 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ESP32 WROVER, quad PSRAM at 40 MHz, -O2",
+          "board": "esp32",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 14.18,
+              "shown": "14.18",
+              "quote": "| Read 2 MB | **14.18 MB/s** (35,487,756) | 13.69 (36,763,751) | 13.89 (36,228,370) |"
+            },
+            "espidf": {
+              "v": 13.69,
+              "shown": "13.69",
+              "quote": "| Read 2 MB | **14.18 MB/s** (35,487,756) | 13.69 (36,763,751) | 13.89 (36,228,370) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": "On the WROVER the loops run on 2 MB, the most ESP-IDF's heap has in one piece. clanker's -O2 and -Os are one column: the same within 7 cycles."
+        },
+        {
+          "label": "ESP32 WROVER, quad PSRAM at 40 MHz, -Os",
+          "board": "esp32",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 14.18,
+              "shown": "14.18",
+              "quote": "| Read 2 MB | **14.18 MB/s** (35,487,756) | 13.69 (36,763,751) | 13.89 (36,228,370) |"
+            },
+            "espidf": {
+              "v": 13.89,
+              "shown": "13.89",
+              "quote": "| Read 2 MB | **14.18 MB/s** (35,487,756) | 13.69 (36,763,751) | 13.89 (36,228,370) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": "On the WROVER the loops run on 2 MB, the most ESP-IDF's heap has in one piece. clanker's -O2 and -Os are one column: the same within 7 cycles."
+        }
+      ],
+      "caveat": "The PSRAM sets the speed, not the code: the sides are within 2% on the S3 and 6% on the WROVER. Best of three runs; the data cache set alike on both sides. Both compile the frame copy into a call to memcpy."
+    },
+    {
+      "id": "psram-frame-out",
+      "title": "PSRAM: A 240x240 RGB565 frame copied out of PSRAM",
+      "metric": "MB/s (10^6 bytes)",
+      "unit": "MB/s",
+      "better": "higher",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "espidf",
+          "name": "ESP-IDF 6.1",
+          "kind": "c"
+        }
+      ],
+      "rows": [
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 59.5,
+              "shown": "59.5",
+              "quote": "| Frame out of PSRAM | 59.5 MB/s (464,448) | **60.6** (456,437) | 55.3 (499,697) |"
+            },
+            "espidf": {
+              "v": 60.6,
+              "shown": "60.6",
+              "quote": "| Frame out of PSRAM | 59.5 MB/s (464,448) | **60.6** (456,437) | 55.3 (499,697) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": "clanker's -O2 and -Os are one column in the write-up: the same within 5 cycles."
+        },
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 59.5,
+              "shown": "59.5",
+              "quote": "| Frame out of PSRAM | 59.5 MB/s (464,448) | **60.6** (456,437) | 55.3 (499,697) |"
+            },
+            "espidf": {
+              "v": 55.3,
+              "shown": "55.3",
+              "quote": "| Frame out of PSRAM | 59.5 MB/s (464,448) | **60.6** (456,437) | 55.3 (499,697) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": "clanker's -O2 and -Os are one column in the write-up: the same within 5 cycles."
+        },
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 33.2,
+              "shown": "33.2",
+              "quote": "| Frame out of PSRAM | 33.2 MB/s (831,647) | **33.5** (824,879) |"
+            },
+            "espidf": {
+              "v": 33.5,
+              "shown": "33.5",
+              "quote": "| Frame out of PSRAM | 33.2 MB/s (831,647) | **33.5** (824,879) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ESP32 WROVER, quad PSRAM at 40 MHz, -O2",
+          "board": "esp32",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 14.71,
+              "shown": "14.71",
+              "quote": "| Frame out of PSRAM | **14.71 MB/s** (1,879,252) | 13.89 (1,989,823) | 13.12 (2,107,827) |"
+            },
+            "espidf": {
+              "v": 13.89,
+              "shown": "13.89",
+              "quote": "| Frame out of PSRAM | **14.71 MB/s** (1,879,252) | 13.89 (1,989,823) | 13.12 (2,107,827) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": "On the WROVER the loops run on 2 MB, the most ESP-IDF's heap has in one piece. clanker's -O2 and -Os are one column: the same within 7 cycles."
+        },
+        {
+          "label": "ESP32 WROVER, quad PSRAM at 40 MHz, -Os",
+          "board": "esp32",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 14.71,
+              "shown": "14.71",
+              "quote": "| Frame out of PSRAM | **14.71 MB/s** (1,879,252) | 13.89 (1,989,823) | 13.12 (2,107,827) |"
+            },
+            "espidf": {
+              "v": 13.12,
+              "shown": "13.12",
+              "quote": "| Frame out of PSRAM | **14.71 MB/s** (1,879,252) | 13.89 (1,989,823) | 13.12 (2,107,827) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": "On the WROVER the loops run on 2 MB, the most ESP-IDF's heap has in one piece. clanker's -O2 and -Os are one column: the same within 7 cycles."
+        }
+      ],
+      "caveat": "The PSRAM sets the speed, not the code: the sides are within 2% on the S3 and 6% on the WROVER. Best of three runs; the data cache set alike on both sides. Both compile the frame copy into a call to memcpy."
+    },
+    {
+      "id": "psram-frame-in",
+      "title": "PSRAM: A 240x240 RGB565 frame copied into PSRAM",
+      "metric": "MB/s (10^6 bytes)",
+      "unit": "MB/s",
+      "better": "higher",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "espidf",
+          "name": "ESP-IDF 6.1",
+          "kind": "c"
+        }
+      ],
+      "rows": [
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 40.1,
+              "shown": "40.1",
+              "quote": "| Frame into PSRAM | **40.1 MB/s** (690,045) | 39.7 (697,094) | 39.7 |"
+            },
+            "espidf": {
+              "v": 39.7,
+              "shown": "39.7",
+              "quote": "| Frame into PSRAM | **40.1 MB/s** (690,045) | 39.7 (697,094) | 39.7 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": "clanker's -O2 and -Os are one column in the write-up: the same within 5 cycles."
+        },
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 40.1,
+              "shown": "40.1",
+              "quote": "| Frame into PSRAM | **40.1 MB/s** (690,045) | 39.7 (697,094) | 39.7 |"
+            },
+            "espidf": {
+              "v": 39.7,
+              "shown": "39.7",
+              "quote": "| Frame into PSRAM | **40.1 MB/s** (690,045) | 39.7 (697,094) | 39.7 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": "clanker's -O2 and -Os are one column in the write-up: the same within 5 cycles."
+        },
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 21.3,
+              "shown": "21.3",
+              "quote": "| Frame into PSRAM | **21.3 MB/s** | 21.2 |"
+            },
+            "espidf": {
+              "v": 21.2,
+              "shown": "21.2",
+              "quote": "| Frame into PSRAM | **21.3 MB/s** | 21.2 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ESP32 WROVER, quad PSRAM at 40 MHz, -O2",
+          "board": "esp32",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 8.81,
+              "shown": "8.81",
+              "quote": "| Frame into PSRAM | **8.81 MB/s** (3,137,327) | 8.71 (3,176,049) | 8.81 (3,139,373) |"
+            },
+            "espidf": {
+              "v": 8.71,
+              "shown": "8.71",
+              "quote": "| Frame into PSRAM | **8.81 MB/s** (3,137,327) | 8.71 (3,176,049) | 8.81 (3,139,373) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": "On the WROVER the loops run on 2 MB, the most ESP-IDF's heap has in one piece. clanker's -O2 and -Os are one column: the same within 7 cycles."
+        },
+        {
+          "label": "ESP32 WROVER, quad PSRAM at 40 MHz, -Os",
+          "board": "esp32",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 8.81,
+              "shown": "8.81",
+              "quote": "| Frame into PSRAM | **8.81 MB/s** (3,137,327) | 8.71 (3,176,049) | 8.81 (3,139,373) |"
+            },
+            "espidf": {
+              "v": 8.81,
+              "shown": "8.81",
+              "quote": "| Frame into PSRAM | **8.81 MB/s** (3,137,327) | 8.71 (3,176,049) | 8.81 (3,139,373) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": "On the WROVER the loops run on 2 MB, the most ESP-IDF's heap has in one piece. clanker's -O2 and -Os are one column: the same within 7 cycles."
+        }
+      ],
+      "caveat": "The PSRAM sets the speed, not the code: the sides are within 2% on the S3 and 6% on the WROVER. Best of three runs; the data cache set alike on both sides. Both compile the frame copy into a call to memcpy."
+    },
+    {
+      "id": "psram-miss",
+      "title": "PSRAM: A read the cache misses",
+      "metric": "nanoseconds",
+      "unit": "ns",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "espidf",
+          "name": "ESP-IDF 6.1",
+          "kind": "c"
+        }
+      ],
+      "rows": [
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 514,
+              "shown": "514",
+              "quote": "| A read the cache misses | **514 ns** (123.4 cycles) | 518 ns (124.4) | 519 ns |"
+            },
+            "espidf": {
+              "v": 518,
+              "shown": "518",
+              "quote": "| A read the cache misses | **514 ns** (123.4 cycles) | 518 ns (124.4) | 519 ns |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": "clanker's -O2 and -Os are one column in the write-up: the same within 5 cycles."
+        },
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 514,
+              "shown": "514",
+              "quote": "| A read the cache misses | **514 ns** (123.4 cycles) | 518 ns (124.4) | 519 ns |"
+            },
+            "espidf": {
+              "v": 519,
+              "shown": "519",
+              "quote": "| A read the cache misses | **514 ns** (123.4 cycles) | 518 ns (124.4) | 519 ns |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": "clanker's -O2 and -Os are one column in the write-up: the same within 5 cycles."
+        },
+        {
+          "label": "XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 939,
+              "shown": "939",
+              "quote": "| A read the cache misses | **939 ns** | 945 ns |"
+            },
+            "espidf": {
+              "v": 945,
+              "shown": "945",
+              "quote": "| A read the cache misses | **939 ns** | 945 ns |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ESP32 WROVER, quad PSRAM at 40 MHz, -O2",
+          "board": "esp32",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 2175,
+              "shown": "2,175",
+              "quote": "| A read the cache misses | **2,175 ns** (522.0 cycles) | 2,210 ns (530.5) | 2,183 ns (523.9) |"
+            },
+            "espidf": {
+              "v": 2210,
+              "shown": "2,210",
+              "quote": "| A read the cache misses | **2,175 ns** (522.0 cycles) | 2,210 ns (530.5) | 2,183 ns (523.9) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": "On the WROVER the loops run on 2 MB, the most ESP-IDF's heap has in one piece. clanker's -O2 and -Os are one column: the same within 7 cycles."
+        },
+        {
+          "label": "ESP32 WROVER, quad PSRAM at 40 MHz, -Os",
+          "board": "esp32",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 2175,
+              "shown": "2,175",
+              "quote": "| A read the cache misses | **2,175 ns** (522.0 cycles) | 2,210 ns (530.5) | 2,183 ns (523.9) |"
+            },
+            "espidf": {
+              "v": 2183,
+              "shown": "2,183",
+              "quote": "| A read the cache misses | **2,175 ns** (522.0 cycles) | 2,210 ns (530.5) | 2,183 ns (523.9) |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": "On the WROVER the loops run on 2 MB, the most ESP-IDF's heap has in one piece. clanker's -O2 and -Os are one column: the same within 7 cycles."
+        }
+      ],
+      "caveat": "The PSRAM sets the speed, not the code: the sides are within 2% on the S3 and 6% on the WROVER. Best of three runs; the data cache set alike on both sides. Both compile the frame copy into a call to memcpy."
+    },
+    {
+      "id": "camera-fps",
+      "title": "Camera: frames a second (OV3660 on the XIAO ESP32-S3 Sense)",
+      "metric": "frames a second, 60 timed after five thrown away",
+      "unit": "fps",
+      "better": "higher",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "espidf",
+          "name": "ESP-IDF 6.1 with esp32-camera 2.2.0",
+          "kind": "c"
+        }
+      ],
+      "rows": [
+        {
+          "label": "JPEG 320×240, built for speed, round 1",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |"
+            },
+            "espidf": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 320×240, built for speed, round 2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |"
+            },
+            "espidf": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 320×240, built for speed, round 3",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |"
+            },
+            "espidf": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 320×240, built for size, round 1",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |"
+            },
+            "espidf": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 320×240, built for size, round 2",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |"
+            },
+            "espidf": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 320×240, built for size, round 3",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |"
+            },
+            "espidf": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 640×480, built for speed, round 1",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |"
+            },
+            "espidf": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 640×480, built for speed, round 2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |"
+            },
+            "espidf": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 640×480, built for speed, round 3",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |"
+            },
+            "espidf": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 640×480, built for size, round 1",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |"
+            },
+            "espidf": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 640×480, built for size, round 2",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |"
+            },
+            "espidf": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 640×480, built for size, round 3",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 13.8,
+              "shown": "13.8",
+              "quote": "| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |"
+            },
+            "espidf": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 800×600, built for speed, round 1",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 11.7,
+              "shown": "11.7",
+              "quote": "| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |"
+            },
+            "espidf": {
+              "v": 20.8,
+              "shown": "20.8",
+              "quote": "| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 800×600, built for speed, round 2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 27.8,
+              "shown": "27.8",
+              "quote": "| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |"
+            },
+            "espidf": {
+              "v": 26.9,
+              "shown": "26.9",
+              "quote": "| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 800×600, built for speed, round 3",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 24.5,
+              "shown": "24.5",
+              "quote": "| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |"
+            },
+            "espidf": {
+              "v": 25.6,
+              "shown": "25.6",
+              "quote": "| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 800×600, built for size, round 1",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 19.4,
+              "shown": "19.4",
+              "quote": "| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |"
+            },
+            "espidf": {
+              "v": 15,
+              "shown": "15.0",
+              "quote": "| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 800×600, built for size, round 2",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 14.6,
+              "shown": "14.6",
+              "quote": "| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |"
+            },
+            "espidf": {
+              "v": 23.1,
+              "shown": "23.1",
+              "quote": "| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 800×600, built for size, round 3",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 11.6,
+              "shown": "11.6",
+              "quote": "| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |"
+            },
+            "espidf": {
+              "v": 21.9,
+              "shown": "21.9",
+              "quote": "| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 1600×1200, built for speed, round 1",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 13.9,
+              "shown": "13.9",
+              "quote": "| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |"
+            },
+            "espidf": {
+              "v": 13.9,
+              "shown": "13.9",
+              "quote": "| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 1600×1200, built for speed, round 2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 13.9,
+              "shown": "13.9",
+              "quote": "| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |"
+            },
+            "espidf": {
+              "v": 13.9,
+              "shown": "13.9",
+              "quote": "| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 1600×1200, built for speed, round 3",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 13.9,
+              "shown": "13.9",
+              "quote": "| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |"
+            },
+            "espidf": {
+              "v": 13.9,
+              "shown": "13.9",
+              "quote": "| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 1600×1200, built for size, round 1",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 13.9,
+              "shown": "13.9",
+              "quote": "| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |"
+            },
+            "espidf": {
+              "v": 13.9,
+              "shown": "13.9",
+              "quote": "| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 1600×1200, built for size, round 2",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 13.9,
+              "shown": "13.9",
+              "quote": "| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |"
+            },
+            "espidf": {
+              "v": 13.9,
+              "shown": "13.9",
+              "quote": "| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 1600×1200, built for size, round 3",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 13.9,
+              "shown": "13.9",
+              "quote": "| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |"
+            },
+            "espidf": {
+              "v": 13.9,
+              "shown": "13.9",
+              "quote": "| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 320×240, built for speed, round 1",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 11.1,
+              "shown": "11.1",
+              "quote": "| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |"
+            },
+            "espidf": {
+              "v": 11.1,
+              "shown": "11.1",
+              "quote": "| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 320×240, built for speed, round 2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 11.1,
+              "shown": "11.1",
+              "quote": "| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |"
+            },
+            "espidf": {
+              "v": 11.1,
+              "shown": "11.1",
+              "quote": "| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 320×240, built for speed, round 3",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 11.1,
+              "shown": "11.1",
+              "quote": "| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |"
+            },
+            "espidf": {
+              "v": 11.1,
+              "shown": "11.1",
+              "quote": "| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 320×240, built for size, round 1",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 11.1,
+              "shown": "11.1",
+              "quote": "| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |"
+            },
+            "espidf": {
+              "v": 11.1,
+              "shown": "11.1",
+              "quote": "| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 320×240, built for size, round 2",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 11.1,
+              "shown": "11.1",
+              "quote": "| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |"
+            },
+            "espidf": {
+              "v": 11.1,
+              "shown": "11.1",
+              "quote": "| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 320×240, built for size, round 3",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 11.1,
+              "shown": "11.1",
+              "quote": "| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |"
+            },
+            "espidf": {
+              "v": 11.1,
+              "shown": "11.1",
+              "quote": "| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 240×240, built for speed, round 1",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |"
+            },
+            "espidf": {
+              "v": 24.6,
+              "shown": "24.6",
+              "quote": "| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 240×240, built for speed, round 2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |"
+            },
+            "espidf": {
+              "v": 24.6,
+              "shown": "24.6",
+              "quote": "| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 240×240, built for speed, round 3",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |"
+            },
+            "espidf": {
+              "v": 24.2,
+              "shown": "24.2",
+              "quote": "| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 240×240, built for size, round 1",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |"
+            },
+            "espidf": {
+              "v": 24.6,
+              "shown": "24.6",
+              "quote": "| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 240×240, built for size, round 2",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |"
+            },
+            "espidf": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 240×240, built for size, round 3",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |"
+            },
+            "espidf": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Grey 96×96, built for speed, round 1",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |"
+            },
+            "espidf": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Grey 96×96, built for speed, round 2",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |"
+            },
+            "espidf": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Grey 96×96, built for speed, round 3",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |"
+            },
+            "espidf": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Grey 96×96, built for size, round 1",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |"
+            },
+            "espidf": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Grey 96×96, built for size, round 2",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |"
+            },
+            "espidf": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Grey 96×96, built for size, round 3",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |"
+            },
+            "espidf": {
+              "v": 25,
+              "shown": "25.0",
+              "quote": "| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        }
+      ],
+      "caveat": "The sensor sets the frame rate on both sides. JPEG 800x600 (and clanker's 640x480 once) moved between runs on both sides with nothing changed: the sensor stretches its frames when the scene is dim. Three rounds, clanker and C by turns, on the same desk in the same light."
+    },
+    {
+      "id": "camera-cpu-free",
+      "title": "Camera: processor left to the program while frames come",
+      "metric": "percent of the processor left, the least of three rounds built for speed",
+      "unit": "%",
+      "better": "higher",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "espidf",
+          "name": "ESP-IDF 6.1 with esp32-camera 2.2.0",
+          "kind": "c"
+        }
+      ],
+      "rows": [
+        {
+          "label": "JPEG 320×240",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 98.1,
+              "shown": "98.1%",
+              "quote": "| JPEG 320×240 | 98.1% | **99.1%** |"
+            },
+            "espidf": {
+              "v": 99.1,
+              "shown": "99.1%",
+              "quote": "| JPEG 320×240 | 98.1% | **99.1%** |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 640×480",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 97.9,
+              "shown": "97.9%",
+              "quote": "| JPEG 640×480 | 97.9% | **98.4%** |"
+            },
+            "espidf": {
+              "v": 98.4,
+              "shown": "98.4%",
+              "quote": "| JPEG 640×480 | 97.9% | **98.4%** |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 800×600",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 98.6,
+              "shown": "98.6%",
+              "quote": "| JPEG 800×600 | **98.6%** | 96.5% |"
+            },
+            "espidf": {
+              "v": 96.5,
+              "shown": "96.5%",
+              "quote": "| JPEG 800×600 | **98.6%** | 96.5% |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "JPEG 1600×1200",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 98.7,
+              "shown": "98.7%",
+              "quote": "| JPEG 1600×1200 | **98.7%** | 91.2% |"
+            },
+            "espidf": {
+              "v": 91.2,
+              "shown": "91.2%",
+              "quote": "| JPEG 1600×1200 | **98.7%** | 91.2% |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 320×240",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 99.3,
+              "shown": "99.3%",
+              "quote": "| RGB565 320×240 | **99.3%** | 94.8% |"
+            },
+            "espidf": {
+              "v": 94.8,
+              "shown": "94.8%",
+              "quote": "| RGB565 320×240 | **99.3%** | 94.8% |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "RGB565 240×240",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 100,
+              "shown": "100%",
+              "quote": "| RGB565 240×240 | **100%** | 91.2% |"
+            },
+            "espidf": {
+              "v": 91.2,
+              "shown": "91.2%",
+              "quote": "| RGB565 240×240 | **100%** | 91.2% |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Grey 96×96",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 99.2,
+              "shown": "99.2%",
+              "quote": "| Grey 96×96 | 99.2% | **99.7%** |"
+            },
+            "espidf": {
+              "v": 99.7,
+              "shown": "99.7%",
+              "quote": "| Grey 96×96 | 99.2% | **99.7%** |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        }
+      ],
+      "caveat": "ESP-IDF's driver as set here (CONFIG_CAMERA_PSRAM_DMA off) copies each frame from small buffers in RAM into PSRAM; clanker's DMA writes into PSRAM itself. Both measured by a fixed piece of work done while frames come; readings a point over 100% are that method's noise. Built for size both sides are within a point and a half of these."
+    },
+    {
+      "id": "ai-whole-model",
+      "title": "Int8 inference: whole model (ESP-DL's detectors)",
+      "metric": "processor cycles for one run of the model",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "espdl",
+          "name": "ESP-DL 3.3.16",
+          "kind": "lib"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pedestrian (114 layers)",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 40573264,
+              "shown": "40,573,264",
+              "quote": "| Pedestrian (114 layers) | 40,573,264 | **26,035,619** | 1.56 |"
+            },
+            "espdl": {
+              "v": 26035619,
+              "shown": "26,035,619",
+              "quote": "| Pedestrian (114 layers) | 40,573,264 | **26,035,619** | 1.56 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Face, first stage (41)",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 7858109,
+              "shown": "7,858,109",
+              "quote": "| Face, first stage (41) | 7,858,109 | **7,361,006** | 1.07 |"
+            },
+            "espdl": {
+              "v": 7361006,
+              "shown": "7,361,006",
+              "quote": "| Face, first stage (41) | 7,858,109 | **7,361,006** | 1.07 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Face, second stage (23)",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 2053360,
+              "shown": "2,053,360",
+              "quote": "| Face, second stage (23) | 2,053,360 | **1,233,661** | 1.66 |"
+            },
+            "espdl": {
+              "v": 1233661,
+              "shown": "1,233,661",
+              "quote": "| Face, second stage (23) | 2,053,360 | **1,233,661** | 1.66 |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        }
+      ],
+      "caveat": "The same model files and the same input, every layer's output checked equal to ESP-DL's; speed builds, 240 MHz, data cache 64 KB in 64-byte lines on both sides. ESP-DL's kernels are hand-written assembly for the S3's vector unit."
+    },
+    {
+      "id": "ai-pedestrian-layers",
+      "title": "Int8 inference: the pedestrian model's time by layer kind",
+      "metric": "processor cycles, the layers timed one at a time",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "espdl",
+          "name": "ESP-DL 3.3.16",
+          "kind": "lib"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Depthwise 3x3, on sums",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 17010000,
+              "shown": "17.01M",
+              "quote": "| Depthwise 3x3, on sums | 17.01M | **8.84M** |"
+            },
+            "espdl": {
+              "v": 8840000,
+              "shown": "8.84M",
+              "quote": "| Depthwise 3x3, on sums | 17.01M | **8.84M** |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "1x1 convolution, on sums",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 15390000,
+              "shown": "15.39M",
+              "quote": "| 1x1 convolution, on sums | 15.39M | **9.00M** |"
+            },
+            "espdl": {
+              "v": 9000000,
+              "shown": "9.00M",
+              "quote": "| 1x1 convolution, on sums | 15.39M | **9.00M** |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Full convolution, on sums",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 4080000,
+              "shown": "4.08M",
+              "quote": "| Full convolution, on sums | **4.08M** | 5.04M |"
+            },
+            "espdl": {
+              "v": 5040000,
+              "shown": "5.04M",
+              "quote": "| Full convolution, on sums | **4.08M** | 5.04M |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "1x1 with under 16 outputs",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 1240000,
+              "shown": "1.24M",
+              "quote": "| 1x1 with under 16 outputs | 1.24M | **0.39M** |"
+            },
+            "espdl": {
+              "v": 390000,
+              "shown": "0.39M",
+              "quote": "| 1x1 with under 16 outputs | 1.24M | **0.39M** |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Full convolution, not on sums",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 970000,
+              "shown": "0.97M",
+              "quote": "| Full convolution, not on sums | 0.97M | **0.91M** |"
+            },
+            "espdl": {
+              "v": 910000,
+              "shown": "0.91M",
+              "quote": "| Full convolution, not on sums | 0.97M | **0.91M** |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "A channel's multiply",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 700000,
+              "shown": "0.70M",
+              "quote": "| A channel's multiply | 0.70M | **0.29M** |"
+            },
+            "espdl": {
+              "v": 290000,
+              "shown": "0.29M",
+              "quote": "| A channel's multiply | 0.70M | **0.29M** |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Copying channels",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 540000,
+              "shown": "0.54M",
+              "quote": "| Copying channels | **0.54M** | 0.71M |"
+            },
+            "espdl": {
+              "v": 710000,
+              "shown": "0.71M",
+              "quote": "| Copying channels | **0.54M** | 0.71M |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        },
+        {
+          "label": "Average, resize, lookups",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 450000,
+              "shown": "0.45M",
+              "quote": "| Average, resize, lookups | 0.45M | **0.34M** |"
+            },
+            "espdl": {
+              "v": 340000,
+              "shown": "0.34M",
+              "quote": "| Average, resize, lookups | 0.45M | **0.34M** |"
+            }
+          },
+          "source": "stage7/README.md",
+          "run": "",
+          "as_of": "2026-12-13",
+          "note": ""
+        }
+      ],
+      "caveat": "Layers timed one at a time, so the rows need not add up to the whole model's figure."
+    }
+  ]
+}

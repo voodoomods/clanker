@@ -1,0 +1,49 @@
+// The CYW43439's driver (cyw43.clank) joined to clanker's internet
+// protocols (net.clank): the two functions the stack sends frames with,
+// and one a program calls often, which hands the stack each frame that
+// came and tells it the time.
+//
+//     Wifi.BusOn(); Wifi.Start(); Wifi.Setup(); Wifi.Up();
+//     Wifi.Credentials(MyFile); Wifi.Join(10000);
+//     Net.Start(Wifi.mac, seed); Net.DhcpStart();
+//     ... Link.Service(Millis()) ...
+
+namespace Link {
+    static void Send(in byte[] frame, int count) {
+        if (count < 0) return;
+        if (count > frame.Length) return;
+        if (count > Wifi.FrameBytes) return;
+        Wifi.SendFrame(frame, 0, frame, 0, count);
+    }
+
+    static void SendParts(in byte[] head, int headCount, in byte[] data, int at, int count) {
+        if (headCount < 0 || headCount > head.Length || at < 0 || count < 0 || at > data.Length) return;
+        if (count > data.Length - at) return;
+        int end = at + count;
+        if (end < at || end > data.Length) return;
+        Wifi.SendFrame(head, headCount, data, at, end);
+    }
+
+    // Every frame the radio has, to the stack; then the stack's timers.
+    static void Service(uint milliseconds) {
+        while (true) {
+            bool got = Wifi.Poll();
+            if (Wifi.frameReady) {
+                Wifi.frameReady = false;
+                int n = Wifi.frameCount;
+                if (0 <= n && n <= Wifi.FrameBytes) Net.Arrived(Wifi.frame, n);
+            }
+            // One that came while the stack was answering: its turn now.
+            if (Wifi.pendingReady) {
+                Wifi.pendingReady = false;
+                int n = Wifi.pendingCount;
+                if (0 <= n && n <= Wifi.FrameBytes) {
+                    for (int k = 0; k < n; k++) Wifi.frame[k] = Wifi.pending[k];
+                    Net.Arrived(Wifi.frame, n);
+                }
+            }
+            if (!got) break;
+        }
+        Net.Poll(milliseconds);
+    }
+}

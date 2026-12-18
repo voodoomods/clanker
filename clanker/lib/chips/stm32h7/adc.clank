@@ -1,0 +1,214 @@
+// The STM32H7's three converters from a voltage to a number (ADC), and
+// its converter from a number to a voltage (DAC).
+//
+// A reading is 16 bits: 0 is 0 volts, 65,535 the supply's (3.3 V). An
+// input is named by the converter and the number the chip's data sheet
+// gives it there: PA4 is input 18 of ADC1 and of ADC2 (ADC12_INP18). ADC3
+// alone reads the chip's own temperature and reference. A converter
+// reads a pin only once AdcPin has made the pin its own: of a pin left
+// an input or an output it reads nothing (measured), and a pin that is a
+// converter's has no pull. The registers,
+// their bits and the order of the steps are ST's (stm32h743xx.h,
+// stm32h7xx_hal_adc.c, stm32h7xx_ll_adc.h).
+//
+// The converters' clock is the chip's own 64 MHz oscillator halved, which
+// suits both revisions of the chip and leaves the PLLs alone.
+
+namespace Chip;
+
+const int AdcBits = 16;
+
+registers Adc {
+    uint ISR at 0x00 {          // written 1, a flag is taken back
+        bool ADRDY at 0;        // ready to convert
+        bool EOC at 2;          // a conversion is done
+        bool LDORDY at 12;      // its regulator is up
+    }
+    uint CR at 0x08 {
+        bool ADEN at 0;         // written 1: on
+        bool ADSTART at 2;      // written 1: convert
+        uint BOOST at 9:8;      // for how fast its clock is
+        bool ADCALLIN at 16;    // the calibration is of its straightness too
+        bool ADVREGEN at 28;    // its regulator
+        bool DEEPPWD at 29;     // powered down: so after a reset
+        bool ADCAL at 31;       // written 1: calibrate; 0 when done
+    }
+    uint CFGR at 0x0C {
+        uint RES at 4:2;        // the reading's bits: 0 is 16
+        bool OVRMOD at 12;      // a reading not taken is replaced by the next
+    }
+    uint SMPR1 at 0x14;         // how long each input is sampled: three bits an input, 0 to 9
+    uint SMPR2 at 0x18;         // inputs 10 to 19
+    uint PCSEL at 0x1C;         // one bit an input: it is connected
+    uint SQR1 at 0x30 {
+        uint L at 3:0;          // how many inputs in a row, less 1
+        uint SQ1 at 10:6;       // the first
+    }
+    uint DR at 0x40;            // the reading
+}
+
+Adc ADC1 at 0x40022000;
+Adc ADC2 at 0x40022100;
+Adc ADC3 at 0x58026000;
+
+// What converters share: ADC1 with ADC2, and ADC3's own.
+registers AdcShared {
+    uint CCR at 0x08 {
+        uint CKMODE at 17:16;   // 0: the clock RCC gives them
+        uint PRESC at 21:18;    // that clock divided: 1 is by 2
+        bool VREFEN at 22;      // the reference is connected (to ADC3's input 19)
+        bool TSEN at 23;        // the temperature sensor (input 18)
+        bool VBATEN at 24;      // a quarter of the battery pin (input 17)
+    }
+}
+
+AdcShared ADC12_SHARED at 0x40022300;
+AdcShared ADC3_SHARED at 0x58026300;
+
+registers DAC1 at 0x40007400 {
+    uint CR at 0x00 {
+        bool EN1 at 0;
+        bool EN2 at 16;
+    }
+    uint DHR12R1 at 0x08;       // output 1's number, 12 bits
+    uint DHR12R2 at 0x14;
+    uint MCR at 0x3C {          // 0: the pin, driven; 1: the pin and ADC2; 3: ADC2 alone, not driven
+        uint MODE1 at 2:0;
+        uint MODE2 at 18:16;
+    }
+}
+
+// The numbers ST measured in the factory, at 3.3 V and 16 bits.
+registers AdcFactory at 0x1FF1E800 {
+    uint TS_CAL1 at 0x20;       // the temperature sensor at 30 degrees, in the low 16 bits
+    uint TS_CAL2 at 0x40;       // and at 110
+    uint VREFINT_CAL at 0x60;   // the reference
+}
+
+// How long an input is sampled before it is converted: Sample.Cycles1 is
+// a cycle and a half of the converter's 32 MHz clock, the last 810 and a
+// half. A conversion takes that and 8 and a half cycles more.
+enum Sample { Cycles1, Cycles2, Cycles8, Cycles16, Cycles32, Cycles64, Cycles387, Cycles810 }
+
+static bool AdcIsOn(Adc a) {
+    return a.CR.ADEN;
+}
+
+// A converter on and calibrated, every input sampled for 16 cycles and a
+// half: half a microsecond, enough for a source of a few kilohms. It takes
+// 10 milliseconds, nearly all of it the calibration.
+static void AdcOn(Adc a) {
+    atomic {
+        RCC.CR.HSION = true;
+    }
+    for (int n = 0; n < 100000 && !RCC.CR.HSIRDY; n++) { }
+    atomic {
+        RCC.D3CCIPR.ADCSEL = 2;
+        if (a == ADC3) RCC.AHB4ENR |= 1 << 24;
+        else RCC.AHB1ENR.ADC12EN = true;
+        uint settle = RCC.AHB4ENR;
+    }
+    if (a.CR.ADEN) return;
+    AdcShared shared = a == ADC3 ? ADC3_SHARED : ADC12_SHARED;
+    if (a == ADC3 || !ADC1.CR.ADEN && !ADC2.CR.ADEN) shared.CCR.Update(CKMODE: 0, PRESC: 1);
+    a.CR.DEEPPWD = false;
+    a.CR.ADVREGEN = true;
+    for (int n = 0; n < 100000 && !a.ISR.LDORDY; n++) { }
+    // Revision Y takes the clock as it is, 32 MHz; V halves it first.
+    a.CR.BOOST = DBGMCU.IDCODE.REV_ID <= 0x1003 ? (uint)1 : 2;
+    a.CFGR.Write(RES: 0, OVRMOD: true);
+    a.CR.ADCALLIN = true;
+    a.CR.ADCAL = true;
+    for (int n = 0; n < 10000000 && a.CR.ADCAL; n++) { }
+    a.ISR = 1;
+    a.CR.ADEN = true;
+    for (int n = 0; n < 1000000 && !a.ISR.ADRDY; n++) { }
+    a.SMPR1 = 0x1B6DB6DB;
+    a.SMPR2 = 0x1B6DB6DB;
+    a.SQR1 = 0;
+}
+
+// How long one input is sampled.
+static void AdcSample(Adc a, int input, Sample time) {
+    int at = input % 10 * 3;
+    if (input < 10) a.SMPR1 = a.SMPR1 & ~((uint)7 << at) | (uint)time << at;
+    else a.SMPR2 = a.SMPR2 & ~((uint)7 << at) | (uint)time << at;
+}
+
+// The pin is an input of a converter and nothing else: no pull.
+static void AdcPin(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    PortOn(pin);
+    PinPull(pin, Pull.None);
+    PinMode(pin, 3);
+}
+
+// An input's voltage now: 0 to 65,535.
+static uint AdcRead(Adc a, int input) {
+    a.PCSEL |= (uint)1 << input;
+    a.SQR1 = (uint)input << 6;
+    a.ISR = 0x1C;
+    a.CR.ADSTART = true;
+    while (!a.ISR.EOC) { }
+    return a.DR;
+}
+
+static uint AdcInside(int input) {
+    if (!ADC3.CR.ADEN) AdcOn(ADC3);
+    if ((ADC3.PCSEL & (uint)1 << input) == 0) {
+        ADC3_SHARED.CCR.Update(VREFEN: true, TSEN: true);
+        AdcSample(ADC3, 18, Sample.Cycles810);
+        AdcSample(ADC3, 19, Sample.Cycles810);
+        uint t0 = Ticks();
+        while (Ticks() - t0 < ClockHz / 20000) { }      // the sensor's 26 microseconds, and some
+    }
+    return AdcRead(ADC3, input);
+}
+
+// The supply's voltage in millivolts, from the chip's own reference.
+static uint AdcSupply() {
+    return 3300 * (AdcFactory.VREFINT_CAL & 0xFFFF) / AdcInside(19);
+}
+
+// The chip's own temperature, in tenths of a degree Celsius.
+static int AdcTemperature() {
+    int raw = (int)(AdcInside(18) * AdcSupply() / 3300);
+    int cal1 = (int)(AdcFactory.TS_CAL1 & 0xFFFF);
+    int cal2 = (int)(AdcFactory.TS_CAL2 & 0xFFFF);
+    int span = DBGMCU.IDCODE.REV_ID <= 0x1003 ? 800 : 1000;    // the second number is at 110 degrees, or 130
+    return (raw - cal1) * span / (cal2 - cal1) + 300;
+}
+
+// The DAC's output 1 (PA4) or 2 (PA5) on, at 0 volts. With the pin, the
+// pin is driven and ADC2 can read it too (its inputs 16 and 17); without,
+// ADC2 alone gets it and the pin is left as it is.
+static void DacOn(int output, bool pin) {
+    atomic {
+        RCC.APB1LENR.DAC12EN = true;
+        uint settle = RCC.APB1LENR;
+    }
+    if (pin) AdcPin(output == 1 ? PA4 : PA5);
+    if (output == 1) {
+        DAC1.CR.EN1 = false;
+        DAC1.MCR.MODE1 = pin ? (uint)1 : 3;
+        DAC1.DHR12R1 = 0;
+        DAC1.CR.EN1 = true;
+    } else {
+        DAC1.CR.EN2 = false;
+        DAC1.MCR.MODE2 = pin ? (uint)1 : 3;
+        DAC1.DHR12R2 = 0;
+        DAC1.CR.EN2 = true;
+    }
+}
+
+// The output's voltage: 0 is 0 volts, 4,095 the supply's.
+static void DacWrite(int output, uint level) {
+    if (output == 1) DAC1.DHR12R1 = level;
+    else DAC1.DHR12R2 = level;
+}
+
+static void DacOff(int output) {
+    if (output == 1) DAC1.CR.EN1 = false;
+    else DAC1.CR.EN2 = false;
+}

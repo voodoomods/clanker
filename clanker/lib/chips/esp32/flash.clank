@@ -1,0 +1,116 @@
+// Erasing and writing the ESP32's flash chip, for what a program keeps
+// there (settings.clank): three routines of the chip's ROM, the ones it
+// loads a firmware with when esptool writes one without its own stub
+// (SPIRead, SPIWrite and SPIEraseSector; ESP-IDF calls them
+// esp_rom_spiflash_read, _write and _erase_sector). A firmware here runs
+// from RAM, so nothing stops while they work, and interrupts stay on.
+//
+// A program with [External] arrays is the exception, twice over. The
+// cache reads the PSRAM on the flash's data lines, and the ROM's routines
+// would take the lines from under it: while one of them runs, interrupts
+// are off and the first processor's cache is off (as ESP-IDF's
+// spi_flash_disable_cache does), so nothing reads the PSRAM then. And
+// ExternalRamOn has the flash's data lines through the pin matrix at
+// 40 MHz, where what the flash says comes a clock late: the ROM's reads
+// wait a clock more for it (ROM_FLASH.DUMMY_PLUS), but its erase and its
+// write read the flash's status without that wait, and saw it shifted by
+// a bit (measured, 2026-12-14: 0x01 after a write enable, for 0x02), so
+// they returned at once and nothing was erased. While a routine runs the
+// command controller's clock is 20 MHz, where no wait is needed (ESP-IDF
+// adds one above 26 MHz), and the ROM is told so.
+//
+// A flash chip that was set to refuse writes is left so: the write then
+// fails, and SettingsSave says so. (The ROM's routine that would undo it,
+// SPIUnlock, can set the chip's other protection bits instead: ESP-IDF
+// replaces it, esp_rom_spiflash.c.)
+
+namespace Chip;
+
+// Two areas of 4 KB for the settings, at the S3's place: past the largest
+// firmware (the ROM loads it from 0x1000, and the chip's RAM holds at most
+// 0x2C000 bytes of data and 0x20000 of code), past everything ESP-IDF's
+// usual layout keeps (its settings are at 0x9000, its program from 0x10000
+// to 0x110000), and below 2 MB: the ROM's routines take the chip for
+// 2 MB (the size in its description of the chip, g_rom_flashchip, after
+// it started a firmware: measured, 2026-12-14) and refuse anything past.
+const uint SettingsFlash = 0x001F0000;
+const uint SettingsArea = 4096;
+
+// (ExternalRam, RomCacheOff, RomCacheOn, RomSpiClock, ROM_FLASH and
+// ExtraDummy: psram.clank.)
+extern uint RomFlashRead(uint at, uint into, uint bytes);
+extern uint RomFlashWrite(uint at, uint from, uint bytes);
+extern uint RomFlashEraseSector(uint sector);
+
+// With the PSRAM on: the cache off and the command controller slow, and
+// back. (Called with interrupts off.)
+static void FlashAlone() {
+    RomCacheOff(0);
+    RomSpiClock(4, 1);
+    ROM_FLASH.DUMMY_PLUS = ROM_FLASH.DUMMY_PLUS & ~0xFF00u;
+}
+
+static void FlashShared() {
+    ROM_FLASH.DUMMY_PLUS = (ROM_FLASH.DUMMY_PLUS & ~0xFF00u) | (ExtraDummy << 8);
+    RomSpiClock(2, 1);
+    RomCacheOn(0);
+}
+
+// The ROM's three routines, with the PSRAM out of the way: the number one
+// of them gave, 0 if it went well.
+static uint FlashErased(uint sector) {
+    if (ExternalRam() == 0) return RomFlashEraseSector(sector);
+    uint r;
+    atomic {
+        FlashAlone();
+        r = RomFlashEraseSector(sector);
+        FlashShared();
+    }
+    return r;
+}
+
+static uint FlashWritten(uint at, uint from, uint bytes) {
+    if (ExternalRam() == 0) return RomFlashWrite(at, from, bytes);
+    uint r;
+    atomic {
+        FlashAlone();
+        r = RomFlashWrite(at, from, bytes);
+        FlashShared();
+    }
+    return r;
+}
+
+static uint FlashGot(uint at, uint into, uint bytes) {
+    if (ExternalRam() == 0) return RomFlashRead(at, into, bytes);
+    uint r;
+    atomic {
+        FlashAlone();
+        r = RomFlashRead(at, into, bytes);
+        FlashShared();
+    }
+    return r;
+}
+
+// Erases bytes of flash from the offset at: whole sectors of 4 KB.
+static bool FlashErase(uint at, uint bytes) {
+    if ((at & 4095) != 0 || (bytes & 4095) != 0) return false;
+    bool ok = true;
+    for (uint sector = at >> 12; sector < (at + bytes) >> 12; sector++) {
+        if (FlashErased(sector) != 0) ok = false;
+    }
+    return ok;
+}
+
+// Writes words to flash at the offset at, which were erased.
+static bool FlashProgram(uint at, in uint[] words) {
+    if ((at & 3) != 0) return false;
+    return FlashWritten(at, words.Address, (uint)words.Length * 4) == 0;
+}
+
+// Reads words of flash from the offset at. If the chip does not answer
+// they are all 0: neither a record nor erased.
+static void FlashRead(uint at, ref uint[] into) {
+    if (FlashGot(at, into.Address, (uint)into.Length * 4) != 0) {
+        for (int i = 0; i < into.Length; i++) into[i] = 0;
+    }
+}

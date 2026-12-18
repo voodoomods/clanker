@@ -1,0 +1,66 @@
+# ESP32 (the WROOM and WROVER modules): two Xtensa LX6 cores at 240 MHz
+# with a single precision float unit, WiFi and Bluetooth. A clanker
+# program runs on the first core.
+name = "ESP32"
+family = "xtensa"   # whose startup code, linker script and link
+
+# What LLVM is told. The CPU name turns on what the chip has: the float
+# unit, windowed registers, zero-overhead loops.
+[processor]
+llvm = "Xtensa"
+triple = "xtensa-none-elf"
+cpu = "esp32"
+features = ""
+
+# nsau: the processor counts leading zeros in one instruction.
+[compiler]
+nsau = true
+
+# The chip's ROM loads the whole firmware into RAM: code where the
+# processor fetches instructions from (128 KB), variables in the 176 KB of
+# data memory below what the ROM itself uses while it loads. code and ram:
+# [first address, bytes]. flash_at: where in flash the ROM looks for the
+# image (where ESP-IDF's boot loader is). flash_mode, flash_size_speed
+# (4 MB, 40 MHz) and chip_id go in the image's header. cpenable: the
+# processor's units that are turned on at reset (the float unit). ld: the
+# linker of Espressif's toolchain that is set for this processor.
+[firmware]
+runtime = "xtensa.ll"
+code = [0x4008_0000, 0x2_0000]
+ram = [0x3FFB_0000, 0x2_C000]
+external_ram = [0x3F80_0000, 0x40_0000]
+flash_at = 0x1000
+flash_mode = 2
+flash_size_speed = 0x20
+chip_id = 0
+cpenable = 1
+ld = "xtensa-esp32-elf-ld"
+
+# The ROM's write to a register of an analog part (ESP-IDF's
+# esp_hal_regi2c/esp32/rom.regi2c.ld), which the clock's setup uses:
+# name = [address, what it gives, its parameters]. RomFlash...: reading,
+# writing and erasing the flash chip the ROM started from, 0 if it went
+# well (SPIRead, SPIWrite and SPIEraseSector in Espressif's ROM image,
+# tool-esp-rom-elfs' esp32_rev300_rom.elf; ESP-IDF's own rom.ld leaves
+# them out because it uses copies of its own).
+[firmware.rom]
+RomAnalogWrite = [0x4000_41A4, "void", ["block", "host", "reg", "data"]]
+RomPinOut = [0x4000_9F0C, "void", ["pin", "signal", "inverted", "enableInverted"]]
+RomPinIn = [0x4000_9EDC, "void", ["pin", "signal", "inverted"]]
+RomSpiClock = [0x4006_2BC8, "uint", ["divider", "spi"]]
+RomCacheOff = [0x4000_9AB8, "void", ["cpu"]]
+RomCacheEmpty = [0x4000_9A14, "void", ["cpu"]]
+RomCacheOn = [0x4000_9A84, "void", ["cpu"]]
+RomMmuInit = [0x4000_95A4, "void", ["cpu"]]
+RomMmuSram = [0x4000_97F4, "uint", ["cpu", "pid", "address", "at", "pageKb", "pages"]]
+RomFlashRead = [0x4006_2ED8, "uint", ["at", "into", "bytes"]]
+RomFlashWrite = [0x4006_2D50, "uint", ["at", "from", "bytes"]]
+RomFlashEraseSector = [0x4006_2CCC, "uint", ["sector"]]
+
+# The files of every firmware for this chip, in the order they are compiled.
+# A bare name is in this folder; one with a folder is from clanker/lib.
+# tasks: added for a program with tasks.
+[library]
+files = ["chip.clank", "pins.clank", "time.clank", "uart.clank", "pwm.clank", "adc.clank", "spi.clank", "i2c.clank", "psram.clank", "flash.clank", "core/settings.clank", "core/print.clank", "core/text.clank", "core/json.clank", "core/queue.clank", "rt/long.clank",
+         "rt/fmod.clank", "rt/double.clank", "rt/float.clank"]
+tasks = ["core/tasks.clank", "arch/xtensa/tasks.clank"]

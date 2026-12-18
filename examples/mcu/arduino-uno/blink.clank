@@ -1,0 +1,27 @@
+// Blink: the board's LED, on for half a second and off for half a second.
+//
+//     clanker build examples/mcu/arduino-uno/blink.clank --board arduino-uno --elf blink.elf
+//     clanker build examples/mcu/arduino-uno/blink.clank --board arduino-nano --elf blink.elf
+//
+// `Led` is the board's name for its LED, the one marked L: pin 13, which
+// is the chip's PB5. The board file gives the names (D2 to D13, A0 to
+// A5), so a program says `Led` and not a port and a bit.
+//
+// The library's pin functions are [Inline]: with a pin the compiler
+// knows, each is done in place, and what is left is what that pin takes.
+// Here PinOut is two instructions (`cbi`, `sbi`) and PinToggle one (`out`
+// to the port's PIN register, which turns the pin over). DelayMs counts
+// the chip's timer 1.
+//
+// The whole firmware, built as above (-O 2), is 260 bytes of flash and
+// no RAM but the stack: the startup, the console and timer set up by the
+// library before Main, and this loop. A program that prints nothing
+// carries no printing code.
+
+void Main() {
+    PinOut(Led);
+    while (true) {
+        PinToggle(Led);
+        DelayMs(500);
+    }
+}

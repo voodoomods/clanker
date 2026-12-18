@@ -1,0 +1,14 @@
+# Raspberry Pi Pico 2: the Pico 2 W without the radio; its LED is on a pin.
+name = "Raspberry Pi Pico 2"
+usb = ["2e8a:000f"]
+tried = "not on the bench: the Pico 2 W is. The LED's pin is the board's papers'."
+
+[pins]
+Led = 25
+Tx = 0              # UART 0, the console
+Rx = 1
+Sda = 4
+Scl = 5
+
+[flags]
+LedLitLow = false

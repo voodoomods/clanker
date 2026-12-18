@@ -1,0 +1,48 @@
+// Conway's Life: a board of 4 by 4 that wraps round at its edges, sixteen
+// registers, and a generation in one clock, every cell's eight neighbours
+// counted at once.
+// The board is rows of cells. The language has no array of arrays yet, so
+// a row is a struct with an array in it, and the board an array of those.
+//
+//     clanker fpga build examples/fpga/life.clank --board BOARD.toml
+struct Row {
+    public bool[4] k;
+}
+
+static Row[4] cell;
+
+public static ushort picture;       // the board, a bit a cell: row 0 is the low four
+
+// How many of the eight cells round (r, k) are alive.
+int Around(in Row[4] c, int r, int k) {
+    int n = 0;
+    for (int dr = 3; dr <= 5; dr++) {
+        for (int dk = 3; dk <= 5; dk++) {
+            if (dr == 4 && dk == 4) continue;
+            if (c[(r + dr) & 3].k[(k + dk) & 3]) n++;
+        }
+    }
+    return n;
+}
+
+void Tick(bool step, bool set, byte at) {
+    if (set) {
+        cell[(at >> 2) & 3].k[at & 3] = true;       // which cell is only known when it runs
+    } else if (step) {
+        Row[4] next;
+        for (int r = 0; r < 4; r++) {
+            for (int k = 0; k < 4; k++) {
+                int n = Around(cell, r, k);
+                next[r].k[k] = n == 3 || (n == 2 && cell[r].k[k]);
+            }
+        }
+        for (int r = 0; r < 4; r++) cell[r] = next[r];
+    }
+    ushort p = 0;
+    for (int r = 0; r < 4; r++) {
+        for (int k = 0; k < 4; k++) {
+            if (cell[r].k[k]) p |= (ushort)(1 << (r * 4 + k));
+        }
+    }
+    picture = p;
+}

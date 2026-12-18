@@ -1,0 +1,31 @@
+// An LED that breathes, by PWM from one of the H7's timers.
+//
+//     clanker build examples/mcu/stm32h7/fade.clank --chip stm32h7 --elf fade.elf
+//
+// Wire an LED and a resistor (220 to 1,000 ohms) in a line from PB0 to
+// GND, the LED's longer leg towards the pin. (On a Nucleo-H743ZI2, PB0 is
+// the board's green LED already.)
+//
+// On the H7, PWM comes from a timer's channel, and a pin is given to it by
+// its "alternate function": a number from the chip's datasheet (table 9,
+// "Port B alternate functions"), here 2, for timer 3's channel 3 on PB0.
+// PwmOn sets the timer going; PwmDuty is the part of each period the pin
+// is high, in 65,535ths. Brightness looks like the square of the duty, so
+// the program steps a level and sets the duty to its square.
+
+const int Led = PB0;
+
+void Main() {
+    PwmOn(TIM3, 3, 1000);
+    PinTo(Led, 2);                  // PB0's function 2: TIM3_CH3
+    while (true) {
+        for (uint level = 0; level < 256; level++) {
+            PwmDuty(TIM3, 3, level * level);
+            DelayMs(4);
+        }
+        for (uint level = 255; level > 0; level--) {
+            PwmDuty(TIM3, 3, level * level);
+            DelayMs(4);
+        }
+    }
+}

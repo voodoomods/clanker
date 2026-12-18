@@ -1,0 +1,254 @@
+// CAN on the STM32H7: the first of its two FDCAN devices, speaking the
+// classic CAN every device on a bus understands (frames of up to 8 bytes
+// under an id of 11 or 29 bits).
+//
+//     PinTo(PD0, 9);                       // what the bus says, from the transceiver chip
+//     PinTo(PD1, 9);                       // what this chip says, to it
+//     CanOn(500000);
+//     CanStart(false);                     // true: it hears itself, with nothing on its pins
+//     if (!CanSend(0x123, bytes, 8)) Later();      // false: no room, eight are waiting
+//     uint id;
+//     int count = CanTake(out id, ref bytes);      // -1: nothing has arrived
+//
+// The device keeps 32 frames that arrived and 8 that are to go, in a
+// memory of its own. Frames that only ask for another (remote frames) are
+// not kept.
+
+namespace Chip;
+
+const int IrqCan = 19;              // the line CanAlert uses
+const uint CanFastest = 1000000;       // bits a second: what CAN itself allows
+const uint CanClockHz = 100000000;  // PLL1's second output: what the device counts a bit's pieces in
+const uint CanLong = 0x80000000;    // in an id: it has 29 bits, not 11
+
+registers Fdcan {
+    uint TEST at 0x010 {
+        bool LBCK at 4;         // what it sends is what it hears
+    }
+    uint CCCR at 0x018 {
+        bool INIT at 0;         // off the bus, to be set up
+        bool CCE at 1;          // the set-up registers can be written
+        bool CSA at 3;          // its clock is stopped
+        bool CSR at 4;          // asks for that
+        bool MON at 5;          // it sends nothing to its pin
+        bool TESTS at 7;        // TEST can be written
+    }
+    uint NBTP at 0x01C {        // a bit's pieces, each the number less 1
+        uint NTSEG2 at 6:0;     // after the point where the bit is read
+        uint NTSEG1 at 15:8;    // before it
+        uint NBRP at 24:16;     // clock cycles a piece
+        uint NSJW at 31:25;     // how far it shifts to follow the others
+    }
+    uint PSR at 0x044 {
+        bool EP at 5;           // many errors: it sends, but no longer flags others' errors
+        bool BO at 7;           // too many: it is off the bus
+    }
+    uint IR at 0x050 {          // a 1 written clears the bit
+        bool RF0N at 0;         // a frame arrived
+        bool RF0L at 3;         // one was lost: no room
+    }
+    uint IE at 0x054 {
+        bool RF0NE at 0;
+    }
+    uint ILE at 0x05C {
+        bool EINT0 at 0;        // its first interrupt line
+    }
+    uint GFC at 0x080;          // what happens to frames no filter names
+    uint RXF0C at 0x0A0;        // where the arrived frames are kept, and how many
+    uint RXF0S at 0x0A4 {
+        uint F0FL at 6:0;       // how many wait
+        uint F0GI at 13:8;      // which is the oldest
+    }
+    uint RXF0A at 0x0A8;        // written the one that was read
+    uint RXESC at 0x0BC;
+    uint TXBC at 0x0C0;         // where the frames to go are kept, and how many
+    uint TXFQS at 0x0C4 {
+        uint TFQPI at 20:16;    // where the next one goes
+        bool TFQF at 21;        // no room
+    }
+    uint TXESC at 0x0C8;
+    uint TXBRP at 0x0CC;        // a bit for each frame not yet sent
+    uint TXBAR at 0x0D0;        // a 1 asks for that one to be sent
+}
+Fdcan FDCAN1 at 0x4000A000;
+
+// The devices' own memory, in words: 32 arrived frames of 4 words from
+// word 0, 8 to go from word 128.
+registers CAN_RAM at 0x4000AC00 {
+    uint[2560] WORD at 0x000;
+}
+
+// The clock controller's registers for the device.
+registers RCC_FDCAN at 0x58024400 {
+    uint D2CCIP1R at 0x50;      // bits 29:28 choose its clock: 1 is PLL1's second output
+    uint APB1HRSTR at 0x94;     // bit 8 holds it in reset
+    uint APB1HENR at 0xEC;      // bit 8 is its clock
+}
+
+static uint canHz;
+
+// A bit as so many pieces, if the clock divides into them exactly.
+static bool CanFits(uint clock, uint hz, uint pieces, uint most, bool even)
+    requires 0 < hz && hz <= CanFastest
+    requires 0 < pieces && pieces <= 25
+{
+    uint by = clock / (hz * pieces);
+    if (by == 0 || by > most || by * hz * pieces != clock) return false;
+    return !even || (by & 1) == 0;
+}
+
+// How many pieces to make a bit of: 20 if the clock allows, or the nearest
+// that divides exactly; 20 and a rounded divider if none does.
+static uint CanPieces(uint clock, uint hz, uint most, bool even)
+    requires 0 < hz && hz <= CanFastest
+{
+    if (CanFits(clock, hz, 20, most, even)) return 20;
+    for (uint pieces = 16; pieces >= 8; pieces--) {
+        if (CanFits(clock, hz, pieces, most, even)) return pieces;
+    }
+    for (uint pieces = 21; pieces <= 25; pieces++) {
+        if (CanFits(clock, hz, pieces, most, even)) return pieces;
+    }
+    return 20;
+}
+
+// Turns the device on and sets its speed, in bits a second: 125,000,
+// 250,000, 500,000 and 1,000,000 are the usual ones. It is off the bus
+// until CanStart. The bit is read at four fifths of its length.
+static void CanOn(uint hz)
+    requires 0 < hz && hz <= CanFastest
+{
+    atomic {
+        RCC_FDCAN.D2CCIP1R = RCC_FDCAN.D2CCIP1R & ~((uint)3 << 28) | (uint)1 << 28;
+        RCC_FDCAN.APB1HENR = RCC_FDCAN.APB1HENR | 1 << 8;
+        uint settle = RCC_FDCAN.APB1HENR;
+        RCC_FDCAN.APB1HRSTR = RCC_FDCAN.APB1HRSTR | 1 << 8;
+        RCC_FDCAN.APB1HRSTR = RCC_FDCAN.APB1HRSTR & ~((uint)1 << 8);
+    }
+    FDCAN1.CCCR.CSR = false;
+    while (FDCAN1.CCCR.CSA) { }
+    FDCAN1.CCCR.INIT = true;
+    while (!FDCAN1.CCCR.INIT) { }
+    FDCAN1.CCCR.CCE = true;
+
+    uint pieces = CanPieces(CanClockHz, hz, 512, false);
+    uint by = (CanClockHz + hz * pieces / 2) / (hz * pieces);
+    if (by == 0) by = 1;
+    if (by > 512) by = 512;
+    uint after = (pieces + 2) / 5;
+    FDCAN1.NBTP.Write(NTSEG2: after - 1, NTSEG1: pieces - 1 - after - 1, NBRP: by - 1, NSJW: after - 1);
+    canHz = CanClockHz / (by * pieces);
+
+    FDCAN1.GFC = 3;                         // every data frame is kept; remote frames are not
+    FDCAN1.RXESC = 0;                       // 8 bytes of data a frame
+    FDCAN1.TXESC = 0;
+    FDCAN1.RXF0C = 32 << 16;                // 32 arrived frames, from word 0
+    FDCAN1.TXBC = (uint)8 << 24 | 128 << 2; // 8 to go, sent in the order given, from word 128
+    for (int i = 0; i < 160; i++) CAN_RAM.WORD[i] = 0;
+}
+
+// The speed CanOn really made.
+static uint CanHz() {
+    return canHz;
+}
+
+// Joins the bus. Alone, the device hears what it sends itself and its
+// pins do nothing: for trying a program with no bus.
+static void CanStart(bool alone) {
+    FDCAN1.CCCR.INIT = true;
+    while (!FDCAN1.CCCR.INIT) { }
+    FDCAN1.CCCR.CCE = true;
+    FDCAN1.CCCR.TESTS = alone;
+    FDCAN1.CCCR.MON = alone;
+    if (alone) FDCAN1.TEST.LBCK = true;
+    FDCAN1.CCCR.INIT = false;
+    while (FDCAN1.CCCR.INIT) { }
+}
+
+// Leaves the bus; frames not yet sent are dropped.
+static void CanStop() {
+    FDCAN1.CCCR.INIT = true;
+    while (!FDCAN1.CCCR.INIT) { }
+}
+
+// Gives a frame to be sent: count bytes of data (0 to 8) under an id of 11
+// bits, or of 29 with CanLong added. False if eight are waiting already.
+// It goes when the bus is free; frames go in the order given.
+static bool CanSend(uint id, in byte[] data, int count)
+    requires 0 <= count && count <= 8 && count <= data.Length
+{
+    if (FDCAN1.TXFQS.TFQF) return false;
+    uint index = FDCAN1.TXFQS.TFQPI;
+    int at = 128 + (int)index * 4;
+    uint low = 0;
+    uint high = 0;
+    for (int i = 0; i < count; i++) {
+        if (i < 4) low |= (uint)data[i] << (8 * i);
+        else high |= (uint)data[i] << (8 * (i - 4));
+    }
+    if ((id & CanLong) != 0) CAN_RAM.WORD[at] = (uint)1 << 30 | id & 0x1FFFFFFF;
+    else CAN_RAM.WORD[at] = (id & 0x7FF) << 18;
+    CAN_RAM.WORD[at + 1] = (uint)count << 16;
+    CAN_RAM.WORD[at + 2] = low;
+    CAN_RAM.WORD[at + 3] = high;
+    FDCAN1.TXBAR = (uint)1 << index;
+    return true;
+}
+
+// Whether everything given to CanSend has gone out.
+static bool CanSent() {
+    return FDCAN1.TXBRP == 0;
+}
+
+// Whether a frame that arrived waits for CanTake.
+static bool CanHeard() {
+    return FDCAN1.RXF0S.F0FL != 0;
+}
+
+// The oldest frame that arrived: its id (with CanLong if it has 29 bits),
+// its data into the array, and how many bytes it has. -1 if none waits.
+static int CanTake(out uint id, ref byte[] data) {
+    FDCAN1.IR = 1;
+    if (FDCAN1.RXF0S.F0FL == 0) {
+        id = 0;
+        return -1;
+    }
+    uint index = FDCAN1.RXF0S.F0GI;
+    int at = (int)index * 4;
+    uint first = CAN_RAM.WORD[at];
+    uint second = CAN_RAM.WORD[at + 1];
+    uint low = CAN_RAM.WORD[at + 2];
+    uint high = CAN_RAM.WORD[at + 3];
+    FDCAN1.RXF0A = index;
+    if ((first & (uint)1 << 30) != 0) id = first & 0x1FFFFFFF | CanLong;
+    else id = first >> 18 & 0x7FF;
+    int count = (int)(second >> 16 & 15);
+    if (count > 8) count = 8;
+    for (int i = 0; i < count && i < data.Length; i++) {
+        if (i < 4) data[i] = (byte)(low >> (8 * i));
+        else data[i] = (byte)(high >> (8 * (i - 4)));
+    }
+    return count;
+}
+
+// Whether a frame was lost since this was last asked, because 32 waited.
+static bool CanOverran() {
+    if (!FDCAN1.IR.RF0L) return false;
+    FDCAN1.IR = 1 << 3;
+    return true;
+}
+
+// Whether the device took itself off the bus, after too many errors.
+// CanStart puts it back.
+static bool CanBusOff() {
+    return FDCAN1.PSR.BO;
+}
+
+// From now on a frame that arrives runs the function marked
+// [Interrupt(IrqCan)], which takes frames with CanTake until none waits.
+static void CanAlert() {
+    FDCAN1.IR = 1;
+    FDCAN1.IE.RF0NE = true;
+    FDCAN1.ILE.EINT0 = true;
+    InterruptOn(IrqCan);
+}

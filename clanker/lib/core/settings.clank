@@ -1,0 +1,177 @@
+// Settings that outlast the power: up to 30 numbers, each under a key the
+// program chooses, kept in the chip's flash.
+//
+//     SettingsOn();                        // finds what was saved last
+//     uint level = SettingGet(KeyLevel, 50);   // 50 if never saved
+//     SettingSet(KeyLevel, level + 1);     // in memory
+//     SettingsSave();                      // to flash
+//
+// A save writes all of them as one record of 256 bytes, with a number that
+// counts the saves and a checksum, in the next free place of an area of
+// flash; when the area is full the other of the two areas is erased and
+// takes the record. So flash is erased once in many saves, and the power
+// may fail at any moment: a record half written has a wrong checksum, and
+// SettingsOn then finds the one before, which is still there.
+//
+// The chip's own file gives the flash: where the two areas are and how big
+// (SettingsFlash, SettingsArea), and FlashErase, FlashProgram, FlashRead.
+
+namespace Chip;
+
+const int SettingsMost = 30;
+const uint SettingsMark = 0x31746553;       // "Set1"
+
+// A record: the mark, the count of saves, how many settings, a key and a
+// number for each, and the checksum last.
+static uint[64] settingsRecord;
+static uint[64] settingsLook;
+static uint settingsArea;       // which of the two areas has the newest record
+static uint settingsNext;       // the next free place in it; past the last when it is full
+
+static uint SettingsSum(in uint[] record)
+    requires record.Length >= 63
+{
+    uint sum = 0x811C9DC5;
+    for (int i = 0; i < 63; i++) sum = (sum ^ record[i]) * 16777619 + (sum >> 15);
+    return sum;
+}
+
+static uint SettingsPlace(uint area, uint slot) {
+    return SettingsFlash + area * SettingsArea + slot * 256;
+}
+
+// Finds the newest record in flash, and where the next goes. False if
+// nothing was ever saved: there are no settings then.
+static bool SettingsOn() {
+    uint slots = SettingsArea / 256;
+    bool found = false;
+    uint newest = 0;
+    uint at = 0;
+    for (uint area = 0; area < 2; area++) {
+        for (uint slot = 0; slot < slots; slot++) {
+            FlashRead(SettingsPlace(area, slot), ref settingsLook);
+            if (settingsLook[0] != SettingsMark || settingsLook[2] > (uint)SettingsMost) continue;
+            if (settingsLook[63] != SettingsSum(settingsLook)) continue;
+            if (found && settingsLook[1] <= newest) continue;
+            found = true;
+            newest = settingsLook[1];
+            settingsArea = area;
+            at = slot;
+        }
+    }
+    if (found) {
+        FlashRead(SettingsPlace(settingsArea, at), ref settingsRecord);
+    } else {
+        for (int i = 0; i < 64; i++) settingsRecord[i] = 0;
+        settingsRecord[0] = SettingsMark;
+        settingsArea = 0;
+    }
+    // The next free place: the first after the newest record that is as
+    // erasing left it. A place the power failed on is passed over.
+    settingsNext = found ? at + 1 : 0;
+    while (settingsNext < slots) {
+        FlashRead(SettingsPlace(settingsArea, settingsNext), ref settingsLook);
+        bool erased = true;
+        for (int i = 0; i < 64; i++) {
+            if (settingsLook[i] != 0xFFFFFFFF) erased = false;
+        }
+        if (erased) break;
+        settingsNext++;
+    }
+    return found;
+}
+
+// How many settings the record in memory has. A record is checked when it
+// is found, so this is never more than SettingsMost; but the record is
+// memory like any other, and saying so here, once, is what lets the
+// compiler see that every index below is inside it.
+//
+// (Each function below bounds its count with these two lines; the
+// compiler doesn't follow a number through a call or a static yet.)
+
+// The number under a key, or the number given if there is none.
+static uint SettingGet(uint key, uint otherwise) {
+    int count = (int)settingsRecord[2];
+    if (count < 0 || count > SettingsMost) count = 0;
+    for (int i = 0; i < count; i++) {
+        if (settingsRecord[3 + i * 2] == key) return settingsRecord[4 + i * 2];
+    }
+    return otherwise;
+}
+
+// Whether there is a number under a key.
+static bool SettingHas(uint key) {
+    int count = (int)settingsRecord[2];
+    if (count < 0 || count > SettingsMost) count = 0;
+    for (int i = 0; i < count; i++) {
+        if (settingsRecord[3 + i * 2] == key) return true;
+    }
+    return false;
+}
+
+// Puts a number under a key, in memory: SettingsSave keeps it. False if
+// there are 30 other keys already.
+static bool SettingSet(uint key, uint value) {
+    int count = (int)settingsRecord[2];
+    if (count < 0 || count > SettingsMost) count = 0;
+    for (int i = 0; i < count; i++) {
+        if (settingsRecord[3 + i * 2] == key) {
+            settingsRecord[4 + i * 2] = value;
+            return true;
+        }
+    }
+    if (count >= SettingsMost) return false;
+    settingsRecord[3 + count * 2] = key;
+    settingsRecord[4 + count * 2] = value;
+    settingsRecord[2] = (uint)count + 1;
+    return true;
+}
+
+// Takes a key and its number away, in memory.
+static void SettingDrop(uint key) {
+    int count = (int)settingsRecord[2];
+    if (count < 0 || count > SettingsMost) count = 0;
+    for (int i = 0; i < count; i++) {
+        if (settingsRecord[3 + i * 2] == key) {
+            settingsRecord[3 + i * 2] = settingsRecord[3 + (count - 1) * 2];
+            settingsRecord[4 + i * 2] = settingsRecord[4 + (count - 1) * 2];
+            settingsRecord[3 + (count - 1) * 2] = 0;
+            settingsRecord[4 + (count - 1) * 2] = 0;
+            settingsRecord[2] = (uint)count - 1;
+            return;
+        }
+    }
+}
+
+// How many settings there are.
+static int SettingsCount() {
+    return (int)settingsRecord[2];
+}
+
+// Writes the settings to flash. True if they read back as written: if not,
+// the ones saved before are still what SettingsOn finds.
+static bool SettingsSave() {
+    uint slots = SettingsArea / 256;
+    settingsRecord[1]++;
+    settingsRecord[63] = SettingsSum(settingsRecord);
+    for (int tries = 0; tries < 2; tries++) {
+        if (settingsNext >= slots) {
+            // This area is full: the other, which holds nothing newer, is
+            // erased and goes on from its start.
+            uint other = 1 - settingsArea;
+            if (!FlashErase(SettingsPlace(other, 0), SettingsArea)) return false;
+            settingsArea = other;
+            settingsNext = 0;
+        }
+        uint place = SettingsPlace(settingsArea, settingsNext);
+        settingsNext++;
+        bool wrote = FlashProgram(place, settingsRecord);
+        FlashRead(place, ref settingsLook);
+        bool same = wrote;
+        for (int i = 0; i < 64; i++) {
+            if (settingsLook[i] != settingsRecord[i]) same = false;
+        }
+        if (same) return true;
+    }
+    return false;
+}

@@ -1,0 +1,7 @@
+// Where the RP2040's two I2Cs are. The driver is the RP2 chips' own:
+// clanker/lib/arch/rp2/i2c.clank.
+
+namespace Chip;
+
+I2c I2C0 at 0x40044000;
+I2c I2C1 at 0x40048000;

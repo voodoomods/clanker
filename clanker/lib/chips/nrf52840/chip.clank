@@ -1,0 +1,391 @@
+// The nRF52840 (the nice!nano and the other boards in a Pro Micro's shape,
+// Nordic's own kits, the Seeed XIAO nRF52840): its clock, its flash, its
+// console, and what the firmware's startup code calls before the program's
+// Main.
+//
+// The registers are Nordic's product specification for the chip (v1.7),
+// by its names.
+//
+// A firmware here is one a boot loader starts: Adafruit's, which these
+// boards carry, behind Nordic's first stage and its radio code (the
+// "SoftDevice", which this firmware never turns on and never calls). The
+// boot loader shows the computer a drive, takes a UF2 file copied to it,
+// and starts what the file held: at 0x26000, past the radio code. The
+// reset code points the processor at this firmware's own vector table, so
+// nothing of the three is in the way of an interrupt after that.
+//
+// The console. The boards have no chip between the processor and the USB
+// socket, so there are two:
+//
+// - `console = "uart"`, the default: what is printed is kept in memory, and
+//   Finish stores it in flash and restarts the chip in its boot loader,
+//   where the drive's CURRENT.UF2 holds the whole of flash, the console's
+//   8 KB at 0xAB000 with it (`tools/nrf52.py` reads it). (The setting's
+//   name is the other chips': no UART is behind it here yet.)
+// - `console = "usb"`: the chip is a serial port to the computer
+//   (usb.clank), and a program that ends stays one.
+//
+// Without a probe a program that hangs leaves a board that answers
+// nothing until someone taps its reset twice. Guard is for that: the
+// chip restarts if the program is still running after a while, and Boot
+// then stores what the program had printed and goes to the boot loader.
+// The watchdog of this chip can't be stopped once it runs, and it runs on
+// through a restart the program asks for: so the guard's time is the
+// clock's (timer 0's third compare), and the chip itself starts the
+// watchdog when that time comes (the timer's event wired to the
+// watchdog's start: PPI's channel 18), set to restart the chip half a
+// millisecond later. A guard taken back is that wire taken away.
+//
+// The library's own use of the chip: timers 0 and 2 (the clock; timer
+// 0's third and fourth compares are the guard's and tasks' sleeps'), 1
+// (the alarm), 3 and 4 (what UART0's and UART1's receivers have taken in,
+// or the counters: uart.clank, pwm.clank), GPIOTE's channels 6 and 7
+// (the counters), PPI's channels 14 to 19 (14 and 15 those counts, 16 and
+// 17 the UARTs' next transfer out, 18 the guard, 19 the clock) and its
+// groups 0 and 1 (16's and 17's).
+namespace Chip;
+using Core;
+using Console;
+global using Chip;          // a program names what is here without `Chip.`
+
+const uint ClockHz = 64000000;      // the processor's clock
+const uint TimerHz = 16000000;      // what the chip's timers count at, before their own dividers
+const int PriorityBits = 3;         // 8 levels of interrupt priority
+const int IrqMost = 48;             // the chip's interrupt lines are 0 to 47
+
+// Interrupt lines, as [Interrupt(...)] and InterruptOn take them.
+const int IrqPower = 0;             // the power and clock block
+const int IrqRadio = 1;
+const int IrqUart0 = 2;
+const int IrqSerial0 = 3;           // SPI 0 and I2C 0, which are one block
+const int IrqSerial1 = 4;
+const int IrqPins = 6;              // a watched pin changed (PinWatch)
+const int IrqAdc = 7;
+const int IrqTimer0 = 8;            // the library's clock: tasks' sleeps ask on it
+const int IrqAlarm = 9;             // the alarm (AlarmIn, AlarmEvery): timer 1
+const int IrqTimer2 = 10;           // the clock's upper half: it never asks
+const int IrqRtc0 = 11;
+const int IrqRandom = 13;
+const int IrqWatchdog = 16;
+const int IrqRtc1 = 17;
+const int IrqSpare0 = 20;           // 20 to 25 belong to no device: a program pends them itself
+const int IrqTimer3 = 26;
+const int IrqTimer4 = 27;
+const int IrqPwm0 = 28;
+const int IrqUsb = 39;
+const int IrqUart1 = 40;
+
+// Where Finish puts the console in flash: the last 8 KB the boot loader's
+// drive shows. ConsoleRam is where it is collected: 8 KB that neither the
+// boot loader nor the code before it writes to on a restart, below the
+// program's own memory.
+const uint ConsoleFlash = 0x000AB000;
+const uint ConsoleRam = 0x20002000;
+const uint ConsoleSize = 8180;
+const uint ConsoleMark = 0x6B6E6C63;        // "clnk"
+const uint GuardMark = 0x64726167;          // "gard"
+
+// The clocks, and the power block that shares their address.
+registers CLOCK at 0x40000000 {
+    uint HFCLKSTART at 0x000;       // a 1 starts the crystal
+    uint LFCLKSTART at 0x008;
+    uint HFCLKSTARTED at 0x100;     // 1 once it runs
+    uint LFCLKSTARTED at 0x104;
+    uint HFCLKSTAT at 0x40C {
+        bool CRYSTAL at 0;          // the processor's clock is the crystal's, not the chip's own oscillator's
+        bool RUNNING at 16;
+    }
+    uint LFCLKSRC at 0x518;         // the 32768 Hz clock's source: 0 the chip's own oscillator, 1 a crystal
+}
+registers POWER at 0x40000000 {
+    uint USBDETECTED at 0x11C;      // events: the socket has power,
+    uint USBREMOVED at 0x120;       // has lost it,
+    uint USBPWRRDY at 0x124;        // and the USB part's own supply is ready
+    uint RESETREAS at 0x400 {       // why the chip last restarted; a 1 written takes that bit back
+        bool PIN at 0;
+        bool WATCHDOG at 1;
+        bool ASKED at 2;            // the program asked (Restart)
+        bool LOCKUP at 3;
+    }
+    uint USBREGSTATUS at 0x438 {
+        bool VBUSDETECT at 0;       // the socket has power now
+        bool OUTPUTRDY at 1;
+    }
+    uint GPREGRET at 0x51C;         // a byte a restart leaves alone, unless the watchdog's or the pin's
+}
+
+registers WDT at 0x40010000 {
+    uint START at 0x000;
+    uint RUNSTATUS at 0x400;        // 1: it runs
+    uint CRV at 0x504;              // what it counts down from, at 32768 a second
+    uint RREN at 0x508;             // which of the eight reload registers must all be written
+    uint CONFIG at 0x50C;           // bit 0: it counts while the processor sleeps
+    uint[8] RR at 0x600;            // written 0x6E524635: the count starts again
+}
+
+// Flash: 4 KB pages, written a word at a time. The processor stops while
+// a word is written (41 microseconds) or a page erased (85 milliseconds).
+registers NVMC at 0x4001E000 {
+    uint READY at 0x400;            // 1: nothing is being written or erased
+    uint CONFIG at 0x504;           // 0 flash is read only, 1 words can be written, 2 pages erased
+    uint ERASEPAGE at 0x508;        // written a page's first address: the page is erased
+}
+const int FlashWords = 262144;      // 1 MB
+registers FLASH_WORDS at 0x00000000 {
+    uint[FlashWords] WORD at 0x000;
+}
+
+// The system's own block: the reset the program asks for.
+registers SYSTEM at 0xE000ED00 {
+    uint AIRCR at 0x0C;
+}
+
+// What was printed, where Finish finds it.
+registers CONSOLE at ConsoleRam {
+    uint Mark at 0;
+    uint Length at 4;
+    byte[8180] Text at 8;
+    uint Guarded at 8188;           // GuardMark while the guard is set: a restart of the watchdog's is then the guard's
+}
+registers CONSOLE_WORDS at ConsoleRam {
+    uint[2048] WORD at 0;
+}
+
+// The compiler's own, about the cores: one here.
+extern int Cores();
+extern int ThisCore();
+static void OtherStill() { }
+
+static bool clockOk;
+static uint printed;
+static bool finishing;
+
+// Whether Boot got the crystal running. If not, the processor is on the
+// chip's own oscillator: 64 MHz to within a few percent, and no USB.
+static bool ClockOk() {
+    return clockOk;
+}
+
+// ---- restarts ----
+
+// Restarts the chip: everything but memory starts over, and the program
+// begins again from Boot.
+static void Restart() {
+    InterruptsOff();
+    SYSTEM.AIRCR = 0x05FA0004;
+    while (true) { }
+}
+
+// Restarts the chip in its boot loader: a drive to copy a program to. The
+// byte is the one Adafruit's boot loader looks for.
+static void UsbMode() {
+    InterruptsOff();
+    GuardOff();
+    POWER.GPREGRET = 0x57;
+    SYSTEM.AIRCR = 0x05FA0004;
+    while (true) { }
+}
+
+// ---- the guard ----
+
+// If the program is still running ms milliseconds after its last call of
+// this (1 to 4,000,000: 66 minutes), the chip restarts, Boot stores what
+// was printed, and the boot loader has the chip. It works with the
+// program's interrupts off: nothing of it is the processor's doing. (The
+// clock's count wraps after 71 minutes, which no guard is as long as.)
+static void Guard(uint ms) {
+    PPI.CHENCLR = 0x00040000;
+    if (WDT.RUNSTATUS == 0) {
+        WDT.CRV = 15;                   // the least: 458 microseconds
+        WDT.RREN = 1;
+        WDT.CONFIG = 1;
+    }
+    CONSOLE.Guarded = GuardMark;
+    uint us = (ms < 1 ? 1 : ms > 4000000 ? 4000000 : ms) * 1000;
+    TIMER0.CC[2] = Micros() + us;
+    TIMER0.COMPARE[2] = 0;
+    PPI.CH[36] = 0x40008148;            // timer 0's COMPARE[2]
+    PPI.CH[37] = 0x40010000;            // the watchdog's START
+    PPI.CHENSET = 0x00040000;
+}
+
+static void GuardOff() {
+    PPI.CHENCLR = 0x00040000;
+    CONSOLE.Guarded = 0;
+}
+
+// ---- flash ----
+
+static void FlashWait() {
+    while (NVMC.READY == 0) { }
+}
+
+// Erases bytes of flash from the address at: whole pages of 4 KB.
+static bool FlashErase(uint at, uint bytes) {
+    if ((at & 4095) != 0 || (bytes & 4095) != 0 || at + bytes > 0x100000) return false;
+    atomic {
+        NVMC.CONFIG = 2;
+        FlashWait();
+        for (uint page = at; page < at + bytes; page += 4096) {
+            NVMC.ERASEPAGE = page;
+            FlashWait();
+        }
+        NVMC.CONFIG = 0;
+        FlashWait();
+    }
+    return true;
+}
+
+// Writes words to flash at the address at, which was erased. A word can
+// be written twice between two erases, and a bit only from 1 to 0.
+static bool FlashProgram(uint at, in uint[] words) {
+    int first = (int)(at >> 2);
+    int count = words.Length;
+    if ((at & 3) != 0 || first < 0 || first > FlashWords || first + count > FlashWords) return false;
+    atomic {
+        NVMC.CONFIG = 1;
+        FlashWait();
+        for (int i = 0; i < count; i++) {
+            FLASH_WORDS.WORD[first + i] = words[i];
+            FlashWait();
+        }
+        NVMC.CONFIG = 0;
+        FlashWait();
+    }
+    return true;
+}
+
+// Reads words of flash from the address at. Words asked for past the end
+// of the flash come back as 0s.
+static void FlashRead(uint at, ref uint[] into) {
+    int first = (int)(at >> 2);
+    int count = into.Length;
+    if (first < 0 || first > FlashWords || first + count > FlashWords) {
+        for (int i = 0; i < count; i++) into[i] = 0;
+        return;
+    }
+    for (int i = 0; i < count; i++) into[i] = FLASH_WORDS.WORD[first + i];
+}
+
+// Two areas of 4 KB for a program's settings (core/settings.clank), below
+// where Finish keeps the console.
+const uint SettingsFlash = 0x000A9000;
+const uint SettingsArea = 4096;
+
+// ---- the console ----
+
+// Stores what was printed in flash, for the boot loader's drive: the two
+// pages erased, and as many words written as there is text.
+static void ConsoleSave() {
+    InterruptsOff();
+    uint length = CONSOLE.Length;
+    if (CONSOLE.Mark != ConsoleMark || length > ConsoleSize) return;
+    NVMC.CONFIG = 2;
+    FlashWait();
+    NVMC.ERASEPAGE = ConsoleFlash;
+    FlashWait();
+    NVMC.ERASEPAGE = ConsoleFlash + 4096;
+    FlashWait();
+    NVMC.CONFIG = 1;
+    FlashWait();
+    int words = (int)((length + 11) >> 2);
+    int first = (int)(ConsoleFlash >> 2);
+    for (int i = 0; i < words && i < 2048; i++) {
+        FLASH_WORDS.WORD[first + i] = CONSOLE_WORDS.WORD[i];
+        FlashWait();
+    }
+    NVMC.CONFIG = 0;
+    FlashWait();
+}
+
+// Keeps count bytes of s, from s[start] on, while there is room: what the
+// consoles of this chip do with a program's text besides sending it.
+static void Keep(in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length
+    requires start + count <= s.Length
+{
+    // A handler or another task may print in the middle of this.
+    atomic {
+        for (int i = start; i < start + count; i++) {
+            if (printed < ConsoleSize) {
+                CONSOLE.Text[printed] = s[i];
+                printed++;
+            }
+        }
+        CONSOLE.Length = printed;
+    }
+}
+
+// The end of a program that has nothing left to do, and what the startup
+// code calls when Main returns. With the default console, the console
+// goes to flash and the chip to its boot loader, ready for the next
+// program; with the USB console the chip stays a serial port, which the
+// computer can ask for the boot loader (the console's ConsoleEnd). (A
+// program that is to go on handling interrupts after its setup keeps Main
+// from returning: `while (true) Wait();`.) If the end itself fails, the
+// second time here skips what is not needed, and the guard set here
+// brings the board back if it hangs.
+static void Finish() {
+    Guard(4000);
+    bool first = !finishing;
+    finishing = true;
+    if (first) ConsoleFlush();
+    ConsoleEnd(first);
+}
+
+// The line number in what a failed check prints (Console.StopAt). Through
+// PrintLong, which a program that prints a number has already.
+static void StopLine(int line) { PrintLong(line); }
+
+// PrintInt and PrintUInt go through PrintLong too (Console): a firmware
+// that prints whole numbers then carries one routine for them, not one
+// for 32 bits and one for 64.
+const bool DecimalsByLong = true;
+
+// Where Fault ends: the same, so that a board with no probe says what
+// happened and takes a new program.
+static void Halt() {
+    Finish();
+}
+
+// ---- the clock ----
+
+// The board's 32 MHz crystal in place of the chip's own oscillator: the
+// same 64 MHz, as exact as the crystal. It runs in under a millisecond;
+// this gives up after some tens of them.
+static bool ClockToCrystal() {
+    CLOCK.HFCLKSTARTED = 0;
+    CLOCK.HFCLKSTART = 1;
+    for (int n = 0; n < 400000 && CLOCK.HFCLKSTARTED == 0; n++) { }
+    return CLOCK.HFCLKSTAT.CRYSTAL && CLOCK.HFCLKSTAT.RUNNING;
+}
+
+// What the startup code calls before Main.
+static void Boot() {
+    // No line asks until the program lets it: a boot loader leaves some on.
+    NVIC.ICER[0] = 0xFFFFFFFF;
+    NVIC.ICER[1] = 0xFFFFFFFF;
+    NVIC.ICPR[0] = 0xFFFFFFFF;
+    NVIC.ICPR[1] = 0xFFFFFFFF;
+    // A restart the guard made: the program hung. What it had printed is
+    // still in memory, which a restart leaves alone: it goes to flash, and
+    // the chip to where a new program can be loaded. (A watchdog the
+    // program runs for itself restarts the program, as it should.)
+    bool hung = POWER.RESETREAS.WATCHDOG && CONSOLE.Guarded == GuardMark;
+    POWER.RESETREAS = 0xFFFFFFFF;
+    CONSOLE.Guarded = 0;
+    if (hung) {
+        ConsoleSave();
+        UsbMode();
+    }
+    InterruptsOn();
+    clockOk = ClockToCrystal();
+    CycleCounterOn();
+    TimeOn();
+    printed = 0;
+    CONSOLE.Mark = ConsoleMark;
+    CONSOLE.Length = 0;
+    ConsoleOn();
+    ConsoleReady();
+}

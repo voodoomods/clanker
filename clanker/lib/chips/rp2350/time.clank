@@ -1,0 +1,121 @@
+// Time on the RP2350: microseconds, waits, and an alarm.
+//
+// The chip's first timer counts microseconds in 64 bits from the moment
+// Boot starts its tick. The alarm is the first of its four.
+//
+// The registers and their offsets are the Pico SDK's (hardware/regs/
+// timer.h).
+
+namespace Chip;
+
+using Core;
+
+// A timer: there are two.
+registers MicroTimer {
+    uint[4] ALARM at 0x10;      // writing one sets it: it asks when the count's low half is this
+    uint ARMED at 0x20;         // which alarms are set; a 1 written takes one back
+    uint TIMERAWH at 0x24;      // the count, as it is at this moment
+    uint TIMERAWL at 0x28;
+    uint INTR at 0x3C;          // which alarms asked; a 1 written takes it back
+    uint INTE at 0x40;          // which of them interrupt
+    uint INTF at 0x44;          // which ask whatever the count is
+    uint INTS at 0x48;          // which are interrupting
+}
+
+MicroTimer TIMER0 at 0x400B0000;
+
+// Microseconds since Boot, 32 bits of them: they start again from 0 every
+// 71 minutes 35 seconds, and the difference of two readings is right for
+// spans up to that.
+static uint Micros() {
+    return TIMER0.TIMERAWL;
+}
+
+// Microseconds since Boot, 64 bits of them.
+static ulong Uptime() {
+    uint high = TIMER0.TIMERAWH;
+    while (true) {
+        uint low = TIMER0.TIMERAWL;
+        uint again = TIMER0.TIMERAWH;
+        if (again == high) return (ulong)high << 32 | low;
+        high = again;
+    }
+}
+
+// A wait of at least so many microseconds, and less than one more: the
+// program does nothing else meanwhile, but its interrupts are taken.
+static void Delay(uint us) {
+    uint t0 = Micros();
+    while (Micros() - t0 <= us) { }
+}
+
+// The same in milliseconds.
+static void DelayMs(uint ms) {
+    while (ms > 4000000) {
+        Delay(4000000000);
+        ms -= 4000000;
+    }
+    Delay(ms * 1000);
+}
+
+// ---- the alarm ----
+static uint alarmEvery;     // microseconds from one time to the next; 0 for an alarm that comes once
+static uint alarmAt;        // the count it is set for
+
+// The chip asks when the count is `at` exactly: if that moment has
+// already gone by, this asks in its place.
+static void AlarmAt(uint at) {
+    TIMER0.ALARM[0] = at;
+    if ((int)(at - TIMER0.TIMERAWL) <= 0) TIMER0.INTF |= 1;
+}
+
+static void AlarmStart(uint us, uint every) {
+    atomic {
+        alarmEvery = every;
+        // The count is partway through its microsecond: one more, or the
+        // alarm would come up to a microsecond early.
+        alarmAt = TIMER0.TIMERAWL + us + 1;
+        TIMER0.INTF &= ~(uint)1;
+        TIMER0.INTR = 1;
+        TIMER0.INTE |= 1;
+        AlarmAt(alarmAt);
+    }
+    InterruptOn(IrqAlarm);
+}
+
+// The interrupt IrqAlarm, once, so many microseconds from now: never
+// sooner, and less than a microsecond later. The handler calls AlarmRang.
+static void AlarmIn(uint us) {
+    AlarmStart(us, 0);
+}
+
+// The interrupt IrqAlarm every so many microseconds, the first that long
+// from now. Each time is counted from the one before, not from when its
+// handler ran: the times don't drift.
+static void AlarmEvery(uint us) {
+    AlarmStart(us, us);
+}
+
+static void AlarmOff() {
+    atomic {
+        TIMER0.INTE &= ~(uint)1;
+        TIMER0.ARMED = 1;
+        TIMER0.INTF &= ~(uint)1;
+        TIMER0.INTR = 1;
+    }
+}
+
+// For the handler: whether the alarm is what asked. It takes the request
+// back and sets the next time of a repeating alarm.
+static bool AlarmRang() {
+    if ((TIMER0.INTS & 1) == 0) return false;
+    atomic {
+        TIMER0.INTF &= ~(uint)1;
+        TIMER0.INTR = 1;
+        if (alarmEvery != 0) {
+            alarmAt += alarmEvery;
+            AlarmAt(alarmAt);
+        }
+    }
+    return true;
+}

@@ -1,0 +1,240 @@
+// The nRF52840's pins: 48 of them, in two ports. A pin's number here is
+// 0 to 31 for P0.00 to P0.31 and 32 to 47 for P1.00 to P1.15 (Nordic's
+// own numbering).
+//
+// Four have another use until the chip is told otherwise, which this
+// library doesn't do: P0.00 and P0.01 are a 32768 Hz crystal's on a board
+// that has one, P0.09 and P0.10 the NFC antenna's, P0.18 the reset pin on
+// a board that set it so.
+//
+// A pin's change as an interrupt is the chip's "sense": a pin asks while
+// it is at one level, and the library turns that around after each
+// change. It needs no clock and no channel, so any number of pins can be
+// watched, inputs and outputs alike; two changes closer together than the
+// handler is quick count as one. A pin watched for one kind of change
+// asks at the other too (sense is a level, and the pin has to be seen to
+// come back before it can be asked about again): PinChanged and PinEdge
+// say no then, and the handler has run for nothing. (The chip's other
+// way, GPIOTE's event channels, asks at only the changes it is told to,
+// but takes the pin over as an input: a pin that drives is not driven
+// any more. Tried on a board.)
+namespace Chip;
+using Core;
+
+enum Pull : byte { None, Up, Down }
+
+// What PinWatch waits for, and what PinEdge says happened.
+enum Edge : byte { None = 0, Rising = 1, Falling = 2, Both = 3 }
+
+const int Pins = 48;
+
+registers Port {
+    uint OUT at 0x504;
+    uint OUTSET at 0x508;       // a 1 drives that pin high
+    uint OUTCLR at 0x50C;       // a 1 drives it low
+    uint IN at 0x510;
+    uint DIRSET at 0x518;       // a 1 makes that pin drive
+    uint DIRCLR at 0x51C;
+    uint LATCH at 0x520;        // 1: the pin was at the level it senses; a 1 written takes it back
+    uint DETECTMODE at 0x524;   // 1: the port asks by LATCH, so that every pin's change is seen
+    uint[32] CNF at 0x700 {
+        bool DRIVES at 0;
+        bool UNREAD at 1;       // 1: the pin's level isn't read (less power for a pin that only drives)
+        uint PULL at 3:2;       // 0 none, 1 down, 3 up
+        uint DRIVE at 10:8;     // 0: both levels driven; 6: low driven, high let go (open drain)
+        uint SENSE at 17:16;    // 0 nothing, 2 it asks while high, 3 while low
+    }
+}
+Port P0 at 0x50000000;
+Port P1 at 0x50000300;
+
+// The pins' interrupt: one event for both ports.
+registers GPIOTE at 0x40006000 {
+    uint[8] IN at 0x100;        // channel n's pin changed as its CONFIG says (the counters: pwm.clank)
+    uint PORT at 0x17C;         // 1: a pin asked; written 0 to take it back
+    uint INTENSET at 0x304;     // bit 31: PORT interrupts
+    uint INTENCLR at 0x308;
+    uint[8] CONFIG at 0x510;    // channel n: 1 | its pin << 8 (and the port << 13) | which change << 16
+}
+
+static Edge[48] pinWatched;     // what PinWatch asked for
+static Edge[48] pinLast;        // what PinChanged last saw
+
+static uint PullBits(Pull pull) {
+    if (pull == Pull.Up) return 3;
+    if (pull == Pull.Down) return 1;
+    return 0;
+}
+
+// The pin drives: low until told otherwise. Its level can still be read,
+// and a watch on it stays.
+static void PinOut(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (pin < 32) {
+        P0.OUTCLR = (uint)1 << pin;
+        P0.CNF[pin].Update(DRIVES: true, UNREAD: false, PULL: 0, DRIVE: 0);
+    } else {
+        P1.OUTCLR = (uint)1 << (pin - 32);
+        P1.CNF[pin - 32].Update(DRIVES: true, UNREAD: false, PULL: 0, DRIVE: 0);
+    }
+}
+
+// The pin is read, pulled one way, the other, or not at all.
+static void PinIn(int pin, Pull pull)
+    requires 0 <= pin && pin < Pins
+{
+    uint how = PullBits(pull);
+    if (pin < 32) P0.CNF[pin].Update(DRIVES: false, UNREAD: false, PULL: how, DRIVE: 0);
+    else P1.CNF[pin - 32].Update(DRIVES: false, UNREAD: false, PULL: how, DRIVE: 0);
+}
+
+// The pull of a pin as it is otherwise.
+static void PinPull(int pin, Pull pull)
+    requires 0 <= pin && pin < Pins
+{
+    uint how = PullBits(pull);
+    if (pin < 32) P0.CNF[pin].PULL = how;
+    else P1.CNF[pin - 32].PULL = how;
+}
+
+// The pin drives low and lets go for high: for a line several devices
+// share, pulled up outside the chip or by PinPull.
+static void PinOpenDrain(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (pin < 32) {
+        P0.OUTSET = (uint)1 << pin;
+        P0.CNF[pin].Update(DRIVES: true, UNREAD: false, DRIVE: 6);
+    } else {
+        P1.OUTSET = (uint)1 << (pin - 32);
+        P1.CNF[pin - 32].Update(DRIVES: true, UNREAD: false, DRIVE: 6);
+    }
+}
+
+static void PinHigh(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (pin < 32) P0.OUTSET = (uint)1 << pin;
+    else P1.OUTSET = (uint)1 << (pin - 32);
+}
+
+static void PinLow(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (pin < 32) P0.OUTCLR = (uint)1 << pin;
+    else P1.OUTCLR = (uint)1 << (pin - 32);
+}
+
+static void PinSet(int pin, bool high)
+    requires 0 <= pin && pin < Pins
+{
+    if (high) PinHigh(pin);
+    else PinLow(pin);
+}
+
+static void PinToggle(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    atomic {
+        if (pin < 32) P0.OUT ^= (uint)1 << pin;
+        else P1.OUT ^= (uint)1 << (pin - 32);
+    }
+}
+
+static bool PinRead(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (pin < 32) return (P0.IN >> pin & 1) != 0;
+    return (P1.IN >> (pin - 32) & 1) != 0;
+}
+
+// The pin asks at the level it is not at now.
+static void PinSense(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    uint sense = (uint)(PinRead(pin) ? 3 : 2);
+    if (pin < 32) P0.CNF[pin].SENSE = sense;
+    else P1.CNF[pin - 32].SENSE = sense;
+}
+
+// The handler marked [Interrupt(IrqPins)] runs when the pin changes that
+// way. It calls PinChanged (or PinEdge) for each pin it watches: that is
+// what takes the request back.
+static void PinWatch(int pin, Edge edge)
+    requires 0 <= pin && pin < Pins
+{
+    atomic {
+        P0.DETECTMODE = 1;
+        P1.DETECTMODE = 1;
+        pinWatched[pin] = edge;
+        pinLast[pin] = Edge.None;
+        PinSense(pin);
+        if (pin < 32) P0.LATCH = (uint)1 << pin;
+        else P1.LATCH = (uint)1 << (pin - 32);
+        GPIOTE.PORT = 0;
+        uint settle = GPIOTE.PORT;
+        GPIOTE.INTENSET = 0x80000000;
+    }
+    InterruptOn(IrqPins);
+}
+
+static void PinUnwatch(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    atomic {
+        pinWatched[pin] = Edge.None;
+        if (pin < 32) {
+            P0.CNF[pin].SENSE = 0;
+            P0.LATCH = (uint)1 << pin;
+        } else {
+            P1.CNF[pin - 32].SENSE = 0;
+            P1.LATCH = (uint)1 << (pin - 32);
+        }
+    }
+}
+
+// For the handler: whether the pin changed the way PinWatch asked since
+// the last call. The request is taken back, and the pin asks at its next
+// change.
+static bool PinChanged(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    atomic {
+        GPIOTE.PORT = 0;
+        uint settle = GPIOTE.PORT;
+        uint bit = (uint)1 << (pin & 31);
+        bool asked = pin < 32 ? (P0.LATCH & bit) != 0 : (P1.LATCH & bit) != 0;
+        if (!asked || pinWatched[pin] == Edge.None) return false;
+        // The level it asked at says which way it went.
+        uint sense = pin < 32 ? P0.CNF[pin].SENSE : P1.CNF[pin - 32].SENSE;
+        Edge went = sense == 2 ? Edge.Rising : Edge.Falling;
+        sense = (uint)(sense == 2 ? 3 : 2);
+        if (pin < 32) {
+            P0.CNF[pin].SENSE = sense;
+            P0.LATCH = bit;
+        } else {
+            P1.CNF[pin - 32].SENSE = sense;
+            P1.LATCH = bit;
+        }
+        if (((byte)pinWatched[pin] & (byte)went) == 0) return false;
+        pinLast[pin] = went;
+        return true;
+    }
+}
+
+// For the handler: which change of this pin asked, Edge.None when none
+// did. Like PinChanged it takes the request back. Two changes before the
+// handler ran are one request.
+//
+//     switch (PinEdge(Button)) {
+//         case Edge.Falling: pressed++;
+//         case Edge.Rising: released++;
+//         default:
+//     }
+static Edge PinEdge(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (!PinChanged(pin)) return Edge.None;
+    return pinLast[pin];
+}

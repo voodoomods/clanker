@@ -1,0 +1,71 @@
+// Two buttons, each with its own interrupt: K1 turns the LED on, K2 turns
+// it off, and each press is counted.
+//
+//     clanker build examples/mcu/stm32h7/buttons.clank --chip stm32h7 --elf buttons.elf
+//
+// For the DevEBox H743: K1 on PE3, K2 on PC5, each joining its pin to
+// ground while pressed; the LED (D2) on PA1.
+//
+// The H7 has one interrupt line for each pin number, shared by the ports:
+// PA3, PB3, PC3... all ring line IrqPin3, and only one of them can be
+// watched at a time. Numbers 0 to 4 have a line each; 5 to 9 share
+// IrqPins5To9, and 10 to 15 share IrqPins10To15, where the handler asks
+// PinChanged which it was. So K1 (pin 3 of port E) is IrqPin3, and K2
+// (pin 5 of port C) is IrqPins5To9.
+//
+// Each handler takes a press and no other for 30 milliseconds, against
+// the contacts' bounce.
+
+const int K1 = PE3;
+const int K2 = PC5;
+const int Led = PA1;
+const uint Bounce = 30000;          // microseconds
+
+static uint ons;
+static uint offs;
+static uint lastOn;
+static uint lastOff;
+
+[Interrupt(IrqPin3)]
+void OnK1() {
+    if (!PinChanged(K1)) return;
+    uint now = Micros();
+    if (now - lastOn < Bounce) return;
+    lastOn = now;
+    ons++;
+}
+
+[Interrupt(IrqPins5To9)]
+void OnK2() {
+    if (!PinChanged(K2)) return;
+    uint now = Micros();
+    if (now - lastOff < Bounce) return;
+    lastOff = now;
+    offs++;
+}
+
+void Main() {
+    PinOut(Led);
+    PinIn(K1, Pull.Up);
+    PinIn(K2, Pull.Up);
+    PinWatch(K1, Edge.Falling);
+    PinWatch(K2, Edge.Falling);
+    Print("K1 for on, K2 for off\n");
+    uint seenOn = 0;
+    uint seenOff = 0;
+    while (true) {
+        atomic {
+            while (ons == seenOn && offs == seenOff) Wait();    // asleep until a press
+        }
+        if (ons != seenOn) {
+            seenOn = ons;
+            PinLow(Led);                // D2 lights when its pin is low
+            Print($"on ({seenOn})\n");
+        }
+        if (offs != seenOff) {
+            seenOff = offs;
+            PinHigh(Led);
+            Print($"off ({seenOff})\n");
+        }
+    }
+}

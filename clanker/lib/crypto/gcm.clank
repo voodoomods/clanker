@@ -1,0 +1,344 @@
+// AES-128-GCM (NIST SP 800-38D): TLS 1.3's TLS_AES_128_GCM_SHA256, the
+// cipher suite every TLS 1.3 server has. Part of the library net.clank
+// describes. It takes AES from one of two files, listed with it:
+// aes.clank (software, any chip) or aes_esp32s3.clank (the S3's unit).
+//
+//     Gcm.Key key;
+//     key.Set(secret, 0);                                  // once a key
+//     key.Seal(nonce, aad, aadCount, ref data, at, count, ref tag, tagAt);
+//     if (!key.Open(nonce, aad, aadCount, ref data, at, count, tag, tagAt)) ...     // refused
+//
+// Seal encrypts data[at .. at + count] in place and writes its 16-byte
+// tag; Open checks the tag first and decrypts in place only if it is right.
+// The nonce is 12 bytes, as TLS 1.3's are.
+//
+// GHASH is in constant time too: it multiplies in GF(2^128) with integer
+// products and "holes" of zeros that carries fall into (Thomas Pornin's,
+// from BearSSL's ghash_ctmul), in the order POLYVAL keeps its bits (RFC
+// 8452), as RustCrypto's ghash does. No table: the usual 4-bit one is
+// read at places H and the text choose.
+
+namespace Gcm;
+
+static uint Le32(in byte[] b, int at)
+    requires 0 <= at && at <= b.Length - 4
+{
+    return (uint)b[at] | ((uint)b[at + 1] << 8) | ((uint)b[at + 2] << 16) | ((uint)b[at + 3] << 24);
+}
+
+static uint Be32(in byte[] b, int at)
+    requires 0 <= at && at <= b.Length - 4
+{
+    return ((uint)b[at] << 24) | ((uint)b[at + 1] << 16) | ((uint)b[at + 2] << 8) | (uint)b[at + 3];
+}
+
+static void PutLe32(ref byte[] b, int at, uint v)
+    requires 0 <= at && at <= b.Length - 4
+{
+    b[at] = (byte)v;
+    b[at + 1] = (byte)(v >> 8);
+    b[at + 2] = (byte)(v >> 16);
+    b[at + 3] = (byte)(v >> 24);
+}
+
+static void PutBe32(ref byte[] b, int at, uint v)
+    requires 0 <= at && at <= b.Length - 4
+{
+    b[at] = (byte)(v >> 24);
+    b[at + 1] = (byte)(v >> 16);
+    b[at + 2] = (byte)(v >> 8);
+    b[at + 3] = (byte)v;
+}
+
+// ---- GHASH ----
+
+// x times y in GF(2)[X], all 63 bits of it: each operand in four parts of
+// every fourth bit, so that a product's carries fall into the zeros
+// between them and are masked away. The products are 32 by 32 bits into
+// 64, which the H7, the Pico and the S3 each do in one or two
+// instructions. y comes in its four parts already, y[at .. at + 4], as H's
+// are kept (Parts).
+static ulong Bmul(uint x, in uint[36] y, int at)
+    requires 0 <= at && at <= 32
+{
+    ulong x0 = x & 0x11111111;
+    ulong x1 = x & 0x22222222;
+    ulong x2 = x & 0x44444444;
+    ulong x3 = x & 0x88888888;
+    ulong y0 = y[at];
+    ulong y1 = y[at + 1];
+    ulong y2 = y[at + 2];
+    ulong y3 = y[at + 3];
+    ulong z0 = (x0 * y0) ^ (x1 * y3) ^ (x2 * y2) ^ (x3 * y1);
+    ulong z1 = (x0 * y1) ^ (x1 * y0) ^ (x2 * y3) ^ (x3 * y2);
+    ulong z2 = (x0 * y2) ^ (x1 * y1) ^ (x2 * y0) ^ (x3 * y3);
+    ulong z3 = (x0 * y3) ^ (x1 * y2) ^ (x2 * y1) ^ (x3 * y0);
+    return (z0 & 0x1111111111111111) | (z1 & 0x2222222222222222) | (z2 & 0x4444444444444444)
+         | (z3 & 0x8888888888888888);
+}
+
+// The nine words two levels of Karatsuba make of a number's four: the four,
+// the sums of the halves' words, and of the halves.
+static void Spread(ref uint[9] a, uint w0, uint w1, uint w2, uint w3) {
+    a[0] = w0;
+    a[1] = w1;
+    a[2] = w2;
+    a[3] = w3;
+    a[4] = w0 ^ w1;
+    a[5] = w2 ^ w3;
+    a[6] = w0 ^ w2;
+    a[7] = w1 ^ w3;
+    a[8] = w0 ^ w1 ^ w2 ^ w3;
+}
+
+// h's nine words (Spread), each in its four parts for Bmul.
+static void Parts(ref uint[36] parts, in uint[9] h) {
+    for (int i = 0; i < 9; i++) {
+        uint w = h[i];
+        parts[4 * i] = w & 0x11111111;
+        parts[4 * i + 1] = w & 0x22222222;
+        parts[4 * i + 2] = w & 0x44444444;
+        parts[4 * i + 3] = w & 0x88888888;
+    }
+}
+
+// The 128-bit product of two 64-bit halves, from their three products
+// (Karatsuba): lo, hi, and that of the halves' sums, mid.
+static void Join(ref uint[4] r, ulong lo, ulong hi, ulong mid) {
+    ulong m = mid ^ lo ^ hi;
+    r[0] = (uint)lo;
+    r[1] = (uint)(lo >> 32) ^ (uint)m;
+    r[2] = (uint)hi ^ (uint)(m >> 32);
+    r[3] = (uint)(hi >> 32);
+}
+
+// y = y * h, h given spread and in parts (Parts), in POLYVAL's order.
+static void Times(ref uint[4] y, in uint[36] h) {
+    uint[9] a;
+    Spread(ref a, y[0], y[1], y[2], y[3]);
+    uint[4] lo;
+    uint[4] hi;
+    uint[4] mid;
+    Join(ref lo, Bmul(a[0], h, 0), Bmul(a[1], h, 4), Bmul(a[4], h, 16));
+    Join(ref hi, Bmul(a[2], h, 8), Bmul(a[3], h, 12), Bmul(a[5], h, 20));
+    Join(ref mid, Bmul(a[6], h, 24), Bmul(a[7], h, 28), Bmul(a[8], h, 32));
+    uint[8] z;
+    z[0] = lo[0];
+    z[1] = lo[1];
+    z[2] = lo[2] ^ mid[0] ^ lo[0] ^ hi[0];
+    z[3] = lo[3] ^ mid[1] ^ lo[1] ^ hi[1];
+    z[4] = hi[0] ^ mid[2] ^ lo[2] ^ hi[2];
+    z[5] = hi[1] ^ mid[3] ^ lo[3] ^ hi[3];
+    z[6] = hi[2];
+    z[7] = hi[3];
+    // reduced
+    for (int i = 0; i < 4; i++) {
+        uint l = z[i];
+        z[i + 4] ^= l ^ (l >> 1) ^ (l >> 2) ^ (l >> 7);
+        z[i + 3] ^= (l << 31) ^ (l << 30) ^ (l << 25);
+    }
+    y[0] = z[4];
+    y[1] = z[5];
+    y[2] = z[6];
+    y[3] = z[7];
+}
+
+// One block of GHASH's input, b[at .. at + 16], into y.
+static void Absorb(ref uint[4] y, in uint[36] h, in byte[] b, int at)
+    requires 0 <= at && at <= b.Length - 16
+{
+    y[3] ^= Be32(b, at);
+    y[2] ^= Be32(b, at + 4);
+    y[1] ^= Be32(b, at + 8);
+    y[0] ^= Be32(b, at + 12);
+    Times(ref y, h);
+}
+
+// b[p .. end] into y: whole blocks, then what is left padded with zeros.
+static void AbsorbAll(ref uint[4] y, in uint[36] h, in byte[] b, int p, int end)
+    requires 0 <= p && p <= end && end <= b.Length
+{
+    while (p <= end - 16) {
+        Absorb(ref y, h, b, p);
+        p += 16;
+    }
+    if (p < end) {
+        byte[16] last;
+        int n = 0;
+        while (p < end && n < 16) {
+            last[n] = b[p];
+            p++;
+            n++;
+        }
+        Absorb(ref y, h, last, 0);
+    }
+}
+
+struct Key {
+    Aes.Cipher cipher;              // AES-128 under the key
+    uint[36] h;                     // H = AES(0), as POLYVAL keeps it times x, spread and in parts
+
+    // The 16-byte key secret[at ..].
+    public void Set(in byte[] secret, int at)
+        requires 0 <= at && at <= secret.Length - 16
+    {
+        cipher.Set(secret, at);
+        cipher.Begin();
+        byte[16] zero;
+        byte[16] e;
+        cipher.One(zero, 0, ref e);
+        // H's words in POLYVAL's order, then times x: shifted up a bit,
+        // the bit that falls out folded back in (RFC 8452's mulX_POLYVAL)
+        uint w0 = Be32(e, 12);
+        uint w1 = Be32(e, 8);
+        uint w2 = Be32(e, 4);
+        uint w3 = Be32(e, 0);
+        uint top = 0 - (w3 >> 31);              // all ones if the top bit is set
+        w3 = (w3 << 1) | (w2 >> 31);
+        w2 = (w2 << 1) | (w1 >> 31);
+        w1 = (w1 << 1) | (w0 >> 31);
+        w0 = w0 << 1;
+        w0 ^= top & 1;
+        w3 ^= top & 0xC2000000;
+        uint[9] spread;
+        Spread(ref spread, w0, w1, w2, w3);
+        Parts(ref h, spread);
+        for (int i = 0; i < 16; i++) e[i] = 0;
+    }
+
+    // data[p .. end] XORed with the key stream from block `count` on.
+    void Ctr(in byte[] nonce, uint first, ref byte[] data, int p, int end)
+        requires nonce.Length >= 12
+        requires 0 <= p && p <= end && end <= data.Length
+    {
+        byte[16] c0;
+        byte[16] c1;
+        byte[16] k0;
+        byte[16] k1;
+        for (int i = 0; i < 12; i++) {
+            c0[i] = nonce[i];
+            c1[i] = nonce[i];
+        }
+        uint n = first;
+        while (p <= end - 32) {
+            PutBe32(ref c0, 12, n);
+            PutBe32(ref c1, 12, n + 1);
+            cipher.Two(c0, 0, c1, 0, ref k0, ref k1);
+            Xor16(ref data, p, k0);
+            Xor16(ref data, p + 16, k1);
+            p += 32;
+            n += 2;
+        }
+        if (p < end) {
+            PutBe32(ref c0, 12, n);
+            PutBe32(ref c1, 12, n + 1);
+            if (end - p > 16) cipher.Two(c0, 0, c1, 0, ref k0, ref k1);
+            else cipher.One(c0, 0, ref k0);
+            int i = 0;
+            while (p < end && i < 16) {
+                data[p] ^= k0[i];
+                p++;
+                i++;
+            }
+            i = 0;
+            while (p < end && i < 16) {
+                data[p] ^= k1[i];
+                p++;
+                i++;
+            }
+        }
+    }
+
+    // The tag of aad[0 .. aadCount] and data[at .. at + count], the ciphertext.
+    void Tag(in byte[] nonce, in byte[] aad, int aadCount, in byte[] data, int at, int count,
+                ref byte[16] tag)
+        requires nonce.Length >= 12
+        requires 0 <= aadCount && aadCount <= aad.Length
+        requires 0 <= at && at <= data.Length && 0 <= count && count <= data.Length
+        requires at + count <= data.Length
+    {
+        uint[4] y;
+        AbsorbAll(ref y, h, aad, 0, aadCount);
+        AbsorbAll(ref y, h, data, at, at + count);
+        // the lengths in bits, 64 each, high byte first
+        y[2] ^= (uint)aadCount << 3;
+        y[3] ^= (uint)aadCount >> 29;
+        y[0] ^= (uint)count << 3;
+        y[1] ^= (uint)count >> 29;
+        Times(ref y, h);
+        // E(J0), J0 the nonce with the count 1
+        byte[16] j0;
+        Counter(ref j0, nonce, 1);
+        byte[16] e;
+        cipher.One(j0, 0, ref e);
+        PutBe32(ref tag, 0, y[3] ^ Be32(e, 0));
+        PutBe32(ref tag, 4, y[2] ^ Be32(e, 4));
+        PutBe32(ref tag, 8, y[1] ^ Be32(e, 8));
+        PutBe32(ref tag, 12, y[0] ^ Be32(e, 12));
+    }
+
+    // Encrypts data[at .. at + count] in place under the key and nonce[0 .. 12],
+    // with aad[0 .. aadCount] authenticated too; the tag into tag[tagAt .. + 16].
+    public void Seal(in byte[] nonce, in byte[] aad, int aadCount, ref byte[] data, int at, int count,
+                         ref byte[] tag, int tagAt)
+        requires nonce.Length >= 12
+        requires 0 <= aadCount && aadCount <= aad.Length
+        requires 0 <= at && at <= data.Length && 0 <= count && count <= data.Length
+        requires at + count <= data.Length
+        requires 0 <= tagAt && tagAt <= tag.Length - 16
+    {
+        cipher.Begin();
+        Ctr(nonce, 2, ref data, at, at + count);
+        byte[16] t;
+        Tag(nonce, aad, aadCount, data, at, count, ref t);
+        for (int i = 0; i < 16; i++) tag[tagAt + i] = t[i];
+    }
+
+    // Checks tag[tagAt .. + 16] against data[at .. at + count], the ciphertext,
+    // and aad[0 .. aadCount]; if it is right, decrypts the data in place and says
+    // true. If not, the data is left as it was.
+    public bool Open(in byte[] nonce, in byte[] aad, int aadCount, ref byte[] data, int at, int count,
+                         in byte[] tag, int tagAt)
+        requires nonce.Length >= 12
+        requires 0 <= aadCount && aadCount <= aad.Length
+        requires 0 <= at && at <= data.Length && 0 <= count && count <= data.Length
+        requires at + count <= data.Length
+        requires 0 <= tagAt && tagAt <= tag.Length - 16
+    {
+        cipher.Begin();
+        byte[16] t;
+        Tag(nonce, aad, aadCount, data, at, count, ref t);
+        // compared in constant time: how soon it differs tells nothing
+        uint differ = 0;
+        for (int i = 0; i < 16; i++) differ |= (uint)(t[i] ^ tag[tagAt + i]);
+        if (differ != 0) return false;
+        Ctr(nonce, 2, ref data, at, at + count);
+        return true;
+    }
+
+    // One block encrypted with AES-128 alone, for the tests: in[0 .. 16] into out.
+    public void EncryptBlock(in byte[] input, ref byte[16] output)
+        requires input.Length >= 16
+    {
+        cipher.Begin();
+        cipher.One(input, 0, ref output);
+    }
+}
+
+// data[at .. at + 16] XORed with k.
+static void Xor16(ref byte[] data, int at, in byte[16] k)
+    requires 0 <= at && at <= data.Length - 16
+{
+    PutLe32(ref data, at, Le32(data, at) ^ Le32(k, 0));
+    PutLe32(ref data, at + 4, Le32(data, at + 4) ^ Le32(k, 4));
+    PutLe32(ref data, at + 8, Le32(data, at + 8) ^ Le32(k, 8));
+    PutLe32(ref data, at + 12, Le32(data, at + 12) ^ Le32(k, 12));
+}
+
+// The 16-byte counter block: the nonce, then a 32-bit count, high byte first.
+static void Counter(ref byte[16] block, in byte[] nonce, uint n)
+    requires nonce.Length >= 12
+{
+    for (int i = 0; i < 12; i++) block[i] = nonce[i];
+    PutBe32(ref block, 12, n);
+}

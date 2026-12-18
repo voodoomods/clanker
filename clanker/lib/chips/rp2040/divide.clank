@@ -1,0 +1,76 @@
+// Division on the RP2040. The Cortex-M0+ has no divide instruction, and
+// the chip has a divider beside the processor that answers in 8 cycles:
+// these are the routines LLVM's code generator calls for `/` and `%` on
+// 32-bit numbers, on that divider.
+//
+// The divider is one device, and a handler that divides in the middle of
+// a division would leave the wrong answer behind, so each division has
+// interrupts off for its few instructions. (Each core has a divider of
+// its own.) Dividing by zero gives 0 and leaves the number as the rest, as
+// on the ARM chips that have the instruction; the least number by -1
+// wraps.
+//
+// Each routine is in a section of its own (the compiler does that for a
+// name that starts with __), so a firmware carries only the ones it calls.
+
+namespace Runtime;
+
+using Chip;
+
+// The quotient in the low half of what comes back and the rest in the
+// high half: where the caller looks for them (r0 and r1).
+[Export("__aeabi_uidivmod")]
+public static ulong DivideWithRest(uint n, uint d) {
+    if (d == 0) return (ulong)n << 32;
+    uint q;
+    uint rest;
+    atomic {
+        SIO.DIV_UDIVIDEND = n;
+        SIO.DIV_UDIVISOR = d;
+        while (!SIO.DIV_CSR.READY) { }
+        rest = SIO.DIV_REMAINDER;
+        q = SIO.DIV_QUOTIENT;
+    }
+    return (ulong)rest << 32 | q;
+}
+
+[Export("__aeabi_uidiv")]
+public static uint Divide(uint n, uint d) {
+    if (d == 0) return 0;
+    uint q;
+    atomic {
+        SIO.DIV_UDIVIDEND = n;
+        SIO.DIV_UDIVISOR = d;
+        while (!SIO.DIV_CSR.READY) { }
+        q = SIO.DIV_QUOTIENT;
+    }
+    return q;
+}
+
+[Export("__aeabi_idivmod")]
+public static ulong DivideWithRestSigned(int n, int d) {
+    if (d == 0) return (ulong)(uint)n << 32;
+    uint q;
+    uint rest;
+    atomic {
+        SIO.DIV_SDIVIDEND = (uint)n;
+        SIO.DIV_SDIVISOR = (uint)d;
+        while (!SIO.DIV_CSR.READY) { }
+        rest = SIO.DIV_REMAINDER;
+        q = SIO.DIV_QUOTIENT;
+    }
+    return (ulong)rest << 32 | q;
+}
+
+[Export("__aeabi_idiv")]
+public static int DivideSigned(int n, int d) {
+    if (d == 0) return 0;
+    uint q;
+    atomic {
+        SIO.DIV_SDIVIDEND = (uint)n;
+        SIO.DIV_SDIVISOR = (uint)d;
+        while (!SIO.DIV_CSR.READY) { }
+        q = SIO.DIV_QUOTIENT;
+    }
+    return (int)q;
+}

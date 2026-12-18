@@ -1,0 +1,350 @@
+// The ESP32 (the chip of the WROOM and WROVER modules) with nothing
+// underneath: its watchdogs, clock and console.
+//
+// The chip's ROM loads a clanker firmware into RAM, from where ESP-IDF's
+// boot loader would be (0x1000 in flash), and starts it on the first CPU
+// with the processor on the crystal (40 MHz), two watchdogs running, and
+// UART 0 set up for the ROM's own messages. The second CPU is held in
+// reset and stays there: a clanker program runs on one. Boot takes it from
+// there: the watchdogs off, the processor at 240 MHz, the console set for
+// the devices' new clock.
+//
+// The console is UART 0 (GPIO 1 and 3, the pins a board's USB bridge is
+// on), 115,200 baud.
+//
+// What the clock code does and in which order is ESP-IDF 6.1's (rtc_clk.c,
+// clk_tree_ll.h, regi2c_bbpll.h); the ROM routine it uses is the one
+// ESP-IDF uses (rom.regi2c.ld). For a 40 MHz crystal, which is what the
+// modules have.
+
+namespace Chip;
+
+using Console;
+global using Chip;          // a program names what is here without `Chip.`
+
+const uint ClockHz = 240000000;     // the processor's clock after Boot
+const uint CrystalHz = 40000000;
+const uint TimerHz = 240000000;     // what the processor's timer counts: its cycles
+const uint RomHz = 40000000;        // the processor's clock when Boot starts
+const uint BusHz = 80000000;        // the clock of the bus the devices are on, after Boot
+
+// The processor's interrupt lines that have no device behind them.
+const int IrqTimer0 = 6;            // the cycle counter reaching Ccompare0
+const int IrqSoftware0 = 7;         // asked for with InterruptPend
+const int IrqMost = 32;             // the processor's lines are 0 to 31
+
+// ---- registers ----
+registers Uart {
+    uint FIFO at 0x00;          // a byte to send, or the one that arrived first
+    uint INT_RAW at 0x04;       // 0: bytes arrived; 8: and no more for a while; 2, 3, 4, 7: parity, framing, overrun, break
+    uint INT_ST at 0x08;        // those of them that interrupt and are raised
+    uint INT_ENA at 0x0C;       // which of those interrupt
+    uint INT_CLR at 0x10;       // a 1 takes that bit back
+    uint CLKDIV at 0x14 {       // the baud rate's divider
+        uint CLKDIV at 19:0;    // whole part
+        uint FRAG at 23:20;     // and 16ths
+    }
+    uint STATUS at 0x1C {
+        uint RXFIFO_CNT at 7:0;         // bytes that arrived and wait
+        uint TXFIFO_CNT at 23:16;       // bytes waiting to be sent
+        uint ST_UTX_OUT at 27:24;       // 0: the sender is idle
+    }
+    uint CONF0 at 0x20 {
+        bool PARITY at 0;       // the check bit is odd
+        bool PARITY_EN at 1;
+        uint BIT_NUM at 3:2;    // bits in a byte, less 5
+        uint STOP_BIT_NUM at 5:4;       // 1 is one stop bit, 3 is two
+        bool LOOPBACK at 14;    // what it sends is what it receives, inside the chip
+        bool RXFIFO_RST at 17;
+        bool TXFIFO_RST at 18;
+        bool TICK_REF_ALWAYS_ON at 27;  // its clock is the devices' bus, not the 1 MHz reference
+    }
+    uint CONF1 at 0x24 {
+        uint RXFIFO_FULL_THRHD at 6:0;  // how many bytes waiting ask
+        uint TXFIFO_EMPTY_THRHD at 14:8;
+        uint RX_TOUT_THRHD at 30:24;    // how long without a byte asks, in eights of a bit's time
+        bool RX_TOUT_EN at 31;
+    }
+    uint IDLE_CONF at 0x40 {
+        uint TX_IDLE_NUM at 19:10;      // bits' time of idle line the sender keeps between bytes
+    }
+    uint RS485_CONF at 0x44 {
+        bool DL1_EN at 2;       // a bit's time more after the stop bit
+    }
+    // Where the receiver's queue is written and read, in the memory the
+    // three UARTs share: what has arrived is between the two (STATUS's
+    // count is not right when the queue is read at this address, which the
+    // processor's loads of the devices use: ESP-IDF's uart_ll.h).
+    uint MEM_RX_STATUS at 0x60 {
+        uint RD_ADDR at 12:2;
+        uint WR_ADDR at 23:13;
+    }
+}
+
+Uart UART0 at 0x3FF40000;
+Uart UART1 at 0x3FF50000;
+Uart UART2 at 0x3FF6E000;
+
+// The part of the chip that hands out clocks and resets, and routes the
+// devices' interrupts (pins.clank). (ESP-IDF 6.1's soc/dport_reg.h.)
+registers DPORT at 0x3FF00000 {
+    uint CPU_PER_CONF at 0x3C {
+        uint CPUPERIOD_SEL at 1:0;      // the processor's share of the PLL: 0, 1, 2 for 80, 160, 240 MHz
+    }
+    uint PERIP_CLK_EN at 0xC0 {         // devices' clocks
+        bool UART1_CLK_EN at 5;
+        bool SPI2_CLK_EN at 6;
+        bool I2C0_CLK_EN at 7;
+        bool PCNT_CLK_EN at 10;
+        bool LEDC_CLK_EN at 11;
+        bool SPI3_CLK_EN at 16;
+        bool I2C1_CLK_EN at 18;
+        bool UART2_CLK_EN at 23;
+        bool UART_MEM_CLK_EN at 24;     // the UARTs' queues
+    }
+    uint PERIP_RST_EN at 0xC4 {         // 1 holds the device in reset
+        bool UART1_RST at 5;
+        bool SPI2_RST at 6;
+        bool I2C0_RST at 7;
+        bool PCNT_RST at 10;
+        bool LEDC_RST at 11;
+        bool SPI3_RST at 16;
+        bool I2C1_RST at 18;
+        bool UART2_RST at 23;
+    }
+}
+
+// The low-power part of the chip, which has the watchdog that survives
+// everything else, and the power and clock switches.
+registers RTC_CNTL at 0x3FF48000 {
+    uint OPTIONS0 at 0x00 {     // 1 forces the part's power off
+        bool BB_I2C_FORCE_PD at 6;
+        bool BBPLL_I2C_FORCE_PD at 8;
+        bool BBPLL_FORCE_PD at 10;
+        bool BIAS_I2C_FORCE_PD at 18;
+    }
+    uint CLK_CONF at 0x70 {
+        uint SOC_CLK_SEL at 28:27;      // the processor's clock: 0 the crystal, 1 the PLL
+    }
+    uint REG at 0x7C {
+        uint DIG_DBIAS_WAK at 13:11;    // the digital parts' supply: 4 is 1.10 V, 7 is 1.25 V
+    }
+    uint WDTCONFIG0 at 0x8C;
+    uint WDTWPROTECT at 0xA4;
+}
+
+// A timer group: there are two, each with two timers (time.clank) and a
+// watchdog.
+registers TimerGroup {
+    uint T0CONFIG at 0x00 {
+        bool ALARM_EN at 10;            // the alarm compares; the chip clears it when it rings
+        bool LEVEL_INT_EN at 11;        // and asks for as long as it isn't taken back
+        uint DIVIDER at 28:13;          // the bus's clock over this
+        bool AUTORELOAD at 29;
+        bool INCREASE at 30;
+        bool EN at 31;
+    }
+    uint T0LO at 0x04;          // the count's copy
+    uint T0HI at 0x08;
+    uint T0UPDATE at 0x0C;      // a write of bit 31 copies the count; the bit is set until it has
+    uint T0ALARMLO at 0x10;
+    uint T0ALARMHI at 0x14;
+    uint T0LOADLO at 0x18;
+    uint T0LOADHI at 0x1C;
+    uint T0LOAD at 0x20;        // a write sets the count to T0LOAD's
+    uint WDTCONFIG0 at 0x48;
+    uint WDTFEED at 0x60;
+    uint WDTWPROTECT at 0x64;
+    uint INT_ENA at 0x98;       // bit 0: timer 0's alarm interrupts
+    uint INT_RAW at 0x9C;
+    uint INT_ST at 0xA0;
+    uint INT_CLR at 0xA4;
+}
+
+TimerGroup TIMG0 at 0x3FF5F000;
+TimerGroup TIMG1 at 0x3FF60000;
+
+// ---- what the compiler supplies ----
+extern void DeviceMemory();     // no instruction: a device reads and writes memory by itself from here
+extern void Wait();             // sleeps until an interrupt
+extern void InterruptsOff();    // none is taken until InterruptsOn; they stay pending
+extern void InterruptsOn();
+// About the cores: how many the program's tasks run on, and the one this
+// runs on. (One and 0: clanker runs on this chip's first CPU.)
+extern int Cores();
+extern int ThisCore();
+extern uint ReadCcount();
+extern uint ReadExccause();
+extern uint ReadEpc1();
+extern uint ReadExcvaddr();
+extern uint ReadIntenable();
+extern void WriteIntenable(uint value);
+extern void WriteIntset(uint value);
+extern void WriteCcompare0(uint value);
+// The ROM's write to a register of an analog part (this chip's [rom] in
+// chip.toml).
+extern void RomAnalogWrite(uint block, uint host, uint reg, uint data);
+
+// ---- interrupts ----
+// A line is one of the processor's 32. Its handler is the function marked
+// [Interrupt(line)].
+static void InterruptOn(int irq)
+    requires 0 <= irq && irq < IrqMost
+{
+    WriteIntenable(ReadIntenable() | (uint)1 << irq);
+}
+
+static void InterruptOff(int irq)
+    requires 0 <= irq && irq < IrqMost
+{
+    WriteIntenable(ReadIntenable() & ~((uint)1 << irq));
+}
+
+// Runs the handler of a software line as if a device had asked.
+static void InterruptPend(int irq)
+    requires 0 <= irq && irq < IrqMost
+{
+    WriteIntset((uint)1 << irq);
+}
+
+// ---- time ----
+// Processor cycles since the chip started. It wraps: the difference of two
+// readings is right for spans up to 2^32 cycles.
+static uint Ticks() {
+    return ReadCcount();
+}
+
+// Whether the processor is on the PLL. The chip has nothing that says the
+// PLL settled: ESP-IDF waits the time its maker gives, and so does Boot.
+// If not, the processor is still on the crystal's 40 MHz and ClockHz is
+// wrong.
+static bool ClockOk() {
+    return clockOk;
+}
+
+static bool clockOk;
+
+// A wait of at least so many cycles.
+static void Spin(uint cycles) {
+    uint t0 = Ticks();
+    while (Ticks() - t0 < cycles) { }
+}
+
+// ---- the clock ----
+// The processor from the crystal's 40 MHz to 240 MHz: the 480 MHz PLL on
+// the crystal, halved. The devices' bus is then at 80 MHz.
+static bool ClockTo240MHz() {
+    // The analog bus and the PLL: powered.
+    RTC_CNTL.OPTIONS0.Update(BIAS_I2C_FORCE_PD: false, BB_I2C_FORCE_PD: false, BBPLL_FORCE_PD: false,
+                             BBPLL_I2C_FORCE_PD: false);
+    RomAnalogWrite(0x66, 4, 0, 0x18);           // the PLL's calibration, as ESP-IDF sets it
+    RomAnalogWrite(0x66, 4, 1, 0x20);
+    RomAnalogWrite(0x66, 4, 4, 0x9A);
+    RomAnalogWrite(0x66, 4, 10, 0x00);
+    RomAnalogWrite(0x66, 4, 12, 0x00);
+    RTC_CNTL.REG.DIG_DBIAS_WAK = 7;             // 1.25 V for 240 MHz
+    Spin(RomHz / 1000000 * 3);
+    RomAnalogWrite(0x66, 4, 11, 0xC3);          // 480 MHz, not 320
+    RomAnalogWrite(0x66, 4, 9, 0x74);
+    RomAnalogWrite(0x66, 4, 2, 0x00);           // the divider, reference and loop settings ESP-IDF
+    RomAnalogWrite(0x66, 4, 3, 28);             // gives for 480 MHz from a 40 MHz crystal
+    RomAnalogWrite(0x66, 4, 5, 0xC6);
+    Spin(RomHz / 1000000 * 80);                 // until it has settled
+    DPORT.CPU_PER_CONF.CPUPERIOD_SEL = 2;       // the processor's share: 240 MHz
+    RTC_CNTL.CLK_CONF.SOC_CLK_SEL = 1;          // from the PLL
+    Spin(ClockHz / 1000000 * 30);
+    return RTC_CNTL.CLK_CONF.SOC_CLK_SEL == 1;
+}
+
+// ---- watchdogs ----
+// The ROM starts with two: one in the low-power part and one in timer
+// group 0, which restart a chip whose boot loader hangs. Each register
+// takes a write only after a key.
+static void WatchdogsOff() {
+    RTC_CNTL.WDTWPROTECT = 0x50D83AA1;
+    RTC_CNTL.WDTCONFIG0 = 0;
+    RTC_CNTL.WDTWPROTECT = 0;
+    TIMG0.WDTWPROTECT = 0x50D83AA1;
+    TIMG0.WDTCONFIG0 = 0;
+    TIMG0.WDTWPROTECT = 0;
+    TIMG1.WDTWPROTECT = 0x50D83AA1;
+    TIMG1.WDTCONFIG0 = 0;
+    TIMG1.WDTWPROTECT = 0;
+}
+
+// ---- the console ----
+// Writes count bytes of s, from s[start] on, to UART 0.
+static void Write(in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length
+    requires start + count <= s.Length
+{
+    for (int i = 0; i < count; i++) {
+        // Room in the 128 bytes that wait to be sent.
+        while (UART0.STATUS.TXFIFO_CNT >= 126) { }
+        UART0.FIFO = s[start + i];
+    }
+}
+
+// Until everything written has left the pin.
+static void ConsoleFlush() {
+    while (UART0.STATUS.TXFIFO_CNT != 0) { }
+    while (UART0.STATUS.ST_UTX_OUT != 0) { }
+}
+
+// The console's divider for a bus clock: the UART counts the devices' bus,
+// which is the crystal's 40 MHz when Boot starts and 80 MHz on the PLL.
+// 115,200 baud, in whole parts and 16ths.
+static void ConsoleFor(uint busHz) {
+    ConsoleFlush();
+    uint sixteenths = busHz / (115200 / 16);
+    UART0.CLKDIV.Write(CLKDIV: sixteenths >> 4, FRAG: sixteenths & 15);
+}
+
+// ---- start and end ----
+static void Boot() {
+    WatchdogsOff();
+    ConsoleFlush();             // the ROM's last message, at the clock it was sent with
+    clockOk = ClockTo240MHz();
+    ConsoleFor(clockOk ? BusHz : CrystalHz);
+    TimeOn();
+    if (ExternalRam() != 0) ExternalRamOn();
+}
+
+// The line number in what a failed check prints (Console.StopAt). Through
+// PrintLong, which a program that prints a number has already.
+static void StopLine(int line) { PrintLong(line); }
+
+// PrintInt and PrintUInt go through PrintLong too (Console): a firmware
+// that prints whole numbers then carries one routine for them, not one
+// for 32 bits and one for 64.
+const bool DecimalsByLong = true;
+
+// The end of a program that has nothing left to do, and what the startup
+// code calls when Main returns: the chip sleeps, and its interrupts go on
+// being handled. A board's USB bridge can always restart the chip.
+static void Finish() {
+    ConsoleFlush();
+    while (true) Wait();
+}
+
+static void Halt() {
+    ConsoleFlush();
+    while (true) { }
+}
+
+// For a program on two cores, which this chip's library doesn't have yet.
+static void OtherStill() { }
+
+// Where every exception goes that is not an interrupt with a handler. It
+// says which one and where, and stops.
+static void Fault() {
+    Print("\nfault ");
+    PrintLong(ReadExccause());
+    Print(" at ");
+    PrintLong(ReadEpc1());
+    Print(", address ");
+    PrintLong(ReadExcvaddr());
+    Print(": the program has stopped\n");
+    Halt();
+}

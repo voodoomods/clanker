@@ -1,0 +1,51 @@
+// 64-bit shifts by a count that isn't a constant, which LLVM's code
+// generator calls a routine for: always on an ARM core with the 16-bit
+// instructions only, and on the others when it builds for size (-O z). In
+// halves: a 64-bit shift written out here would be a call of the routine
+// itself. The names are the ARM code generator's; where it has GCC's
+// (__ashldi3 and the rest), they are other names for the same routines.
+
+namespace Runtime;
+
+[Export("__aeabi_llsl")]
+public static ulong ShiftLeft64(ulong v, int n) {
+    uint lo = (uint)v;
+    uint hi = (uint)(v >> 32);
+    if (n >= 32) {
+        hi = lo << (n - 32 & 31);
+        lo = 0;
+    } else if (n > 0) {
+        hi = hi << n | lo >> (32 - n);
+        lo <<= n;
+    }
+    return (ulong)hi << 32 | lo;
+}
+
+[Export("__aeabi_llsr")]
+public static ulong ShiftRight64(ulong v, int n) {
+    uint lo = (uint)v;
+    uint hi = (uint)(v >> 32);
+    if (n >= 32) {
+        lo = hi >> (n - 32 & 31);
+        hi = 0;
+    } else if (n > 0) {
+        lo = lo >> n | hi << (32 - n);
+        hi >>= n;
+    }
+    return (ulong)hi << 32 | lo;
+}
+
+// The same for a signed number: the sign fills from the top.
+[Export("__aeabi_lasr")]
+public static long ShiftRight64Signed(long v, int n) {
+    uint lo = (uint)v;
+    int hi = (int)(v >> 32);
+    if (n >= 32) {
+        lo = (uint)(hi >> (n - 32 & 31));
+        hi >>= 31;
+    } else if (n > 0) {
+        lo = lo >> n | (uint)hi << (32 - n);
+        hi >>= n;
+    }
+    return (long)hi << 32 | lo;
+}

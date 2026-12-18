@@ -1,0 +1,48 @@
+// Calling a library the system has (a DLL, a .so), by name, with no header
+// and no link against it: what Files and Gpu are written with.
+//
+//     using Native;
+//
+//     long user32 = LibOpen("user32.dll\0");
+//     long beep = LibFind(user32, "MessageBeep\0");
+//     if (beep != 0) LibCall(beep, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+//
+// Nothing here is checked: a wrong address or a wrong argument is the
+// program's end, or worse, as it is in C. It is for a library that checks
+// what it is given and then calls.
+//
+// LibCall gives a function twelve whole numbers, of which it takes as many
+// as it has; addresses are whole numbers here. Floats are not given or got
+// this way. A C int that comes back is in the low 32 bits: (int)LibCall(..).
+//
+// Only static arrays have a place that lasts: PlaceOf of a function's own
+// array is right until that function returns.
+
+namespace Native;
+
+// A name ends with a 0 byte ("nvcuda.dll\0").
+extern long LibOpen(in byte[] name);                // 0: there is none. On Windows from its system folder alone
+extern long LibFind(long library, in byte[] name);  // a function's address, 0: there is none
+extern long LibCall(long function, long a, long b, long c, long d, long e, long f, long g, long h, long i, long j,
+                    long k, long l);
+
+extern long PlaceOf(in byte[] a);                   // where an array is
+extern long PlaceOfShorts(in ushort[] a);
+extern long PlaceOfInts(in int[] a);
+extern long PlaceOfLongs(in long[] a);
+extern long PlaceOfFloats(in float[] a);
+
+extern int PeekByte(long at);                       // the byte at an address, 0 to 255
+
+// The text at an address, up to its 0 byte, into `to` from `at` on as far as it fits: how many bytes.
+static int PeekText(long from, ref byte[] to, int at) {
+    if (from == 0 || at < 0) return 0;
+    int n = 0;
+    while (at + n < to.Length) {
+        int b = PeekByte(from + (long)n);
+        if (b == 0) break;
+        to[at + n] = (byte)b;
+        n++;
+    }
+    return n;
+}

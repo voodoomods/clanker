@@ -1,0 +1,1595 @@
+{
+  "area": "tls",
+  "title": "TLS 1.3 and MQTT over TLS",
+  "intro": "clanker's TLS 1.3 client on the Pico 2 W over WiFi, against mbedTLS 3.6.6's on the Pico SDK and embedded-tls 0.19 on Embassy: handshake time, bytes a second, flash and RAM; then MQTT over TLS, measured for clanker alone.",
+  "groups": [
+    {
+      "id": "tls-handshake-chacha",
+      "title": "TLS 1.3 handshake over WiFi, TLS_CHACHA20_POLY1305_SHA256",
+      "metric": "milliseconds, median of 12 to 30 handshakes",
+      "unit": "ms",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "mbedtls",
+          "name": "mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK's lwIP)",
+          "kind": "lib"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W over WiFi, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 147.6,
+              "shown": "147.6",
+              "quote": "| clanker | -O2 | **147.6 ms** | **152.1 ms** | 76.5 ms |"
+            },
+            "mbedtls": {
+              "v": 949.3,
+              "shown": "949.3",
+              "quote": "| mbedTLS | -O2 | 949.3 ms | 953.6 ms | |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "embedded-tls has no ChaCha20."
+        },
+        {
+          "label": "Pico 2 W over WiFi, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 164.8,
+              "shown": "164.8",
+              "quote": "| clanker | -Os | **164.8 ms** | **168.1 ms** | 84.5 ms |"
+            },
+            "mbedtls": {
+              "v": 951.5,
+              "shown": "951.5",
+              "quote": "| mbedTLS | -Os | 951.5 ms | 952.7 ms | |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "embedded-tls has no ChaCha20."
+        }
+      ],
+      "caveat": "embedded-tls has AES-128-GCM and a P-256 key share only, so its handshake is not the same one: two P-256 multiplications where the others do two X25519 steps. clanker's and mbedTLS's code runs from RAM, Embassy's from flash. A chain of three P-256 certificates; clanker's chain check is about half its handshake."
+    },
+    {
+      "id": "tls-handshake-aes",
+      "title": "TLS 1.3 handshake over WiFi, TLS_AES_128_GCM_SHA256",
+      "metric": "milliseconds, median of 12 to 30 handshakes",
+      "unit": "ms",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "mbedtls",
+          "name": "mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK's lwIP)",
+          "kind": "lib"
+        },
+        {
+          "key": "embedded-tls",
+          "name": "embedded-tls 0.19 (on Embassy), Relaxed flushing",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W over WiFi, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 152.1,
+              "shown": "152.1",
+              "quote": "| clanker | -O2 | **147.6 ms** | **152.1 ms** | 76.5 ms |"
+            },
+            "mbedtls": {
+              "v": 953.6,
+              "shown": "953.6",
+              "quote": "| mbedTLS | -O2 | 949.3 ms | 953.6 ms | |"
+            },
+            "embedded-tls": {
+              "v": 382.7,
+              "shown": "382.7",
+              "quote": "| embedded-tls (P-256 share) | -O3 | - | 382.7 ms | |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W over WiFi, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 168.1,
+              "shown": "168.1",
+              "quote": "| clanker | -Os | **164.8 ms** | **168.1 ms** | 84.5 ms |"
+            },
+            "mbedtls": {
+              "v": 952.7,
+              "shown": "952.7",
+              "quote": "| mbedTLS | -Os | 951.5 ms | 952.7 ms | |"
+            },
+            "embedded-tls": {
+              "v": 415.5,
+              "shown": "415.5",
+              "quote": "| embedded-tls (P-256 share) | -Os | - | 415.5 ms | |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        }
+      ],
+      "caveat": "embedded-tls has AES-128-GCM and a P-256 key share only, so its handshake is not the same one: two P-256 multiplications where the others do two X25519 steps. clanker's and mbedTLS's code runs from RAM, Embassy's from flash. A chain of three P-256 certificates; clanker's chain check is about half its handshake."
+    },
+    {
+      "id": "tls-bytes-in-chacha",
+      "title": "TLS over WiFi, 256 KB to the Pico, ChaCha20-Poly1305",
+      "metric": "KB/s, median of the runs",
+      "unit": "KB/s",
+      "better": "higher",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "mbedtls",
+          "name": "mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK's lwIP)",
+          "kind": "lib"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W over WiFi, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 223,
+              "shown": "223",
+              "quote": "| clanker | -O2 | ChaCha20 | 223 (109 to 395) | 312 (166 to 433) |"
+            },
+            "mbedtls": {
+              "v": 284,
+              "shown": "284",
+              "quote": "| mbedTLS | -O2 | ChaCha20 | 284 (255 to 346) | 387 (304 to 424) |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Median of the runs; the write-up gives each range. embedded-tls has no ChaCha20."
+        },
+        {
+          "label": "Pico 2 W over WiFi, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 369,
+              "shown": "369",
+              "quote": "| clanker | -Os | ChaCha20 | 369 (347 to 391) | 525 (522 to 528) |"
+            },
+            "mbedtls": {
+              "v": 170,
+              "shown": "170",
+              "quote": "| mbedTLS | -Os | ChaCha20 | 170 (115 to 274) | 350 (344 to 423) |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Median of the runs; the write-up gives each range. embedded-tls has no ChaCha20."
+        }
+      ],
+      "caveat": "The air sets these: the same firmware moved 109 KB/s in one round and 395 in another, and no side is ahead of another by more than its own spread, except that embedded-tls takes data in slowest and sends far slower with its default flushing. embedded-tls has AES-128-GCM and a P-256 key share only, so its handshake is not the same one: two P-256 multiplications where the others do two X25519 steps. clanker's and mbedTLS's code runs from RAM, Embassy's from flash."
+    },
+    {
+      "id": "tls-bytes-in-aes",
+      "title": "TLS over WiFi, 256 KB to the Pico, AES-128-GCM",
+      "metric": "KB/s, median of the runs",
+      "unit": "KB/s",
+      "better": "higher",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "mbedtls",
+          "name": "mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK's lwIP)",
+          "kind": "lib"
+        },
+        {
+          "key": "embedded-tls",
+          "name": "embedded-tls 0.19 (on Embassy), Relaxed flushing",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W over WiFi, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 257,
+              "shown": "257",
+              "quote": "| clanker | -O2 | AES-GCM | 257 (113 to 306) | 323 (137 to 471) |"
+            },
+            "mbedtls": {
+              "v": 256,
+              "shown": "256",
+              "quote": "| mbedTLS | -O2 | AES-GCM | 256 (122 to 270) | 218 (80 to 267) |"
+            },
+            "embedded-tls": {
+              "v": 134,
+              "shown": "134",
+              "quote": "| embedded-tls | -O3 | AES-GCM | 134 (62 to 186) | 261 (226 to 273) |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Median of the runs; the write-up gives each range."
+        },
+        {
+          "label": "Pico 2 W over WiFi, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 241,
+              "shown": "241",
+              "quote": "| clanker | -Os | AES-GCM | 241 (234 to 244) | 353 (323 to 379) |"
+            },
+            "mbedtls": {
+              "v": 237,
+              "shown": "237",
+              "quote": "| mbedTLS | -Os | AES-GCM | 237 (231 to 266) | 262 (222 to 287) |"
+            },
+            "embedded-tls": {
+              "v": 168,
+              "shown": "168",
+              "quote": "| embedded-tls | -Os | AES-GCM | 168 (111 to 170) | 188 (134 to 230) |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Median of the runs; the write-up gives each range."
+        }
+      ],
+      "caveat": "The air sets these: the same firmware moved 109 KB/s in one round and 395 in another, and no side is ahead of another by more than its own spread, except that embedded-tls takes data in slowest and sends far slower with its default flushing. embedded-tls has AES-128-GCM and a P-256 key share only, so its handshake is not the same one: two P-256 multiplications where the others do two X25519 steps. clanker's and mbedTLS's code runs from RAM, Embassy's from flash."
+    },
+    {
+      "id": "tls-bytes-out-chacha",
+      "title": "TLS over WiFi, 256 KB from the Pico, ChaCha20-Poly1305",
+      "metric": "KB/s, median of the runs",
+      "unit": "KB/s",
+      "better": "higher",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "mbedtls",
+          "name": "mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK's lwIP)",
+          "kind": "lib"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W over WiFi, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 312,
+              "shown": "312",
+              "quote": "| clanker | -O2 | ChaCha20 | 223 (109 to 395) | 312 (166 to 433) |"
+            },
+            "mbedtls": {
+              "v": 387,
+              "shown": "387",
+              "quote": "| mbedTLS | -O2 | ChaCha20 | 284 (255 to 346) | 387 (304 to 424) |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Median of the runs; the write-up gives each range. embedded-tls has no ChaCha20."
+        },
+        {
+          "label": "Pico 2 W over WiFi, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 525,
+              "shown": "525",
+              "quote": "| clanker | -Os | ChaCha20 | 369 (347 to 391) | 525 (522 to 528) |"
+            },
+            "mbedtls": {
+              "v": 350,
+              "shown": "350",
+              "quote": "| mbedTLS | -Os | ChaCha20 | 170 (115 to 274) | 350 (344 to 423) |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Median of the runs; the write-up gives each range. embedded-tls has no ChaCha20."
+        }
+      ],
+      "caveat": "The air sets these: the same firmware moved 109 KB/s in one round and 395 in another, and no side is ahead of another by more than its own spread, except that embedded-tls takes data in slowest and sends far slower with its default flushing. embedded-tls has AES-128-GCM and a P-256 key share only, so its handshake is not the same one: two P-256 multiplications where the others do two X25519 steps. clanker's and mbedTLS's code runs from RAM, Embassy's from flash."
+    },
+    {
+      "id": "tls-bytes-out-aes",
+      "title": "TLS over WiFi, 256 KB from the Pico, AES-128-GCM",
+      "metric": "KB/s, median of the runs",
+      "unit": "KB/s",
+      "better": "higher",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "mbedtls",
+          "name": "mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK's lwIP)",
+          "kind": "lib"
+        },
+        {
+          "key": "embedded-tls",
+          "name": "embedded-tls 0.19 (on Embassy), Relaxed flushing",
+          "kind": "rust"
+        },
+        {
+          "key": "embedded-tls-strict",
+          "name": "embedded-tls 0.19, its default flushing",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W over WiFi, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 323,
+              "shown": "323",
+              "quote": "| clanker | -O2 | AES-GCM | 257 (113 to 306) | 323 (137 to 471) |"
+            },
+            "mbedtls": {
+              "v": 218,
+              "shown": "218",
+              "quote": "| mbedTLS | -O2 | AES-GCM | 256 (122 to 270) | 218 (80 to 267) |"
+            },
+            "embedded-tls": {
+              "v": 261,
+              "shown": "261",
+              "quote": "| embedded-tls | -O3 | AES-GCM | 134 (62 to 186) | 261 (226 to 273) |"
+            },
+            "embedded-tls-strict": {
+              "v": 51,
+              "shown": "51",
+              "quote": "takes data in slowest, and with its default flush it sends at 51 KB/s"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Median of the runs; the write-up gives each range."
+        },
+        {
+          "label": "Pico 2 W over WiFi, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 353,
+              "shown": "353",
+              "quote": "| clanker | -Os | AES-GCM | 241 (234 to 244) | 353 (323 to 379) |"
+            },
+            "mbedtls": {
+              "v": 262,
+              "shown": "262",
+              "quote": "| mbedTLS | -Os | AES-GCM | 237 (231 to 266) | 262 (222 to 287) |"
+            },
+            "embedded-tls": {
+              "v": 188,
+              "shown": "188",
+              "quote": "| embedded-tls | -Os | AES-GCM | 168 (111 to 170) | 188 (134 to 230) |"
+            },
+            "embedded-tls-strict": {
+              "v": 49,
+              "shown": "49",
+              "quote": "(`-O3`) and 49 (`-Os`), one 4 KB record for each round trip"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "Median of the runs; the write-up gives each range."
+        }
+      ],
+      "caveat": "The air sets these: the same firmware moved 109 KB/s in one round and 395 in another, and no side is ahead of another by more than its own spread, except that embedded-tls takes data in slowest and sends far slower with its default flushing. embedded-tls has AES-128-GCM and a P-256 key share only, so its handshake is not the same one: two P-256 multiplications where the others do two X25519 steps. clanker's and mbedTLS's code runs from RAM, Embassy's from flash."
+    },
+    {
+      "id": "tls-flash",
+      "title": "TLS client firmware over WiFi: flash, whole firmware",
+      "metric": "bytes",
+      "unit": "bytes",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "mbedtls",
+          "name": "mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK's lwIP)",
+          "kind": "lib"
+        },
+        {
+          "key": "embedded-tls",
+          "name": "embedded-tls 0.19 (on Embassy), Relaxed flushing",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 385758,
+              "shown": "385,758",
+              "quote": "| clanker | -O2 | 385,758 | 110,282 | 243,444 | 148,016 | 0 |"
+            },
+            "mbedtls": {
+              "v": 388068,
+              "shown": "388,068",
+              "quote": "| mbedTLS | -O2 | 388,068 | 74,248 | 240,704 | 89,484 | 28,677 |"
+            },
+            "embedded-tls": {
+              "v": 467036,
+              "shown": "467,036",
+              "quote": "| embedded-tls | -O3 | 467,036 | 83,564 | 65,816 | 34,480 | 0 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "embedded-tls built at opt-level 3 and s beside the others' -O2 and -Os."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 309570,
+              "shown": "309,570",
+              "quote": "| clanker | -Os | 309,570 | **52,138** | 167,288 | 89,872 | 0 |"
+            },
+            "mbedtls": {
+              "v": 387356,
+              "shown": "387,356",
+              "quote": "| mbedTLS | -Os | 387,356 | 73,804 | 239,988 | 89,036 | 28,673 |"
+            },
+            "embedded-tls": {
+              "v": 402096,
+              "shown": "402,096",
+              "quote": "| embedded-tls | -Os | 402,096 | 58,368 | 65,836 | 34,488 | 0 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "embedded-tls built at opt-level 3 and s beside the others' -O2 and -Os."
+        }
+      ],
+      "caveat": "Against the same side's WiFi firmware; the radio's firmware, about 230 KB, is in both. RAM is every RAM section, code copied there included: clanker's and mbedTLS's code runs from RAM, Embassy's from flash. mbedTLS also takes a heap (shown on its own)."
+    },
+    {
+      "id": "tls-flash-added",
+      "title": "TLS client over WiFi: flash added by TLS",
+      "metric": "bytes",
+      "unit": "bytes",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "mbedtls",
+          "name": "mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK's lwIP)",
+          "kind": "lib"
+        },
+        {
+          "key": "embedded-tls",
+          "name": "embedded-tls 0.19 (on Embassy), Relaxed flushing",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 110282,
+              "shown": "110,282",
+              "quote": "| clanker | -O2 | 385,758 | 110,282 | 243,444 | 148,016 | 0 |"
+            },
+            "mbedtls": {
+              "v": 74248,
+              "shown": "74,248",
+              "quote": "| mbedTLS | -O2 | 388,068 | 74,248 | 240,704 | 89,484 | 28,677 |"
+            },
+            "embedded-tls": {
+              "v": 83564,
+              "shown": "83,564",
+              "quote": "| embedded-tls | -O3 | 467,036 | 83,564 | 65,816 | 34,480 | 0 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "embedded-tls built at opt-level 3 and s beside the others' -O2 and -Os."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 52138,
+              "shown": "52,138",
+              "quote": "| clanker | -Os | 309,570 | **52,138** | 167,288 | 89,872 | 0 |"
+            },
+            "mbedtls": {
+              "v": 73804,
+              "shown": "73,804",
+              "quote": "| mbedTLS | -Os | 387,356 | 73,804 | 239,988 | 89,036 | 28,673 |"
+            },
+            "embedded-tls": {
+              "v": 58368,
+              "shown": "58,368",
+              "quote": "| embedded-tls | -Os | 402,096 | 58,368 | 65,836 | 34,488 | 0 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "embedded-tls built at opt-level 3 and s beside the others' -O2 and -Os."
+        }
+      ],
+      "caveat": "Against the same side's WiFi firmware; the radio's firmware, about 230 KB, is in both. RAM is every RAM section, code copied there included: clanker's and mbedTLS's code runs from RAM, Embassy's from flash. mbedTLS also takes a heap (shown on its own)."
+    },
+    {
+      "id": "tls-ram",
+      "title": "TLS client firmware over WiFi: RAM, whole firmware",
+      "metric": "bytes",
+      "unit": "bytes",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "mbedtls",
+          "name": "mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK's lwIP)",
+          "kind": "lib"
+        },
+        {
+          "key": "embedded-tls",
+          "name": "embedded-tls 0.19 (on Embassy), Relaxed flushing",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 243444,
+              "shown": "243,444",
+              "quote": "| clanker | -O2 | 385,758 | 110,282 | 243,444 | 148,016 | 0 |"
+            },
+            "mbedtls": {
+              "v": 240704,
+              "shown": "240,704",
+              "quote": "| mbedTLS | -O2 | 388,068 | 74,248 | 240,704 | 89,484 | 28,677 |"
+            },
+            "embedded-tls": {
+              "v": 65816,
+              "shown": "65,816",
+              "quote": "| embedded-tls | -O3 | 467,036 | 83,564 | 65,816 | 34,480 | 0 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "embedded-tls built at opt-level 3 and s beside the others' -O2 and -Os."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 167288,
+              "shown": "167,288",
+              "quote": "| clanker | -Os | 309,570 | **52,138** | 167,288 | 89,872 | 0 |"
+            },
+            "mbedtls": {
+              "v": 239988,
+              "shown": "239,988",
+              "quote": "| mbedTLS | -Os | 387,356 | 73,804 | 239,988 | 89,036 | 28,673 |"
+            },
+            "embedded-tls": {
+              "v": 65836,
+              "shown": "65,836",
+              "quote": "| embedded-tls | -Os | 402,096 | 58,368 | 65,836 | 34,488 | 0 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "embedded-tls built at opt-level 3 and s beside the others' -O2 and -Os."
+        }
+      ],
+      "caveat": "Against the same side's WiFi firmware; the radio's firmware, about 230 KB, is in both. RAM is every RAM section, code copied there included: clanker's and mbedTLS's code runs from RAM, Embassy's from flash. mbedTLS also takes a heap (shown on its own)."
+    },
+    {
+      "id": "tls-ram-added",
+      "title": "TLS client over WiFi: RAM added by TLS",
+      "metric": "bytes",
+      "unit": "bytes",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "mbedtls",
+          "name": "mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK's lwIP)",
+          "kind": "lib"
+        },
+        {
+          "key": "embedded-tls",
+          "name": "embedded-tls 0.19 (on Embassy), Relaxed flushing",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 148016,
+              "shown": "148,016",
+              "quote": "| clanker | -O2 | 385,758 | 110,282 | 243,444 | 148,016 | 0 |"
+            },
+            "mbedtls": {
+              "v": 89484,
+              "shown": "89,484",
+              "quote": "| mbedTLS | -O2 | 388,068 | 74,248 | 240,704 | 89,484 | 28,677 |"
+            },
+            "embedded-tls": {
+              "v": 34480,
+              "shown": "34,480",
+              "quote": "| embedded-tls | -O3 | 467,036 | 83,564 | 65,816 | 34,480 | 0 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "embedded-tls built at opt-level 3 and s beside the others' -O2 and -Os."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 89872,
+              "shown": "89,872",
+              "quote": "| clanker | -Os | 309,570 | **52,138** | 167,288 | 89,872 | 0 |"
+            },
+            "mbedtls": {
+              "v": 89036,
+              "shown": "89,036",
+              "quote": "| mbedTLS | -Os | 387,356 | 73,804 | 239,988 | 89,036 | 28,673 |"
+            },
+            "embedded-tls": {
+              "v": 34488,
+              "shown": "34,488",
+              "quote": "| embedded-tls | -Os | 402,096 | 58,368 | 65,836 | 34,488 | 0 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "embedded-tls built at opt-level 3 and s beside the others' -O2 and -Os."
+        }
+      ],
+      "caveat": "Against the same side's WiFi firmware; the radio's firmware, about 230 KB, is in both. RAM is every RAM section, code copied there included: clanker's and mbedTLS's code runs from RAM, Embassy's from flash. mbedTLS also takes a heap (shown on its own)."
+    },
+    {
+      "id": "tls-heap",
+      "title": "TLS client over WiFi: heap, most in use",
+      "metric": "bytes",
+      "unit": "bytes",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "mbedtls",
+          "name": "mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK's lwIP)",
+          "kind": "lib"
+        },
+        {
+          "key": "embedded-tls",
+          "name": "embedded-tls 0.19 (on Embassy), Relaxed flushing",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 0,
+              "shown": "0",
+              "quote": "| clanker | -O2 | 385,758 | 110,282 | 243,444 | 148,016 | 0 |"
+            },
+            "mbedtls": {
+              "v": 28677,
+              "shown": "28,677",
+              "quote": "| mbedTLS | -O2 | 388,068 | 74,248 | 240,704 | 89,484 | 28,677 |"
+            },
+            "embedded-tls": {
+              "v": 0,
+              "shown": "0",
+              "quote": "| embedded-tls | -O3 | 467,036 | 83,564 | 65,816 | 34,480 | 0 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "embedded-tls built at opt-level 3 and s beside the others' -O2 and -Os."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 0,
+              "shown": "0",
+              "quote": "| clanker | -Os | 309,570 | **52,138** | 167,288 | 89,872 | 0 |"
+            },
+            "mbedtls": {
+              "v": 28673,
+              "shown": "28,673",
+              "quote": "| mbedTLS | -Os | 387,356 | 73,804 | 239,988 | 89,036 | 28,673 |"
+            },
+            "embedded-tls": {
+              "v": 0,
+              "shown": "0",
+              "quote": "| embedded-tls | -Os | 402,096 | 58,368 | 65,836 | 34,488 | 0 |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "embedded-tls built at opt-level 3 and s beside the others' -O2 and -Os."
+        }
+      ],
+      "caveat": "Against the same side's WiFi firmware; the radio's firmware, about 230 KB, is in both. RAM is every RAM section, code copied there included: clanker's and mbedTLS's code runs from RAM, Embassy's from flash. mbedTLS also takes a heap (shown on its own)."
+    },
+    {
+      "id": "mqtt-connect",
+      "title": "MQTT over WiFi: connect, from Connect to CONNACK",
+      "metric": "milliseconds, chain check included",
+      "unit": "ms",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        }
+      ],
+      "rows": [
+        {
+          "label": "plain, built for speed, connection 1 of 2",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 34.6,
+              "shown": "34.6",
+              "quote": "| plain, built for speed | 34.6 / 29.9 ms | - | 3.7 / 5.0 ms | 1,345 / 1,000 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "plain, built for speed, connection 2 of 2",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 29.9,
+              "shown": "29.9",
+              "quote": "| plain, built for speed | 34.6 / 29.9 ms | - | 3.7 / 5.0 ms | 1,345 / 1,000 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ChaCha20, built for speed, connection 1 of 2",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 175.6,
+              "shown": "175.6",
+              "quote": "| ChaCha20, built for speed | 175.6 / 195.0 ms | 76.6 / 76.5 ms | 4.8 / 4.9 ms | 407 / 463 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ChaCha20, built for speed, connection 2 of 2",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 195,
+              "shown": "195.0",
+              "quote": "| ChaCha20, built for speed | 175.6 / 195.0 ms | 76.6 / 76.5 ms | 4.8 / 4.9 ms | 407 / 463 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "AES-GCM, built for speed, connection 1 of 2",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 174,
+              "shown": "174.0",
+              "quote": "| AES-GCM, built for speed | 174.0 / 234.0 ms | 76.5 / 76.5 ms | 5.3 / 5.7 ms | 515 / 747 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "AES-GCM, built for speed, connection 2 of 2",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 234,
+              "shown": "234.0",
+              "quote": "| AES-GCM, built for speed | 174.0 / 234.0 ms | 76.5 / 76.5 ms | 5.3 / 5.7 ms | 515 / 747 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "plain, built for size, connection 1 of 2",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 37.9,
+              "shown": "37.9",
+              "quote": "| plain, built for size | 37.9 / 35.9 ms | - | 5.0 / 6.4 ms | 1,362 / 544 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "plain, built for size, connection 2 of 2",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 35.9,
+              "shown": "35.9",
+              "quote": "| plain, built for size | 37.9 / 35.9 ms | - | 5.0 / 6.4 ms | 1,362 / 544 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ChaCha20, built for size, connection 1 of 2",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 402.8,
+              "shown": "402.8",
+              "quote": "| ChaCha20, built for size | 402.8 / 205.7 ms | 84.5 / 84.5 ms | 30.5 / 4.7 ms | 409 / 463 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The first ChaCha20 connection built for size was slow throughout; its repeat was not."
+        },
+        {
+          "label": "ChaCha20, built for size, connection 2 of 2",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 205.7,
+              "shown": "205.7",
+              "quote": "| ChaCha20, built for size | 402.8 / 205.7 ms | 84.5 / 84.5 ms | 30.5 / 4.7 ms | 409 / 463 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "AES-GCM, built for size, connection 1 of 2",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 209.4,
+              "shown": "209.4",
+              "quote": "| AES-GCM, built for size | 209.4 / 190.8 ms | 84.5 / 84.5 ms | 6.0 / 5.3 ms | 517 / 554 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "AES-GCM, built for size, connection 2 of 2",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 190.8,
+              "shown": "190.8",
+              "quote": "| AES-GCM, built for size | 209.4 / 190.8 ms | 84.5 / 84.5 ms | 6.0 / 5.3 ms | 517 / 554 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        }
+      ],
+      "caveat": "Clanker only: lwIP's MQTT over mbedTLS and a Rust MQTT client over embedded-tls were not measured, so nothing is compared. Mosquitto 2.0.18 in WSL behind a relay on the computer, which adds the computer's loopback to every round trip. TLS adds 140 to 200 ms to a connect, 76.5 ms (speed) or 84.5 ms (size) of it the chain check."
+    },
+    {
+      "id": "mqtt-round-trip",
+      "title": "MQTT over WiFi: a 64-byte QoS 0 message there and back",
+      "metric": "milliseconds, median of 50",
+      "unit": "ms",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        }
+      ],
+      "rows": [
+        {
+          "label": "plain, built for speed, connection 1 of 2",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 3.7,
+              "shown": "3.7",
+              "quote": "| plain, built for speed | 34.6 / 29.9 ms | - | 3.7 / 5.0 ms | 1,345 / 1,000 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "plain, built for speed, connection 2 of 2",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 5,
+              "shown": "5.0",
+              "quote": "| plain, built for speed | 34.6 / 29.9 ms | - | 3.7 / 5.0 ms | 1,345 / 1,000 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ChaCha20, built for speed, connection 1 of 2",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 4.8,
+              "shown": "4.8",
+              "quote": "| ChaCha20, built for speed | 175.6 / 195.0 ms | 76.6 / 76.5 ms | 4.8 / 4.9 ms | 407 / 463 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ChaCha20, built for speed, connection 2 of 2",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 4.9,
+              "shown": "4.9",
+              "quote": "| ChaCha20, built for speed | 175.6 / 195.0 ms | 76.6 / 76.5 ms | 4.8 / 4.9 ms | 407 / 463 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "AES-GCM, built for speed, connection 1 of 2",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 5.3,
+              "shown": "5.3",
+              "quote": "| AES-GCM, built for speed | 174.0 / 234.0 ms | 76.5 / 76.5 ms | 5.3 / 5.7 ms | 515 / 747 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "AES-GCM, built for speed, connection 2 of 2",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 5.7,
+              "shown": "5.7",
+              "quote": "| AES-GCM, built for speed | 174.0 / 234.0 ms | 76.5 / 76.5 ms | 5.3 / 5.7 ms | 515 / 747 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "plain, built for size, connection 1 of 2",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 5,
+              "shown": "5.0",
+              "quote": "| plain, built for size | 37.9 / 35.9 ms | - | 5.0 / 6.4 ms | 1,362 / 544 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "plain, built for size, connection 2 of 2",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 6.4,
+              "shown": "6.4",
+              "quote": "| plain, built for size | 37.9 / 35.9 ms | - | 5.0 / 6.4 ms | 1,362 / 544 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "ChaCha20, built for size, connection 1 of 2",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 30.5,
+              "shown": "30.5",
+              "quote": "| ChaCha20, built for size | 402.8 / 205.7 ms | 84.5 / 84.5 ms | 30.5 / 4.7 ms | 409 / 463 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The first ChaCha20 connection built for size was slow throughout; its repeat was not."
+        },
+        {
+          "label": "ChaCha20, built for size, connection 2 of 2",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 4.7,
+              "shown": "4.7",
+              "quote": "| ChaCha20, built for size | 402.8 / 205.7 ms | 84.5 / 84.5 ms | 30.5 / 4.7 ms | 409 / 463 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "AES-GCM, built for size, connection 1 of 2",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 6,
+              "shown": "6.0",
+              "quote": "| AES-GCM, built for size | 209.4 / 190.8 ms | 84.5 / 84.5 ms | 6.0 / 5.3 ms | 517 / 554 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        },
+        {
+          "label": "AES-GCM, built for size, connection 2 of 2",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 5.3,
+              "shown": "5.3",
+              "quote": "| AES-GCM, built for size | 209.4 / 190.8 ms | 84.5 / 84.5 ms | 6.0 / 5.3 ms | 517 / 554 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": ""
+        }
+      ],
+      "caveat": "Clanker only: lwIP's MQTT over mbedTLS and a Rust MQTT client over embedded-tls were not measured, so nothing is compared. Mosquitto 2.0.18 in WSL behind a relay on the computer, which adds the computer's loopback to every round trip. The air sets these; TLS is inside the spread between runs."
+    },
+    {
+      "id": "mqtt-bulk",
+      "title": "MQTT over WiFi: 200 messages of 1,000 bytes and one at QoS 1 (201 KB)",
+      "metric": "milliseconds to the PUBACK",
+      "unit": "ms",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        }
+      ],
+      "rows": [
+        {
+          "label": "plain, built for speed, connection 1 of the 4 listed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 349,
+              "shown": "349",
+              "quote": "| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "plain, built for speed, connection 2 of the 4 listed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 399,
+              "shown": "399",
+              "quote": "| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "plain, built for speed, connection 3 of the 4 listed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 399,
+              "shown": "399",
+              "quote": "| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "plain, built for speed, connection 4 of the 4 listed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 520,
+              "shown": "520",
+              "quote": "| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, ChaCha20, built for speed, connection 1 of the 4 listed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 401,
+              "shown": "401",
+              "quote": "| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, ChaCha20, built for speed, connection 2 of the 4 listed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 434,
+              "shown": "434",
+              "quote": "| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, ChaCha20, built for speed, connection 3 of the 4 listed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 443,
+              "shown": "443",
+              "quote": "| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, ChaCha20, built for speed, connection 4 of the 4 listed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 509,
+              "shown": "509",
+              "quote": "| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, AES-GCM, built for speed, connection 1 of the 4 listed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 575,
+              "shown": "575",
+              "quote": "| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, AES-GCM, built for speed, connection 2 of the 4 listed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 583,
+              "shown": "583",
+              "quote": "| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, AES-GCM, built for speed, connection 3 of the 4 listed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 691,
+              "shown": "691",
+              "quote": "| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, AES-GCM, built for speed, connection 4 of the 4 listed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 722,
+              "shown": "722",
+              "quote": "| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "plain, built for size, connection 1 of the 4 listed",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 385,
+              "shown": "385",
+              "quote": "| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "plain, built for size, connection 2 of the 4 listed",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 469,
+              "shown": "469",
+              "quote": "| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "plain, built for size, connection 3 of the 4 listed",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 504,
+              "shown": "504",
+              "quote": "| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "plain, built for size, connection 4 of the 4 listed",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 541,
+              "shown": "541",
+              "quote": "| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, ChaCha20, built for size, connection 1 of the 4 listed",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 399,
+              "shown": "399",
+              "quote": "| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, ChaCha20, built for size, connection 2 of the 4 listed",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 437,
+              "shown": "437",
+              "quote": "| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, ChaCha20, built for size, connection 3 of the 4 listed",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 446,
+              "shown": "446",
+              "quote": "| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, ChaCha20, built for size, connection 4 of the 4 listed",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 642,
+              "shown": "642",
+              "quote": "| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, AES-GCM, built for size, connection 1 of the 4 listed",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 668,
+              "shown": "668",
+              "quote": "| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, AES-GCM, built for size, connection 2 of the 4 listed",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 705,
+              "shown": "705",
+              "quote": "| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, AES-GCM, built for size, connection 3 of the 4 listed",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 710,
+              "shown": "710",
+              "quote": "| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        },
+        {
+          "label": "TLS, AES-GCM, built for size, connection 4 of the 4 listed",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 771,
+              "shown": "771",
+              "quote": "| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |"
+            }
+          },
+          "source": "stage5/README.md",
+          "as_of": "2026-12-12",
+          "note": "The write-up lists the four connections of each kind in rising order, not in the order they ran."
+        }
+      ],
+      "caveat": "Clanker only: lwIP's MQTT over mbedTLS and a Rust MQTT client over embedded-tls were not measured, so nothing is compared. Mosquitto 2.0.18 in WSL behind a relay on the computer, which adds the computer's loopback to every round trip. With MQTT's fix that turns Nagle's rule off on plain connections (TLS connections never hit the hold); the table before the fix is superseded."
+    }
+  ]
+}

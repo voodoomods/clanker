@@ -1,0 +1,167 @@
+// PWM, counting pulses and encoders on the STM32H743: its timers.
+//
+// Timers 1, 2, 3, 4 and 8 (timer 5 is the library's clock: stm32h7_time).
+// A timer has four channels; each channel's pin is one of a few the chip's
+// data sheet lists, with the number PinTo takes for it. The channels of a
+// timer share its frequency and have a level each. Timers 2 and 5 count
+// 32 bits, the others 16. A timer makes PWM, or counts edges, or reads an
+// encoder. The registers and their bits are ST's (stm32h743xx.h, and the
+// manual RM0433 on the timers).
+
+namespace Chip;
+
+using Core;
+
+static void TimerClockOn(Timer t) {
+    atomic {
+        if (t == TIM1) RCC.APB2ENR.TIM1EN = true;
+        else if (t == TIM8) RCC.APB2ENR.TIM8EN = true;
+        else if (t == TIM2) RCC.APB1LENR.TIM2EN = true;
+        else if (t == TIM3) RCC.APB1LENR.TIM3EN = true;
+        else if (t == TIM4) RCC.APB1LENR.TIM4EN = true;
+        uint settle = RCC.APB1LENR;
+    }
+}
+
+// A channel's byte of CCMR1 or CCMR2.
+static void TimerChannel(Timer t, int channel, uint mode)
+    requires 1 <= channel && channel <= 4
+{
+    int at = (channel - 1 & 1) * 8;
+    if (channel <= 2) t.CCMR1 = t.CCMR1 & ~((uint)0xFF << at) | mode << at;
+    else t.CCMR2 = t.CCMR2 & ~((uint)0xFF << at) | mode << at;
+}
+
+// PWM on a timer's channel (1 to 4), at that many periods a second, low
+// all the time until PwmDuty says otherwise. The timer's other channels
+// get the same frequency. The pin is given to the timer with PinTo. The
+// timer is divided no more than it must be, so a period has as many steps
+// as fit: 65,536 up to 3,051 Hz, fewer above (PwmSteps).
+static void PwmOn(Timer t, int channel, uint hz)
+    requires 1 <= channel && channel <= 4
+    requires hz > 0
+{
+    TimerClockOn(t);
+    uint div = (TimerHz / 65536 + hz - 1) / hz;         // rounded up
+    if (div < 1) div = 1;
+    if (div > 65536) div = 65536;
+    uint steps = (TimerHz + div * hz / 2) / (div * hz);
+    if (steps > 65536) steps = 65536;
+    if (steps < 2) steps = 2;
+    t.CR1 = 0;
+    t.SMCR = 0;
+    t.PSC = div - 1;
+    t.ARR = steps - 1;
+    PwmLevel(t, channel, 0);
+    TimerChannel(t, channel, 0x68);                     // PWM: high below the level; a new level waits for the period's end
+    t.CCER |= (uint)1 << (channel - 1) * 4;
+    if (t == TIM1 || t == TIM8) t.BDTR.MOE = true;
+    t.EGR = 1;                                          // the divider and the period take effect now
+    t.CR1.Write(CEN: true, ARPE: true);
+}
+
+// The steps in a period: the levels PwmLevel takes are 0 to this.
+static uint PwmSteps(Timer t) {
+    return t.ARR + 1;
+}
+
+// For how many steps of each period the channel's pin is high: 0 is never,
+// PwmSteps always. It takes effect when the period under way ends.
+static void PwmLevel(Timer t, int channel, uint level)
+    requires 1 <= channel && channel <= 4
+{
+    if (channel == 1) t.CCR1 = level;
+    else if (channel == 2) t.CCR2 = level;
+    else if (channel == 3) t.CCR3 = level;
+    else t.CCR4 = level;
+}
+
+// The part of each period the pin is high, in 65,535ths: 0 is never,
+// 65,535 always.
+static void PwmDuty(Timer t, int channel, uint duty)
+    requires 1 <= channel && channel <= 4
+{
+    PwmLevel(t, channel, (duty * PwmSteps(t) + 32767) / 65535);
+}
+
+// The channel lets go of its pin. The timer goes on, for its other
+// channels.
+static void PwmOff(Timer t, int channel)
+    requires 1 <= channel && channel <= 4
+{
+    t.CCER &= ~((uint)1 << (channel - 1) * 4);
+}
+
+// The timer counts the rises, falls or both of its first or second input:
+// the pin of its channel 1 or 2, given to it with PinTo. It then makes no
+// PWM. Timers 2 and 5 count 32 bits; the others 16, and start again from
+// 0 after 65,535.
+static void CounterOn(Timer t, int input, Edge edge)
+    requires input == 1 || input == 2
+{
+    TimerClockOn(t);
+    t.CR1 = 0;
+    t.PSC = 0;
+    t.ARR = 0xFFFFFFFF;
+    TimerChannel(t, input, 0x01);
+    int at = (input - 1) * 4;
+    uint edges = edge == Edge.Falling ? (uint)2 : edge == Edge.Both ? (uint)10 : 0;
+    t.CCER = t.CCER & ~((uint)15 << at) | edges << at;
+    t.SMCR.Write(SMS: 7, TS: input == 1 ? (uint)5 : 6);
+    t.EGR = 1;
+    t.SR = 0;
+    t.CNT = 0;
+    t.CR1.CEN = true;
+}
+
+// The timer counts another timer's periods, inside the chip: `link` is
+// the number RM0433 gives that timer in this one's table of triggers. The
+// other timer says what it sends with CR2.MMS.
+static void CounterOnTimer(Timer t, uint link) {
+    TimerClockOn(t);
+    t.CR1 = 0;
+    t.PSC = 0;
+    t.ARR = 0xFFFFFFFF;
+    t.SMCR.Write(SMS: 7, TS: link);
+    t.EGR = 1;
+    t.SR = 0;
+    t.CNT = 0;
+    t.CR1.CEN = true;
+}
+
+static uint CounterRead(Timer t) {
+    return t.CNT;
+}
+
+static void CounterClear(Timer t) {
+    t.CNT = 0;
+}
+
+static void CounterOff(Timer t) {
+    t.CR1 = 0;
+    t.SMCR = 0;
+}
+
+// The timer follows an encoder on its inputs 1 and 2 (the pins of its
+// channels 1 and 2, given to it with PinTo): every edge of either counts,
+// up one way and down the other, four to an encoder's step.
+static void EncoderOn(Timer t) {
+    TimerClockOn(t);
+    t.CR1 = 0;
+    t.PSC = 0;
+    t.ARR = 0xFFFFFFFF;
+    t.CCMR1 = 0x0101;
+    t.CCER &= ~(uint)0xFF;
+    t.SMCR.Write(SMS: 3);
+    t.EGR = 1;
+    t.SR = 0;
+    t.CNT = 0;
+    t.CR1.CEN = true;
+}
+
+// Where the encoder is: edges one way less edges the other, since
+// EncoderOn. Timers 1, 3, 4 and 8 keep 16 bits of it.
+static int EncoderRead(Timer t) {
+    if (t == TIM2 || t == TIM5) return (int)t.CNT;
+    return (short)t.CNT;
+}

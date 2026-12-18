@@ -1,0 +1,121 @@
+// A web page fetched over WiFi: an HTTP GET to a server found by its
+// name, and the page's status, length and title printed.
+//
+//     clanker build examples/mcu/pico-2-w/http-get.clank ~/wifi/wifi.clank clanker/lib/parts/cyw43/cyw43.clank clanker/lib/parts/cyw43/link.clank clanker/lib/net/net.clank clanker/lib/net/udp.clank clanker/lib/net/dhcp.clank clanker/lib/net/dns.clank clanker/lib/net/tcp.clank clanker/lib/net/stream.clank clanker/lib/services/http.clank --chip rp2350 --elf http-get.elf --uf2 http-get.uf2
+//
+// Nothing to wire. For the Pico 2 W only. The network's name and
+// passphrase come from ~/wifi/wifi.clank, as wifi-join.clank says, and the
+// joining is the same as there. This adds the HTTP client
+// (services/http.clank) and stream.clank, the plain TCP connection it
+// uses; stream_tls.clank in its place, with the TLS files, would let it
+// ask https:// too.
+//
+// Http.Get starts the request: it asks DNS for the host's address,
+// connects, and sends the request. Nothing waits: the program calls
+// Link.Service and Http.Poll in a loop, Http.Read hands it the body's
+// bytes as they come, and Http.Fetched says Done when the server has
+// closed and everything has been read, or Failed (Http.Why says why).
+// The client asks as HTTP/1.0, so the answer comes whole and the server
+// closes the connection after it.
+//
+// The page goes into an array the program owns: no heap. What doesn't
+// fit is read and dropped, and counted. Text.Find looks for the title
+// in what was kept.
+
+const string Url = "http://example.com/";
+
+static byte[24] noise;
+static byte[2048] page;
+
+static uint Ms() {
+    return (uint)(Uptime() / 1000);
+}
+
+static bool Join() {
+    Wifi.BusOn();
+    int step = Wifi.Start();
+    if (step == 0) step = Wifi.Setup();
+    if (step == 0) step = Wifi.Up();
+    if (step != 0) {
+        Print($"the radio didn't start: step {step}\n");
+        return false;
+    }
+    if (!Wifi.Credentials(WifiFile)) {
+        Print("the WiFi file isn't two lines: a name of 1 to 32 bytes, a passphrase of 8 to 63\n");
+        return false;
+    }
+    Guard(16000);
+    int r = Wifi.Join(14000);
+    if (r != 0) Print($"not joined ({r}: 1 not found, 2 refused, 3 wrong passphrase, 4 no answer)\n");
+    return r == 0;
+}
+
+static bool Address() {
+    uint seed = Micros();
+    if (Entropy(ref noise, 0)) seed = (uint)noise[0] | (uint)noise[1] << 8 | (uint)noise[2] << 16 | (uint)noise[3] << 24;
+    Net.Start(Wifi.mac, seed);
+    Net.DhcpStart();
+    uint t0 = Ms();
+    while (!Net.DhcpBound() && Ms() - t0 < 12000) Link.Service(Ms());
+    if (!Net.DhcpBound()) Print("no address from DHCP\n");
+    return Net.DhcpBound();
+}
+
+static string Failure(Http.Failure why) {
+    switch (why) {
+        case Http.Failure.NoName: return "DNS found no address for the host";
+        case Http.Failure.NoSocket: return "no TCP socket free";
+        case Http.Failure.Unreachable: return "the server didn't take the connection";
+        case Http.Failure.TimedOut: return "the server took too long";
+        case Http.Failure.Broken: return "the connection broke";
+        default: return "no reason given";
+    }
+}
+
+// The text between <title> and </title>, if the page has both.
+static void Title(int kept)
+    requires 0 <= kept && kept <= page.Length
+{
+    int open = Text.FindAt(page, 0, kept, "<title>");
+    if (open < 0) return;
+    int start = open + 7;
+    int close = Text.FindAt(page, start, kept - start, "</title>");
+    if (close < 0) return;
+    Print("title: ");
+    Write(page, start, close - start);
+    Print("\n");
+}
+
+static void Fetch() {
+    if (!Http.Get(Url)) {
+        Print("the request couldn't start\n");
+        return;
+    }
+    int kept = 0;
+    int dropped = 0;
+    while (true) {
+        Guard(16000);
+        Link.Service(Ms());
+        Http.Poll();
+        if (kept < page.Length) kept += Http.Read(ref page, kept, page.Length - kept);
+        else dropped += Http.Read(ref page, 0, page.Length);
+        Http.Fetch state = Http.Fetched();
+        if (state == Http.Fetch.Done) break;
+        if (state == Http.Fetch.Failed) {
+            Print($"{Url}: {Failure(Http.Why())}\n");
+            return;
+        }
+    }
+    Print($"{Url}: status {Http.Status()}, {kept + dropped} bytes");
+    if (dropped > 0) Print($" ({dropped} didn't fit, and were dropped)");
+    Print("\n");
+    Title(kept);
+}
+
+void Main() {
+    Guard(16000);
+    if (!Join()) return;
+    Guard(16000);
+    if (Address()) Fetch();
+    Wifi.Leave();
+}

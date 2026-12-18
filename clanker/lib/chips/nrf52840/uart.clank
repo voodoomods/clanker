@@ -1,0 +1,436 @@
+// UARTs on the nRF52840: two, UART0 and UART1 (the chip's UARTE0 and
+// UARTE1). Neither is the console here: that is kept in flash, or the
+// chip's own USB port (chip.clank).
+//
+// These UARTs move what they send and receive from and to memory by
+// themselves (EasyDMA), and have no queue a program reads byte by byte.
+// The queue the other chips' UARTs have is made of that:
+//
+// - What arrives goes on arriving, without the program, into 128 bytes of
+//   memory that the receiver goes round and round (its transfer starts
+//   again at its end by itself). How many bytes have come is counted by
+//   the chip: each byte's event wired to a timer that counts (PPI's
+//   channel 14 for UART0, 15 for UART1; timer 3 for UART0, timer 4 for
+//   UART1, which a program then can't have). UartTake takes them in
+//   order. Bytes the program leaves untaken for longer than the 128 that
+//   fit are lost, and UartErrors says so.
+// - What is sent goes from a byte of memory of its own, one transfer each.
+//   UartSend gives the UART the next byte's place while the byte before is
+//   going, and the chip starts it the moment that one ends (the end's
+//   event wired to the start's task: PPI's channel 16 for UART0, 17 for
+//   UART1, each turning itself off as it does, by its group, 0 or 1). So
+//   UartSend waits for the byte before it to have gone, not for its own,
+//   and a program that sends as fast as it can leaves no gap between
+//   bytes. (Started by the program instead, after it has seen the end,
+//   each byte at 1,000,000 baud came about a microsecond late: 16 took
+//   177 microseconds, not 160. Measured on a board.) UartSendAll sends an
+//   array that is in RAM as one transfer.
+//
+// The registers and their values are Nordic's product specification for
+// the chip (v1.7): section 6.34 (UARTE), 6.30 (TIMER), 6.16 (PPI).
+namespace Chip;
+using Core;
+
+// Whether a byte arrives with a check bit, and which.
+enum Parity : byte { None, Even, Odd }
+
+// What UartErrors reports, added up.
+const uint UartOverrun = 1;         // bytes arrived with no room left for them, and are lost
+const uint UartFraming = 2;         // a byte's stop bit was not there
+const uint UartParity = 4;          // a byte's check bit was wrong
+const uint UartBreak = 8;           // the line was held low for longer than a byte
+
+const int UartQueue = 128;          // bytes a receiver holds that the program has not taken
+
+registers Uart {
+    uint STARTRX at 0x000;
+    uint STOPRX at 0x004;
+    uint STARTTX at 0x008;
+    uint STOPTX at 0x00C;
+    uint RXDRDY at 0x108;           // events: 1 once it happened, written 0 to take it back. A byte came in,
+    uint ENDTX at 0x120;            // a transfer out has ended,
+    uint ERROR at 0x124;
+    uint RXTO at 0x144;             // the receiver has stopped,
+    uint TXSTARTED at 0x150;        // a transfer out has started: the place of the next can be given,
+    uint TXSTOPPED at 0x158;        // the transmitter has stopped
+    uint SHORTS at 0x200 {
+        bool ENDRX_STARTRX at 5;    // a transfer in that ends starts again
+    }
+    uint INTENSET at 0x304;         // bit 2: a byte that comes in asks for the UART's interrupt
+    uint INTENCLR at 0x308;
+    uint ERRORSRC at 0x480;         // bit 0 overrun, 1 parity, 2 framing, 3 break; a 1 written takes it back
+    uint ENABLE at 0x500;           // 8: on, 0: off
+    uint PSEL_TXD at 0x50C;
+    uint PSEL_RXD at 0x514;
+    uint BAUDRATE at 0x524;
+    uint RXD_PTR at 0x534;
+    uint RXD_MAXCNT at 0x538;
+    uint TXD_PTR at 0x544;
+    uint TXD_MAXCNT at 0x548;
+    uint CONFIG at 0x56C {
+        uint PARITY at 3:1;         // 7: a check bit, 0: none
+        bool STOP2 at 4;            // two stop bits
+        bool ODD at 8;              // the check bit makes the count of ones odd
+    }
+}
+Uart UART0 at 0x40002000;
+Uart UART1 at 0x40028000;
+
+static byte[256] uartIn;            // what arrives: UART0's 128 bytes, then UART1's
+static uint[2] uartTaken;           // bytes taken since the receiver started, each UART's
+static uint[2] uartWrong;           // what went wrong that UartErrors has not said yet
+static byte[4] uartOut;             // the byte going out and the next, two for each UART
+static int[2] uartNext;             // which of the two the next byte goes in
+static bool[2] uartSending;         // a transfer out was started and its end not seen
+static uint[2] uartBaud;            // its speed
+static uint[2] uartByteUs;          // microseconds a byte takes, at its speed and format
+static uint[2] uartGoingUs;         // and the transfer going takes
+static byte[64] uartBounce;         // bytes from flash, on their way out: two halves
+
+static int UartNumber(Uart u) {
+    return u == UART0 ? 0 : 1;
+}
+
+// The UART's interrupt line.
+static int UartIrq(Uart u) {
+    return u == UART0 ? IrqUart0 : IrqUart1;
+}
+
+// The timer that counts the bytes it has received.
+static Timer UartCounter(int n) {
+    return n == 0 ? TIMER3 : TIMER4;
+}
+
+// How many bytes have come in since the receiver started, wrapping at
+// 2^32.
+static uint UartCame(int n) {
+    Timer t = UartCounter(n);
+    t.CAPTURE[0] = 1;
+    return t.CC[0];
+}
+
+// The BAUDRATE word for a speed: the specification's own for the speeds
+// it lists, and for another the same sum (16 MHz in steps of 2^-32, in
+// whole 4096ths).
+static uint UartBaudWord(uint baud) {
+    if (baud == 9600) return 0x00275000;
+    if (baud == 19200) return 0x004EA000;
+    if (baud == 38400) return 0x009D0000;
+    if (baud == 57600) return 0x00EB0000;
+    if (baud == 115200) return 0x01D60000;
+    if (baud == 230400) return 0x03B00000;
+    if (baud == 460800) return 0x07400000;
+    if (baud == 921600) return 0x0F000000;
+    if (baud == 1000000) return 0x10000000;
+    return (uint)((((ulong)baud << 32) / 16000000 + 0x800) & 0xFFFFF000);
+}
+
+// The PPI channel that starts a UART's next transfer out at the end of
+// the one going.
+static uint UartChain(int n) {
+    return (uint)1 << (16 + n);
+}
+
+// Waits for the transfer out under way, if there is one, to have ended.
+// (Its ENDTX was taken back as it started: one that is 1 is its own. If
+// that went wrong, the longest it can take ends the wait.)
+static void UartSent(Uart u, int n) {
+    if (!uartSending[n]) return;
+    uint t0 = Micros();
+    while (u.ENDTX == 0 && Micros() - t0 <= uartGoingUs[n] + 50) { }
+    u.ENDTX = 0;
+    uartSending[n] = false;
+}
+
+// A transfer out started by the program, with nothing going.
+static void UartStartNow(Uart u, uint from, uint count) {
+    u.TXD_PTR = from;
+    u.TXD_MAXCNT = count;
+    u.ENDTX = 0;
+    u.TXSTARTED = 0;
+    DeviceMemory();
+    u.STARTTX = 1;
+}
+
+// A transfer out of count bytes from the address from (in RAM). It starts
+// the moment the one going ends, and this returns when it has started.
+static void UartGo(Uart u, int n, uint from, uint count) {
+    uint going = uartGoingUs[n];
+    uartGoingUs[n] = count * uartByteUs[n];
+    if (!uartSending[n]) {
+        UartStartNow(u, from, count);
+        uartSending[n] = true;
+        return;
+    }
+    // The one going has taken its place once it has started; this one's
+    // can be given then, and the chip told to start it at that one's end.
+    while (u.TXSTARTED == 0) { }
+    u.TXSTARTED = 0;
+    u.TXD_PTR = from;
+    u.TXD_MAXCNT = count;
+    DeviceMemory();
+    uint chain = UartChain(n);
+    PPI.CHENSET = chain;
+    uint t0 = Micros();
+    while (true) {
+        atomic {
+            // The channel turned itself off: the one going ended and this
+            // one started, and its end is still to come.
+            if ((PPI.CHEN & chain) == 0) {
+                u.ENDTX = 0;
+                return;
+            }
+            // The one going had ended before the channel was on (a
+            // channel that saw it end is off within a microsecond), or
+            // it is taking longer than it can: this one is started here.
+            bool ended = u.ENDTX != 0;
+            if (ended) Delay(1);
+            if ((ended || Micros() - t0 > going + 50) && (PPI.CHEN & chain) != 0) {
+                PPI.CHENCLR = chain;
+                UartStartNow(u, from, count);
+                return;
+            }
+        }
+    }
+}
+
+// The UART stopped: its receiver and transmitter, then the block itself.
+// What had arrived and was not taken is lost.
+static void UartStop(Uart u, int n) {
+    UartSent(u, n);
+    if (u.ENABLE == 0) return;
+    u.INTENCLR = 0xFFFFFFFF;
+    u.SHORTS = 0;
+    u.RXTO = 0;
+    u.STOPRX = 1;
+    uint t0 = Micros();
+    while (u.RXTO == 0 && Micros() - t0 < 20000) { }
+    u.TXSTOPPED = 0;
+    u.STOPTX = 1;
+    t0 = Micros();
+    while (u.TXSTOPPED == 0 && Micros() - t0 < 20000) { }
+    u.ENABLE = 0;
+    PPI.CHENCLR = (uint)1 << (14 + n) | UartChain(n);
+    UartCounter(n).STOP = 1;
+}
+
+// The UART on, as its registers say, receiving into its memory.
+static void UartStart(Uart u, int n) {
+    Timer t = UartCounter(n);
+    t.STOP = 1;
+    t.INTENCLR = 0xFFFFFFFF;
+    t.SHORTS = 0;
+    t.MODE = 2;                 // it counts what it is told to
+    t.BITMODE = 3;
+    t.CLEAR = 1;
+    t.START = 1;
+    PPI.CH[(14 + n) * 2] = (uint)u + 0x108;         // the UART's RXDRDY
+    PPI.CH[(14 + n) * 2 + 1] = (uint)t + 0x008;     // the timer's COUNT
+    PPI.CHENSET = (uint)1 << (14 + n);
+    // The next transfer out's start at the end of the one going, once:
+    // the channel's second task turns its group, itself, off.
+    PPI.CH[(16 + n) * 2] = (uint)u + 0x120;         // the UART's ENDTX
+    PPI.CH[(16 + n) * 2 + 1] = (uint)u + 0x008;     // its STARTTX
+    PPI.CHG[n] = UartChain(n);
+    PPI.FORK[16 + n] = 0x4001F004 + (uint)n * 8;    // group n's DIS
+    uartTaken[n] = 0;
+    uartWrong[n] = 0;
+    uartSending[n] = false;
+    u.ERRORSRC = 0xF;
+    u.ERROR = 0;
+    u.RXDRDY = 0;
+    u.ENDTX = 0;
+    u.ENABLE = 8;
+    atomic {
+        u.RXD_PTR = uartIn.Address + (uint)(n * UartQueue);
+    }
+    u.RXD_MAXCNT = (uint)UartQueue;
+    u.SHORTS.Write(ENDRX_STARTRX: true);
+    DeviceMemory();
+    u.STARTRX = 1;
+}
+
+// The UART at that speed: 8 bits, no check bit, one stop bit. It stays on
+// the pins it had (UartPins).
+static void UartOn(Uart u, uint baud)
+    requires 1200 <= baud && baud <= 1000000
+{
+    int n = UartNumber(u);
+    UartStop(u, n);
+    u.BAUDRATE = UartBaudWord(baud);
+    u.CONFIG = 0;
+    uartBaud[n] = baud;
+    uartByteUs[n] = 10000000 / baud + 1;
+    UartStart(u, n);
+}
+
+// The check bit and the stop bits, 1 or 2. It waits for what is being
+// sent, and what has arrived and was not taken is lost.
+static void UartFormat(Uart u, Parity parity, int stops)
+    requires stops == 1 || stops == 2
+{
+    int n = UartNumber(u);
+    UartFlush(u);
+    UartStop(u, n);
+    u.CONFIG.Write(PARITY: parity == Parity.None ? (uint)0 : 7, STOP2: stops == 2, ODD: parity == Parity.Odd);
+    uartByteUs[n] = (uint)(10 + (parity == Parity.None ? 0 : 1) + (stops - 1)) * 1000000 / uartBaud[n] + 1;
+    UartStart(u, n);
+}
+
+static void UartOff(Uart u) {
+    UartFlush(u);
+    UartStop(u, UartNumber(u));
+}
+
+// The pin drives, high: a UART's line at rest.
+static void UartDrives(int pin) {
+    if (pin < 32) {
+        P0.OUTSET = (uint)1 << pin;
+        P0.CNF[pin].Update(DRIVES: true, UNREAD: false, PULL: 0, DRIVE: 0);
+    } else {
+        P1.OUTSET = (uint)1 << (pin - 32);
+        P1.CNF[pin - 32].Update(DRIVES: true, UNREAD: false, PULL: 0, DRIVE: 0);
+    }
+}
+
+// The pins it sends and receives on: any of the chip's, and the same pin
+// for both if the UART is to hear itself. The one it receives on is read,
+// pulled neither way (PinPull can change that). What had arrived and was
+// not taken is lost.
+static void UartPins(Uart u, int tx, int rx)
+    requires 0 <= tx && tx < Pins
+    requires 0 <= rx && rx < Pins
+{
+    int n = UartNumber(u);
+    UartFlush(u);
+    bool on = u.ENABLE != 0;
+    UartStop(u, n);
+    if (rx != tx) PinIn(rx, Pull.None);
+    UartDrives(tx);
+    u.PSEL_TXD = (uint)tx;
+    u.PSEL_RXD = (uint)rx;
+    if (on) UartStart(u, n);
+}
+
+// Whether a byte given to UartSend now would go at once.
+static bool UartCanSend(Uart u) {
+    int n = UartNumber(u);
+    return !uartSending[n] || u.ENDTX != 0;
+}
+
+// A byte to send: it waits for the byte before it to have gone, not for
+// this one.
+static void UartSend(Uart u, byte b) {
+    int n = UartNumber(u);
+    int k = n * 2 + uartNext[n];
+    uartNext[n] ^= 1;
+    uartOut[k] = b;
+    UartGo(u, n, uartOut.Address + (uint)k, 1);
+}
+
+// Sends every byte, and waits for them to have gone: an array in RAM as
+// one transfer (or one for each 65,535 bytes), one in flash a half of the
+// buffer at a time, the next half filled while one goes.
+static void UartSendAll(Uart u, in byte[] bytes) {
+    int n = UartNumber(u);
+    uint at = bytes.Address;
+    if (at >= 0x20000000 && at + (uint)bytes.Length <= 0x20040000) {
+        for (int k = 0; k < bytes.Length; k += 65535) {
+            int part = bytes.Length - k < 65535 ? bytes.Length - k : 65535;
+            UartGo(u, n, at + (uint)k, (uint)part);
+        }
+    } else {
+        int half = uartBounce.Length / 2;
+        int which = 0;
+        for (int k = 0; k < bytes.Length; k += half) {
+            int part = bytes.Length - k < half ? bytes.Length - k : half;
+            for (int i = 0; i < part; i++) uartBounce[which * half + i] = bytes[k + i];
+            UartGo(u, n, uartBounce.Address + (uint)(which * half), (uint)part);
+            which ^= 1;
+        }
+    }
+    UartSent(u, n);
+}
+
+// Waits until everything given to it has gone out, the last stop bit too.
+static void UartFlush(Uart u) {
+    int n = UartNumber(u);
+    if (!uartSending[n]) return;
+    UartSent(u, n);
+    u.TXSTOPPED = 0;
+    u.STOPTX = 1;
+    uint t0 = Micros();
+    while (u.TXSTOPPED == 0 && Micros() - t0 < 20000) { }
+}
+
+// Whether more bytes came than there was room for since the last look:
+// the oldest were written over. They are all given up then, and the
+// overrun is told by UartErrors.
+static bool UartOverran(int n, uint came) {
+    if (came - uartTaken[n] <= (uint)UartQueue) return false;
+    uartTaken[n] = came;
+    uartWrong[n] |= UartOverrun;
+    return true;
+}
+
+// A byte that has arrived, the oldest first; false when there is none.
+// (Finding none is what takes back the UART's request for its interrupt:
+// a byte that comes after that asks again.)
+static bool UartTake(Uart u, out byte b) {
+    int n = UartNumber(u);
+    // A handler may take bytes too.
+    atomic {
+        uint came = UartCame(n);
+        if (came == uartTaken[n]) {
+            u.RXDRDY = 0;
+            uint settle = u.RXDRDY;
+            came = UartCame(n);
+        }
+        if (came == uartTaken[n] || UartOverran(n, came)) {
+            b = 0;
+            return false;
+        }
+        DeviceMemory();
+        b = uartIn[n * UartQueue + (int)(uartTaken[n] & (uint)(UartQueue - 1))];
+        uartTaken[n]++;
+        return true;
+    }
+}
+
+// What has gone wrong since the last call (UartOverrun and the others,
+// added up; 0 is nothing). A handler takes every byte, then calls this.
+static uint UartErrors(Uart u) {
+    int n = UartNumber(u);
+    uint raised;
+    uint wrong;
+    atomic {
+        UartOverran(n, UartCame(n));
+        raised = u.ERRORSRC;
+        u.ERRORSRC = raised;
+        u.ERROR = 0;
+        wrong = uartWrong[n];
+        uartWrong[n] = 0;
+    }
+    if ((raised & 1) != 0) wrong |= UartOverrun;
+    if ((raised & 2) != 0) wrong |= UartParity;
+    if ((raised & 4) != 0) wrong |= UartFraming;
+    if ((raised & 8) != 0) wrong |= UartBreak;
+    return wrong;
+}
+
+// From now on a byte that arrives asks for the UART's interrupt, and so
+// do bytes already waiting. The handler calls UartTake until there is
+// nothing, then UartErrors.
+static void UartListen(Uart u) {
+    // The event of a byte that was taken long ago is taken back, or the
+    // handler would run once for nothing.
+    u.RXDRDY = 0;
+    uint settle = u.RXDRDY;
+    u.INTENSET = 4;
+    if (UartCame(UartNumber(u)) != uartTaken[UartNumber(u)]) InterruptPend(UartIrq(u));
+    InterruptOn(UartIrq(u));
+}
+
+static void UartUnlisten(Uart u) {
+    u.INTENCLR = 4;
+}

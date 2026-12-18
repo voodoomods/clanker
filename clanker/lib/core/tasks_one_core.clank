@@ -1,0 +1,11 @@
+// What clanker/lib/core/tasks.clank asks of a chip's second core, in a
+// program whose tasks all run on the first: nothing. (A program in which
+// a task names its core gets the chip's own file in place of this one.)
+
+namespace Tasks;
+
+// Starts the other core.
+static void Launch() { }
+
+// Tells the other core that a more urgent task of its own can run.
+static void Poke() { }

@@ -1,0 +1,30 @@
+// A knob: a potentiometer's position, read by the H7's 16-bit converter,
+// and its voltage.
+//
+//     clanker build examples/mcu/stm32h7/knob.clank --chip stm32h7 --elf knob.elf
+//
+// The potentiometer's outer legs to 3.3 V and GND, its middle leg to PA6.
+//
+// On the H7 a reading is 0 to 65,535 (on the other two chips 0 to 4,095),
+// and AdcRead takes the converter and its input's number, not the pin:
+// PA6 is input 3 of ADC1 and ADC2, from the datasheet's pin table
+// (ADC12_INP3). AdcPin makes the pin the converter's alone.
+
+const int Knob = PA6;
+const int Input = 3;
+
+void Main() {
+    AdcOn(ADC1);
+    AdcPin(Knob);
+    uint last = 99999;
+    while (true) {
+        uint now = AdcRead(ADC1, Input);
+        if (now / 1024 != last / 1024) {
+            uint mv = now * 3300 / 65535;
+            for (uint i = 0; i < now / 2048; i++) Print("#");
+            Print($" {mv} mV\n");
+            last = now;
+        }
+        DelayMs(50);
+    }
+}

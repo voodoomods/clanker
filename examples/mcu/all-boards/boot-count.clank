@@ -1,0 +1,35 @@
+// Settings that outlast the power: the board counts how many times it has
+// started, in its flash, and says so.
+//
+//     clanker build examples/mcu/all-boards/boot-count.clank --chip esp32s3 --elf boot-count.elf
+//     clanker build examples/mcu/all-boards/boot-count.clank --chip stm32h7 --elf boot-count.elf
+//     clanker build examples/mcu/all-boards/boot-count.clank --chip rp2350 --elf boot-count.elf
+//
+// Press the board's reset button (or unplug it and plug it in again) and
+// the number goes up by one.
+//
+// A setting is a uint kept under a key the program chooses; up to 30 of
+// them. SettingsOn finds the ones saved last, SettingGet reads one (with
+// what to give when it was never saved), SettingSet changes it in memory
+// and SettingsSave writes them all to flash at once. A save can be cut
+// short by the power at any moment: then SettingsOn finds the save before.
+// clanker/chips/settings.clank says how.
+//
+// The settings live in a corner of the flash each chip's library sets
+// aside (SettingsFlash), which a firmware this size never reaches.
+// Loading a new firmware does not erase them, and keys are the board's,
+// not the program's: on a board where another program kept a setting
+// under key 1, the count starts from that one's number.
+
+const uint KeyStarts = 1;           // any number: the program's name for the setting
+
+void Main() {
+    if (!SettingsOn()) Print("nothing saved yet: this is the first start\n");
+    uint starts = SettingGet(KeyStarts, 0) + 1;
+    SettingSet(KeyStarts, starts);
+    if (!SettingsSave()) {
+        Print("the flash did not take the save\n");
+        return;
+    }
+    Print($"this board has started {starts} {(starts == 1 ? "time" : "times")}\n");
+}

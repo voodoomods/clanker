@@ -1,0 +1,1862 @@
+// ---- a window on Linux: the X11 protocol (clanker/lib/cpu/gui/x11.clank) ----
+//
+// The functions of namespace Win that window.clank lists, for Linux. The
+// program speaks X11 to the server itself, over a unix socket, with system
+// calls (clanker/lib/cpu/unix.ll): no libX11, no toolkit. Under
+// Wayland the server is XWayland. TCP is not spoken: a DISPLAY that names
+// another computer is "no display".
+//
+// What the server sends is tested before it is used: a reply is read only
+// within its own length (R8 and the others say `bad` past it), a length
+// over the buffer, a server that is silent for 5 s while a reply is awaited,
+// and a closed socket all end the connection; the window is then closed
+// (an EvClose), and the program goes on.
+
+namespace Win;
+
+using Unix;
+
+const int Interrupted = -4;
+const int Again = -11;
+const int Patience = 5000;      // ms a reply may take before the server is taken to have gone
+
+static int sock = -1;
+static bool opened;
+static bool gone;               // the connection is over: by End, or the server's doing
+static bool ended;              // by End
+static int width;
+static int height;
+static int scale = 256;
+
+// ---- sending ----
+//
+// Requests are kept and sent together: before a wait, after Show, and
+// when the buffer is full.
+
+const int WSize = 1048576;
+static byte[1048576] wbuf;
+static int wN;
+static int seq;                 // the sequence number of the last request, as the server counts (16 bits)
+static int maxBytes = 262140;   // the longest request the server takes
+
+static void Flush() {
+    int at = 0;
+    while (at < wN && !gone) {
+        long n = UnixSend(sock, wbuf, at, wN - at);
+        if (n == Interrupted || n == Again) {
+            if (n == Again) UnixPoll(-1, 1);
+            continue;
+        }
+        if (n <= 0) {
+            Gone();
+            break;
+        }
+        at += (int)n;
+    }
+    wN = 0;
+}
+
+static void Need(int bytes) {
+    if (wN > WSize - bytes) {
+        Flush();
+    }
+}
+
+static void P8(int v) {
+    wbuf[wN] = (byte)v;
+    wN += 1;
+}
+
+static void P16(int v) {
+    P8(v);
+    P8(v >> 8);
+}
+
+static void P32(int v) {
+    P16(v);
+    P16(v >> 16);
+}
+
+// The first n bytes of s, and zeros to a multiple of 4.
+static void PBytes(in byte[] s, int n)
+    requires 0 <= n && n <= s.Length
+{
+    for (int i = 0; i < n; i++) {
+        P8(s[i]);
+    }
+    for (int i = n; i % 4 != 0; i++) {
+        P8(0);
+    }
+}
+
+// A request's first four bytes; units: its whole length in 4-byte units.
+static void Request(int op, int data, int units) {
+    Need(units * 4);
+    P8(op);
+    P8(data);
+    P16(units);
+    seq = (seq + 1) & 0xFFFF;
+}
+
+static int Padded(int n) {
+    return (n + 3) / 4;
+}
+
+// ---- receiving ----
+
+const int RSize = 1048576;
+static byte[1048576] rbuf;
+static int rAt;                 // the first byte not yet handled
+static int rN;                  // the end of what has come
+
+// More from the server, waiting up to ms (-1: for ever): false if nothing
+// came in that time, or the server has gone.
+static bool Fill(int ms) {
+    if (gone) {
+        return false;
+    }
+    if (rAt == rN) {
+        rAt = 0;
+        rN = 0;
+    } else if (rAt > 0 && rN > RSize - 65536) {
+        int n = rN - rAt;
+        for (int i = 0; i < n; i++) {
+            rbuf[i] = rbuf[rAt + i];
+        }
+        rAt = 0;
+        rN = n;
+    }
+    if (rN == RSize) {
+        Gone();                     // one thing longer than the buffer: refused before this
+        return false;
+    }
+    long p = UnixPoll(sock, ms);
+    if (p == Interrupted) {
+        return true;
+    }
+    if (p < 0) {
+        Gone();
+        return false;
+    }
+    if (p == 0) {
+        return false;
+    }
+    long got = OsRead(sock, ref rbuf, rN, RSize - rN);
+    if (got == Interrupted || got == Again) {
+        return true;
+    }
+    if (got <= 0) {
+        Gone();
+        return false;
+    }
+    rN += (int)got;
+    return true;
+}
+
+// Reading what has come: a reply, an event or the setup, between rStart
+// and rEnd. Past rEnd: 0, and bad says so.
+static int rStart;
+static int rEnd;
+static bool bad;
+
+static int R8(int off) {
+    if (off < 0 || off >= rEnd - rStart) {
+        bad = true;
+        return 0;
+    }
+    return rbuf[rStart + off];
+}
+
+static int R16(int off) {
+    return R8(off) | (R8(off + 1) << 8);
+}
+
+static int R16s(int off) {
+    int v = R16(off);
+    return v >= 0x8000 ? v - 0x10000 : v;
+}
+
+static int R32(int off) {
+    return R16(off) | (R16(off + 2) << 16);
+}
+
+static int Word(int at)
+    requires 0 <= at && at <= RSize - 4
+{
+    return rbuf[at] | (rbuf[at + 1] << 8) | (rbuf[at + 2] << 16) | (rbuf[at + 3] << 24);
+}
+
+// Handles what has come, as far as it is whole: events become events, and
+// the reply to request `want` (-1: none) is left between rStart and rEnd.
+// 1: that reply; -2: an error for that request, or the server has gone; 0: not yet.
+static int Handle(int want) {
+    while (!gone && rN - rAt >= 32) {
+        int at = rAt;
+        int kind = rbuf[at];
+        long length = 32;
+        if (kind == 1 || kind == 35) {
+            length = 32 + 4 * (long)(uint)Word(at + 4);
+        }
+        if (length > RSize - 65536) {
+            Gone();
+            return -2;
+        }
+        if (rN - at < length) {
+            return 0;
+        }
+        rAt = at + (int)length;
+        int s = rbuf[at + 2] | (rbuf[at + 3] << 8);
+        if (kind == 1) {
+            if (s == want) {
+                rStart = at;
+                rEnd = at + (int)length;
+                bad = false;
+                return 1;
+            }
+        } else if (kind == 0) {
+            if (s == want) {
+                return -2;
+            }
+        } else {
+            Happened(at);
+        }
+    }
+    return gone ? -2 : 0;
+}
+
+// The reply to the last request, read with R8 and the others: false if
+// there is none (an error, or the server has gone).
+static bool Await() {
+    int want = seq;
+    Flush();
+    ulong until = Nanos() + (ulong)Patience * 1000000;
+    while (true) {
+        int r = Handle(want);
+        if (r == 1) {
+            return true;
+        }
+        if (r == -2) {
+            return false;
+        }
+        ulong now = Nanos();
+        if (now >= until) {
+            Gone();
+            return false;
+        }
+        Fill((int)((until - now) / 1000000) + 1);
+    }
+    return false;
+}
+
+// The connection is over.
+static void Gone() {
+    if (sock >= 0) {
+        UnixClose(sock);
+    }
+    sock = -1;
+    wN = 0;
+    if (!gone && opened && !ended) {
+        Push(EvClose, 0, 0, 0, 0, 0, 0);
+    }
+    gone = true;
+}
+
+// ---- the connection ----
+
+static int displayNum;
+static int screenNum;
+static byte[4096] text;         // paths, names, a file read
+static int textN;
+
+static void TextNumber(int v) {
+    if (v >= 10) {
+        TextNumber(v / 10);
+    }
+    if (textN < 4096) {
+        text[textN] = (byte)('0' + v % 10);
+        textN += 1;
+    }
+}
+
+static void TextAdd(in byte[] s, int n)
+    requires 0 <= n && n <= s.Length
+{
+    for (int i = 0; i < n && textN < 4096; i++) {
+        text[textN] = s[i];
+        textN += 1;
+    }
+}
+
+// DISPLAY's socket, connected: ":N", ":N.S", "unix:N", or a socket's own
+// path before ":N".
+static bool Connect() {
+    byte[512] d;
+    int n = UnixEnv("DISPLAY", 7, ref d);
+    if (n <= 0 || n > 512) {
+        return false;
+    }
+    int colon = -1;
+    for (int i = 0; i < n; i++) {
+        if (d[i] == ':') colon = i;
+    }
+    if (colon < 0 || colon + 1 >= n) {
+        return false;
+    }
+    int i = colon + 1;
+    int num = 0;
+    int digits = 0;
+    while (i < n && d[i] >= '0' && d[i] <= '9' && digits < 6) {
+        num = num * 10 + (d[i] - '0');
+        i += 1;
+        digits += 1;
+    }
+    if (digits == 0) {
+        return false;
+    }
+    displayNum = num;
+    screenNum = 0;
+    if (i < n && d[i] == '.') {
+        i += 1;
+        int sd = 0;
+        while (i < n && d[i] >= '0' && d[i] <= '9' && sd < 4) {
+            screenNum = screenNum * 10 + (d[i] - '0');
+            i += 1;
+            sd += 1;
+        }
+    }
+    textN = 0;
+    text[0] = 0;
+    textN = 1;                  // a 0 first: the abstract name
+    bool unix = colon == 4 && d[0] == 'u' && d[1] == 'n' && d[2] == 'i' && d[3] == 'x';
+    if (colon == 0 || unix) {
+        TextAdd("/tmp/.X11-unix/X", 16);
+        TextNumber(num);
+    } else if (d[0] == '/') {
+        TextAdd(d, colon);
+    } else {
+        return false;           // a host: TCP
+    }
+    for (int k = 0; k < 2; k++) {
+        long s = UnixSocket();
+        if (s < 0) {
+            return false;
+        }
+        sock = (int)s;
+        bool ok = k == 0 ? UnixConnect(sock, text, textN) == 0 : ConnectPlain() == 0;
+        if (ok) {
+            return true;
+        }
+        UnixClose(sock);
+        sock = -1;
+    }
+    return false;
+}
+
+// The path without the 0 in front: a socket in the file system.
+static long ConnectPlain() {
+    byte[4096] p;
+    int n = textN - 1;
+    for (int i = 0; i < n; i++) {
+        p[i] = text[i + 1];
+    }
+    return UnixConnect(sock, p, n);
+}
+
+// MIT-MAGIC-COOKIE-1 for this display from XAUTHORITY or ~/.Xauthority:
+// an entry of this computer's name, or of any (FamilyWild), or failing
+// those a local one of another name. None: the server may not need one.
+static byte[256] cookie;
+static int cookieN;
+
+static void Authority() {
+    cookieN = 0;
+    byte[4096] path;
+    int n = UnixEnv("XAUTHORITY", 10, ref path);
+    if (n <= 0 || n > 4000) {
+        n = UnixEnv("HOME", 4, ref path);
+        if (n <= 0 || n > 4000) {
+            return;
+        }
+        string tail = "/.Xauthority";
+        for (int i = 0; i < tail.Length; i++) {
+            path[n + i] = tail[i];
+        }
+        n += tail.Length;
+    }
+    long f = UnixOpenFile(path, n);
+    if (f < 0) {
+        return;
+    }
+    textN = 0;
+    while (textN < 4096) {
+        long got = OsRead((int)f, ref text, textN, 4096 - textN);
+        if (got == Interrupted) continue;
+        if (got <= 0) break;
+        textN += (int)got;
+    }
+    UnixClose((int)f);
+    byte[80] host;
+    int hostN = UnixHost(ref host);
+    byte[16] number;
+    int numberN = 0;
+    int v = displayNum;
+    byte[8] rev;
+    int rn = 0;
+    while (rn == 0 || v > 0) {
+        rev[rn] = (byte)('0' + v % 10);
+        v /= 10;
+        rn += 1;
+        if (rn == 8) break;
+    }
+    while (rn > 0) {
+        rn -= 1;
+        number[numberN] = rev[rn];
+        numberN += 1;
+    }
+    string magic = "MIT-MAGIC-COOKIE-1";
+    int best = 0;               // 3 this computer's or wild, 1 another local one
+    int p = 0;
+    while (p + 2 <= textN) {
+        int family = (text[p] << 8) | text[p + 1];
+        p += 2;
+        int[4] at;
+        int[4] len;
+        bool whole = true;
+        for (int k = 0; k < 4; k++) {
+            if (p + 2 > textN) {
+                whole = false;
+                break;
+            }
+            len[k] = (text[p] << 8) | text[p + 1];
+            at[k] = p + 2;
+            p += 2 + len[k];
+            if (p > textN) {
+                whole = false;
+                break;
+            }
+        }
+        if (!whole) {
+            break;
+        }
+        bool sameNumber = len[1] == 0 || Same(at[1], len[1], number, numberN);
+        bool isMagic = Same(at[2], len[2], magic, magic.Length);
+        if (!sameNumber || !isMagic || len[3] > 256) {
+            continue;
+        }
+        int how = 0;
+        if (family == 65535 || (family == 256 && Same(at[0], len[0], host, hostN))) {
+            how = 3;
+        } else if (family == 256) {
+            how = 1;
+        }
+        if (how > best) {
+            best = how;
+            for (int k = 0; k < len[3]; k++) {
+                cookie[k] = text[at[3] + k];
+            }
+            cookieN = len[3];
+        }
+    }
+}
+
+// Whether text's n bytes from `at` are the first m bytes of s.
+static bool Same(int at, int n, in byte[] s, int m)
+    requires 0 <= m && m <= s.Length
+{
+    if (n != m || at < 0 || at > 4096 - n) {
+        return false;
+    }
+    for (int i = 0; i < n; i++) {
+        if (text[at + i] != s[i]) return false;
+    }
+    return true;
+}
+
+// ---- what the setup said ----
+
+static int idBase;
+static int idMask;
+static int idNext;
+static int root;
+static int visual;
+static int depth;
+static int colormap;            // 0: the screen's own
+static int rootVisual;
+static int rootDepth;
+static int minKey;
+static int maxKey;
+static bool msbImage;           // the server wants a pixel's bytes the other way round
+static bool plain;              // red, green and blue masks 0xFF0000, 0xFF00, 0xFF
+static int[3] shifts;           // where red, green and blue go, and how many bits each has
+static int[3] bits;
+
+static int NewId() {
+    int low = idMask & -idMask;
+    idNext += 1;
+    return idBase | ((idNext * low) & idMask);
+}
+
+// A visual of 32 bits with alpha, for a window without a frame where a
+// compositor runs: 0 for none.
+static int argbVisual;
+static bool argbPlain;
+static int[3] argbShifts;
+static int[3] argbBits;
+
+// The setup's reply, between rStart and rEnd: false where it can't be used.
+static bool Setup() {
+    if (R8(0) != 1) {
+        return false;           // refused (0) or asks for more authentication (2)
+    }
+    idBase = R32(12);
+    idMask = R32(16);
+    int vendorN = R16(24);
+    int most = R16(26);
+    int screens = R8(28);
+    int formats = R8(29);
+    msbImage = R8(30) != 0;
+    minKey = R8(34);
+    maxKey = R8(35);
+    if (most > 0) {
+        maxBytes = most * 4;
+    }
+    int at = 40 + Padded(vendorN) * 4;
+    int formatsAt = at;
+    at += formats * 8;
+    if (screenNum >= screens) {
+        screenNum = 0;
+    }
+    for (int s = 0; s < screens && !bad; s++) {
+        int depths = R8(at + 39);
+        if (s == screenNum) {
+            root = R32(at);
+            colormap = 0;
+            rootVisual = R32(at + 32);
+            rootDepth = R8(at + 38);
+            width = R16(at + 20);
+            height = R16(at + 22);
+            argbVisual = 0;
+            if (Visuals(at + 40, depths, formatsAt, formats, true)) {
+                argbVisual = visual;
+                argbPlain = plain;
+                for (int c = 0; c < 3; c++) {
+                    argbShifts[c] = shifts[c];
+                    argbBits[c] = bits[c];
+                }
+            }
+            return Visuals(at + 40, depths, formatsAt, formats, false) && !bad;
+        }
+        at += 40;
+        for (int k = 0; k < depths && !bad; k++) {
+            at += 8 + R16(at + 2) * 24;
+        }
+    }
+    return false;
+}
+
+// Bits a pixel of `d` bits of depth takes in an image, by the setup's formats.
+static int PixelBits(int formatsAt, int formats, int d) {
+    for (int f = 0; f < formats; f++) {
+        if (R8(formatsAt + f * 8) == d) return R8(formatsAt + f * 8 + 1);
+    }
+    return 0;
+}
+
+// Picks the visual: the root's if it is TrueColor of 24 or 32 bits a pixel
+// in 32-bit pixels; else another TrueColor of 24 bits (and a colormap of
+// its own); with alpha, one of 32 bits, as a compositor gives.
+static bool Visuals(int at, int depths, int formatsAt, int formats, bool alpha) {
+    int found = 0;
+    int foundDepth = 0;
+    int foundAt = 0;
+    for (int k = 0; k < depths && !bad; k++) {
+        int d = R8(at);
+        int count = R16(at + 2);
+        at += 8;
+        for (int v = 0; v < count && !bad; v++) {
+            int id = R32(at);
+            bool truecolor = R8(at + 4) == 4;
+            bool fits = truecolor && PixelBits(formatsAt, formats, d) == 32;
+            bool want = alpha ? d == 32 : (id == rootVisual && (d == 24 || d == 32)) || (found == 0 && d == 24);
+            if (fits && want && (found == 0 || id == rootVisual)) {
+                found = id;
+                foundDepth = d;
+                foundAt = at;
+            }
+            at += 24;
+        }
+    }
+    if (found == 0 || bad) {
+        return false;
+    }
+    visual = found;
+    depth = foundDepth;
+    int[3] masks;
+    masks[0] = R32(foundAt + 8);
+    masks[1] = R32(foundAt + 12);
+    masks[2] = R32(foundAt + 16);
+    plain = masks[0] == 0xFF0000 && masks[1] == 0xFF00 && masks[2] == 0xFF;
+    for (int c = 0; c < 3; c++) {
+        int m = masks[c];
+        int s = 0;
+        while (s < 32 && ((m >> s) & 1) == 0) s += 1;
+        int b = 0;
+        while (s + b < 32 && ((m >> (s + b)) & 1) == 1) b += 1;
+        if (b == 0) return false;
+        shifts[c] = s;
+        bits[c] = b;
+    }
+    return true;
+}
+
+// ---- atoms ----
+
+static int Intern(in byte[] name) {
+    Request(16, 0, 2 + Padded(name.Length));
+    P16(name.Length);
+    P16(0);
+    PBytes(name, name.Length);
+    if (!Await()) return 0;
+    return R32(8);
+}
+
+static int atomProtocols;       // WM_PROTOCOLS
+static int atomDelete;          // WM_DELETE_WINDOW
+static int atomNetName;         // _NET_WM_NAME
+static int atomUtf8;            // UTF8_STRING
+static int atomClipboard;       // CLIPBOARD
+static int atomTargets;         // TARGETS
+static int atomIncr;            // INCR
+static int atomMine;            // CLANKER_SELECTION: where a selection is put for us
+
+const int AtomAtom = 4;
+const int AtomCardinal = 6;
+const int AtomString = 31;
+const int AtomWmName = 39;
+const int AtomWmClass = 67;
+const int AtomResources = 23;   // RESOURCE_MANAGER
+
+// ---- opening ----
+
+static int win;
+static int gc;
+static int maxRequestBig;       // BIG-REQUESTS' longest request in 4-byte units, 0 without it
+
+static bool Open(string title, int w, int h) {
+    return OpenWith(title, w, h, false);
+}
+
+static bool skinned;            // OpenSkinned's window: no frame, a shape
+static bool argb;               // ... drawn with alpha, by a compositor
+static int shapeMajor;          // the SHAPE extension's opcode, 0 for none
+static int atomMotif;           // _MOTIF_WM_HINTS
+static int atomMoveResize;      // _NET_WM_MOVERESIZE
+static int atomState;           // _NET_WM_STATE
+static int atomMaxVert;
+static int atomMaxHorz;
+static int atomChangeState;     // WM_CHANGE_STATE
+
+static bool OpenWith(string title, int w, int h, bool frameless) {
+    if (opened || sock >= 0) {
+        return false;
+    }
+    gone = false;
+    if (!Connect()) {
+        return false;
+    }
+    Authority();
+    // The setup: little-endian, X11.0, the cookie if there is one.
+    string magic = "MIT-MAGIC-COOKIE-1";
+    int nameN = cookieN > 0 ? magic.Length : 0;
+    P8(0x6C);
+    P8(0);
+    P16(11);
+    P16(0);
+    P16(nameN);
+    P16(cookieN);
+    P16(0);
+    PBytes(magic, nameN);
+    PBytes(cookie, cookieN);
+    Flush();
+    ulong until = Nanos() + (ulong)Patience * 1000000;
+    while (!gone && rN - rAt < 8 && Nanos() < until) Fill(100);
+    if (gone || rN - rAt < 8) {
+        Gone();
+        return false;
+    }
+    long total = 8 + 4 * (long)(rbuf[rAt + 6] | (rbuf[rAt + 7] << 8));
+    if (total > RSize - 65536) {
+        Gone();
+        return false;
+    }
+    while (!gone && rN - rAt < total && Nanos() < until) Fill(100);
+    if (gone || rN - rAt < total) {
+        Gone();
+        return false;
+    }
+    rStart = rAt;
+    rEnd = rAt + (int)total;
+    bad = false;
+    rAt = rEnd;
+    if (!Setup()) {
+        Gone();
+        return false;
+    }
+    BigRequests();
+    atomProtocols = Intern("WM_PROTOCOLS");
+    atomDelete = Intern("WM_DELETE_WINDOW");
+    atomNetName = Intern("_NET_WM_NAME");
+    atomUtf8 = Intern("UTF8_STRING");
+    atomClipboard = Intern("CLIPBOARD");
+    atomTargets = Intern("TARGETS");
+    atomIncr = Intern("INCR");
+    atomMine = Intern("CLANKER_SELECTION");
+    atomMotif = Intern("_MOTIF_WM_HINTS");
+    atomMoveResize = Intern("_NET_WM_MOVERESIZE");
+    atomState = Intern("_NET_WM_STATE");
+    atomMaxVert = Intern("_NET_WM_STATE_MAXIMIZED_VERT");
+    atomMaxHorz = Intern("_NET_WM_STATE_MAXIMIZED_HORZ");
+    atomChangeState = Intern("WM_CHANGE_STATE");
+    if (gone) {
+        return false;
+    }
+    if (frameless && !FramelessSetup()) {
+        Gone();
+        return false;
+    }
+    scale = ReadScale();
+    Keyboard();
+    width = Within(w * scale / 256);
+    height = Within(h * scale / 256);
+    if (depth != rootDepth || visual != rootVisual) {
+        colormap = NewId();
+        Request(78, 0, 4);              // CreateColormap, AllocNone
+        P32(colormap);
+        P32(root);
+        P32(visual);
+    }
+    win = NewId();
+    // CreateWindow: background pixel, border pixel, event mask, colormap.
+    int mask = 0x2 | 0x8 | 0x800 | (colormap != 0 ? 0x2000 : 0);
+    Request(1, depth, 8 + (colormap != 0 ? 4 : 3));
+    P32(win);
+    P32(root);
+    P16(0);
+    P16(0);
+    P16(width);
+    P16(height);
+    P16(0);
+    P16(1);                             // InputOutput
+    P32(visual);
+    P32(mask);
+    P32(0);                             // black until the first Show
+    P32(0);
+    // KeyPress, KeyRelease, ButtonPress, ButtonRelease, EnterWindow,
+    // LeaveWindow, PointerMotion, Exposure, StructureNotify, FocusChange,
+    // PropertyChange.
+    P32(0x62807F);
+    if (colormap != 0) {
+        P32(colormap);
+    }
+    // The root's properties: Xft.dpi changes in RESOURCE_MANAGER.
+    Request(2, 0, 4);                   // ChangeWindowAttributes
+    P32(root);
+    P32(0x800);
+    P32(0x400000);
+    Property(win, atomProtocols, AtomAtom, 32, 1);
+    P32(atomDelete);
+    string klass = "clanker\0clanker\0";
+    Property(win, AtomWmClass, AtomString, 8, klass.Length);
+    PBytes(klass, klass.Length);
+    if (skinned) {
+        Property(win, atomMotif, atomMotif, 32, 5);     // no decorations
+        P32(2);
+        P32(0);
+        P32(0);
+        P32(0);
+        P32(0);
+    }
+    Title(title);
+    gc = NewId();
+    Request(55, 0, 5);                  // CreateGC, no GraphicsExposure events
+    P32(gc);
+    P32(win);
+    P32(0x10000);
+    P32(0);
+    Request(8, 0, 2);                   // MapWindow
+    P32(win);
+    // A round trip: an error in the above is an error of none awaited, so
+    // ask for the input focus and see that the server is still there.
+    Request(43, 0, 1);
+    if (!Await()) {
+        Gone();
+        return false;
+    }
+    opened = true;
+    return !gone;
+}
+
+static int Within(int v) {
+    return v < 1 ? 1 : v > 32767 ? 32767 : v;
+}
+
+// ChangeProperty's start, replacing; n: the data's length in its format's units.
+static void Property(int window, int property, int type, int format, int n) {
+    int bytes = n * (format / 8);
+    Request(18, 0, 6 + Padded(bytes));
+    P32(window);
+    P32(property);
+    P32(type);
+    P8(format);
+    P8(0);
+    P16(0);
+    P32(n);
+}
+
+static void BigRequests() {
+    string name = "BIG-REQUESTS";
+    Request(98, 0, 2 + Padded(name.Length));    // QueryExtension
+    P16(name.Length);
+    P16(0);
+    PBytes(name, name.Length);
+    if (!Await() || R8(8) == 0) {
+        return;
+    }
+    int major = R8(9);
+    Request(major, 0, 1);                       // BigReqEnable
+    if (!Await()) {
+        return;
+    }
+    maxRequestBig = R32(8);
+    long most = (long)(uint)maxRequestBig * 4;
+    maxBytes = most > WSize ? WSize : (int)most;
+}
+
+// The scale from Xft.dpi in the root's RESOURCE_MANAGER, in 1/256: 256 without it.
+static int ReadScale() {
+    Request(20, 0, 6);                  // GetProperty, not deleted
+    P32(root);
+    P32(AtomResources);
+    P32(AtomString);
+    P32(0);
+    P32(65536 / 4);
+    if (!Await() || R8(1) != 8) {
+        return 256;
+    }
+    int n = R32(16);
+    string key = "Xft.dpi:";
+    bool lineStart = true;
+    for (int i = 0; i < n && !bad; i++) {
+        int c = R8(32 + i);
+        if (lineStart && c == 'X') {
+            bool match = true;
+            for (int k = 0; k < key.Length; k++) {
+                if (R8(32 + i + k) != key[k]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match && !bad) {
+                int j = i + key.Length;
+                while (j < n && (R8(32 + j) == ' ' || R8(32 + j) == 9)) j += 1;
+                int dpi = 0;
+                int digits = 0;
+                while (j < n && R8(32 + j) >= '0' && R8(32 + j) <= '9' && digits < 5) {
+                    dpi = dpi * 10 + (R8(32 + j) - '0');
+                    j += 1;
+                    digits += 1;
+                }
+                if (dpi >= 24 && dpi <= 2400 && !bad) {
+                    return (dpi * 256 + 48) / 96;
+                }
+            }
+        }
+        lineStart = c == 10;
+    }
+    return 256;
+}
+
+// ---- the keyboard ----
+//
+// GetKeyboardMapping's keysyms, six a key: two levels of the first group,
+// two of the second, and the third and fourth levels (AltGr). Which
+// modifier bit is Alt, Super, Num Lock and AltGr: GetModifierMapping.
+
+const int PerKey = 6;
+static int[1536] keymap;
+static int altMask = 8;         // Mod1, as most servers have it
+static int superMask = 64;      // Mod4
+static int numMask = 16;        // Mod2
+static int level3Mask = 128;    // Mod5
+
+static void Keyboard() {
+    for (int i = 0; i < 1536; i++) keymap[i] = 0;
+    if (minKey < 8 || maxKey < minKey || maxKey > 255) {
+        return;
+    }
+    Request(101, 0, 2);                 // GetKeyboardMapping
+    P8(minKey);
+    P8(maxKey - minKey + 1);
+    P16(0);
+    if (!Await()) {
+        return;
+    }
+    int per = R8(1);
+    if (per < 1) {
+        return;
+    }
+    for (int k = minKey; k <= maxKey && !bad; k++) {
+        for (int j = 0; j < per && j < PerKey; j++) {
+            keymap[k * PerKey + j] = R32(32 + 4 * ((k - minKey) * per + j));
+        }
+    }
+    Request(119, 0, 1);                 // GetModifierMapping
+    if (!Await()) {
+        return;
+    }
+    int each = R8(1);
+    altMask = 0;
+    superMask = 0;
+    numMask = 0;
+    level3Mask = 0;
+    for (int m = 0; m < 8; m++) {
+        for (int i = 0; i < each && !bad; i++) {
+            int code = R8(32 + m * each + i);
+            if (code < 8) continue;
+            for (int j = 0; j < 2; j++) {
+                int s = keymap[code * PerKey + j];
+                if (s == 0xFFE9 || s == 0xFFEA || s == 0xFFE7 || s == 0xFFE8) altMask |= 1 << m;
+                if (s == 0xFFEB || s == 0xFFEC) superMask |= 1 << m;
+                if (s == 0xFF7F) numMask |= 1 << m;
+                if (s == 0xFE03 || s == 0xFF7E) level3Mask |= 1 << m;
+            }
+        }
+    }
+}
+
+static bool IsKeypad(int s) {
+    return s >= 0xFF80 && s <= 0xFFBD;
+}
+
+// A keysym's lower and upper case, as X's own rule has it for the letters
+// it knows: Latin-1, and Unicode's ranges of simple pairs.
+static int Upper(int s) {
+    if (s >= 'a' && s <= 'z') return s - 32;
+    if (s >= 0xE0 && s <= 0xFE && s != 0xF7) return s - 32;
+    return s;
+}
+
+// The keysym of key `code` with the modifiers of `state`.
+static int Keysym(int code, int state) {
+    if (code < 0 || code > 255) return 0;
+    int at = code * PerKey;
+    int s0 = keymap[at];
+    int s1 = keymap[at + 1];
+    if ((state & level3Mask) != 0 && keymap[at + 4] != 0) {
+        s0 = keymap[at + 4];
+        s1 = keymap[at + 5];
+    }
+    if (s1 == 0) {
+        s1 = Upper(s0);
+    }
+    bool shift = (state & 1) != 0;
+    bool lock = (state & 2) != 0;
+    if ((state & numMask) != 0 && IsKeypad(s1)) {
+        return shift ? s0 : s1;
+    }
+    bool letter = s1 != s0 && Upper(s0) == s1;
+    if (lock && letter) {
+        shift = !shift;
+    }
+    return shift ? s1 : s0;
+}
+
+// The keysyms below 0x1000000 that are not Latin-1's, and their
+// characters: the ISO 8859 blocks X's keysyms follow (Latin-2, 3, 4,
+// Arabic, Hebrew, Thai), KOI8-R's Cyrillic, Greek, and a few more. Made by
+// a script from Python's tables of those charsets.
+const int KeysymCount = 469;
+const int[469] Keysyms = {
+    0x1A1, 0x1A2, 0x1A3, 0x1A5, 0x1A6, 0x1A9, 0x1AA, 0x1AB, 0x1AC, 0x1AE,
+    0x1AF, 0x1B1, 0x1B2, 0x1B3, 0x1B5, 0x1B6, 0x1B7, 0x1B9, 0x1BA, 0x1BB,
+    0x1BC, 0x1BD, 0x1BE, 0x1BF, 0x1C0, 0x1C3, 0x1C5, 0x1C6, 0x1C8, 0x1CA,
+    0x1CC, 0x1CF, 0x1D0, 0x1D1, 0x1D2, 0x1D5, 0x1D8, 0x1D9, 0x1DB, 0x1DE,
+    0x1E0, 0x1E3, 0x1E5, 0x1E6, 0x1E8, 0x1EA, 0x1EC, 0x1EF, 0x1F0, 0x1F1,
+    0x1F2, 0x1F5, 0x1F8, 0x1F9, 0x1FB, 0x1FE, 0x1FF, 0x2A1, 0x2A2, 0x2A6,
+    0x2A9, 0x2AA, 0x2AB, 0x2AC, 0x2AF, 0x2B1, 0x2B6, 0x2B9, 0x2BA, 0x2BB,
+    0x2BC, 0x2BF, 0x2C5, 0x2C6, 0x2D5, 0x2D8, 0x2DD, 0x2DE, 0x2E5, 0x2E6,
+    0x2F5, 0x2F8, 0x2FD, 0x2FE, 0x2FF, 0x3A1, 0x3A2, 0x3A3, 0x3A5, 0x3A6,
+    0x3A9, 0x3AA, 0x3AB, 0x3AC, 0x3AE, 0x3B1, 0x3B2, 0x3B3, 0x3B5, 0x3B6,
+    0x3B7, 0x3B9, 0x3BA, 0x3BB, 0x3BC, 0x3BD, 0x3BE, 0x3BF, 0x3C0, 0x3C7,
+    0x3C8, 0x3CA, 0x3CC, 0x3CF, 0x3D0, 0x3D1, 0x3D2, 0x3D3, 0x3D9, 0x3DD,
+    0x3DE, 0x3E0, 0x3E7, 0x3E8, 0x3EA, 0x3EC, 0x3EF, 0x3F0, 0x3F1, 0x3F2,
+    0x3F3, 0x3F9, 0x3FD, 0x3FE, 0x3FF, 0x5AC, 0x5BB, 0x5BF, 0x5C1, 0x5C2,
+    0x5C3, 0x5C4, 0x5C5, 0x5C6, 0x5C7, 0x5C8, 0x5C9, 0x5CA, 0x5CB, 0x5CC,
+    0x5CD, 0x5CE, 0x5CF, 0x5D0, 0x5D1, 0x5D2, 0x5D3, 0x5D4, 0x5D5, 0x5D6,
+    0x5D7, 0x5D8, 0x5D9, 0x5DA, 0x5E0, 0x5E1, 0x5E2, 0x5E3, 0x5E4, 0x5E5,
+    0x5E6, 0x5E7, 0x5E8, 0x5E9, 0x5EA, 0x5EB, 0x5EC, 0x5ED, 0x5EE, 0x5EF,
+    0x5F0, 0x5F1, 0x5F2, 0x6A1, 0x6A2, 0x6A3, 0x6A4, 0x6A5, 0x6A6, 0x6A7,
+    0x6A8, 0x6A9, 0x6AA, 0x6AB, 0x6AC, 0x6AD, 0x6AE, 0x6AF, 0x6B0, 0x6B1,
+    0x6B2, 0x6B3, 0x6B4, 0x6B5, 0x6B6, 0x6B7, 0x6B8, 0x6B9, 0x6BA, 0x6BB,
+    0x6BC, 0x6BD, 0x6BE, 0x6BF, 0x6C0, 0x6C1, 0x6C2, 0x6C3, 0x6C4, 0x6C5,
+    0x6C6, 0x6C7, 0x6C8, 0x6C9, 0x6CA, 0x6CB, 0x6CC, 0x6CD, 0x6CE, 0x6CF,
+    0x6D0, 0x6D1, 0x6D2, 0x6D3, 0x6D4, 0x6D5, 0x6D6, 0x6D7, 0x6D8, 0x6D9,
+    0x6DA, 0x6DB, 0x6DC, 0x6DD, 0x6DE, 0x6DF, 0x6E0, 0x6E1, 0x6E2, 0x6E3,
+    0x6E4, 0x6E5, 0x6E6, 0x6E7, 0x6E8, 0x6E9, 0x6EA, 0x6EB, 0x6EC, 0x6ED,
+    0x6EE, 0x6EF, 0x6F0, 0x6F1, 0x6F2, 0x6F3, 0x6F4, 0x6F5, 0x6F6, 0x6F7,
+    0x6F8, 0x6F9, 0x6FA, 0x6FB, 0x6FC, 0x6FD, 0x6FE, 0x6FF, 0x7A1, 0x7A2,
+    0x7A3, 0x7A4, 0x7A5, 0x7A7, 0x7A8, 0x7A9, 0x7AB, 0x7AE, 0x7AF, 0x7B1,
+    0x7B2, 0x7B3, 0x7B4, 0x7B5, 0x7B6, 0x7B7, 0x7B8, 0x7B9, 0x7BA, 0x7BB,
+    0x7C1, 0x7C2, 0x7C3, 0x7C4, 0x7C5, 0x7C6, 0x7C7, 0x7C8, 0x7C9, 0x7CA,
+    0x7CB, 0x7CC, 0x7CD, 0x7CE, 0x7CF, 0x7D0, 0x7D1, 0x7D2, 0x7D4, 0x7D5,
+    0x7D6, 0x7D7, 0x7D8, 0x7D9, 0x7E1, 0x7E2, 0x7E3, 0x7E4, 0x7E5, 0x7E6,
+    0x7E7, 0x7E8, 0x7E9, 0x7EA, 0x7EB, 0x7EC, 0x7ED, 0x7EE, 0x7EF, 0x7F0,
+    0x7F1, 0x7F2, 0x7F3, 0x7F4, 0x7F5, 0x7F6, 0x7F7, 0x7F8, 0x7F9, 0xCDF,
+    0xCE0, 0xCE1, 0xCE2, 0xCE3, 0xCE4, 0xCE5, 0xCE6, 0xCE7, 0xCE8, 0xCE9,
+    0xCEA, 0xCEB, 0xCEC, 0xCED, 0xCEE, 0xCEF, 0xCF0, 0xCF1, 0xCF2, 0xCF3,
+    0xCF4, 0xCF5, 0xCF6, 0xCF7, 0xCF8, 0xCF9, 0xCFA, 0xDA1, 0xDA2, 0xDA3,
+    0xDA4, 0xDA5, 0xDA6, 0xDA7, 0xDA8, 0xDA9, 0xDAA, 0xDAB, 0xDAC, 0xDAD,
+    0xDAE, 0xDAF, 0xDB0, 0xDB1, 0xDB2, 0xDB3, 0xDB4, 0xDB5, 0xDB6, 0xDB7,
+    0xDB8, 0xDB9, 0xDBA, 0xDBB, 0xDBC, 0xDBD, 0xDBE, 0xDBF, 0xDC0, 0xDC1,
+    0xDC2, 0xDC3, 0xDC4, 0xDC5, 0xDC6, 0xDC7, 0xDC8, 0xDC9, 0xDCA, 0xDCB,
+    0xDCC, 0xDCD, 0xDCE, 0xDCF, 0xDD0, 0xDD1, 0xDD2, 0xDD3, 0xDD4, 0xDD5,
+    0xDD6, 0xDD7, 0xDD8, 0xDD9, 0xDDA, 0xDDF, 0xDE0, 0xDE1, 0xDE2, 0xDE3,
+    0xDE4, 0xDE5, 0xDE6, 0xDE7, 0xDE8, 0xDE9, 0xDEA, 0xDEB, 0xDEC, 0xDED,
+    0xDEE, 0xDEF, 0xDF0, 0xDF1, 0xDF2, 0xDF3, 0xDF4, 0xDF5, 0xDF6, 0xDF7,
+    0xDF8, 0xDF9, 0xDFA, 0xDFB, 0xEFF, 0x13BC, 0x13BD, 0x13BE, 0x20AC
+};
+const int[469] KeysymCodes = {
+    0x104, 0x2D8, 0x141, 0x13D, 0x15A, 0x160, 0x15E, 0x164, 0x179, 0x17D,
+    0x17B, 0x105, 0x2DB, 0x142, 0x13E, 0x15B, 0x2C7, 0x161, 0x15F, 0x165,
+    0x17A, 0x2DD, 0x17E, 0x17C, 0x154, 0x102, 0x139, 0x106, 0x10C, 0x118,
+    0x11A, 0x10E, 0x110, 0x143, 0x147, 0x150, 0x158, 0x16E, 0x170, 0x162,
+    0x155, 0x103, 0x13A, 0x107, 0x10D, 0x119, 0x11B, 0x10F, 0x111, 0x144,
+    0x148, 0x151, 0x159, 0x16F, 0x171, 0x163, 0x2D9, 0x126, 0x2D8, 0x124,
+    0x130, 0x15E, 0x11E, 0x134, 0x17B, 0x127, 0x125, 0x131, 0x15F, 0x11F,
+    0x135, 0x17C, 0x10A, 0x108, 0x120, 0x11C, 0x16C, 0x15C, 0x10B, 0x109,
+    0x121, 0x11D, 0x16D, 0x15D, 0x2D9, 0x104, 0x138, 0x156, 0x128, 0x13B,
+    0x160, 0x112, 0x122, 0x166, 0x17D, 0x105, 0x2DB, 0x157, 0x129, 0x13C,
+    0x2C7, 0x161, 0x113, 0x123, 0x167, 0x14A, 0x17E, 0x14B, 0x100, 0x12E,
+    0x10C, 0x118, 0x116, 0x12A, 0x110, 0x145, 0x14C, 0x136, 0x172, 0x168,
+    0x16A, 0x101, 0x12F, 0x10D, 0x119, 0x117, 0x12B, 0x111, 0x146, 0x14D,
+    0x137, 0x173, 0x169, 0x16B, 0x2D9, 0x60C, 0x61B, 0x61F, 0x621, 0x622,
+    0x623, 0x624, 0x625, 0x626, 0x627, 0x628, 0x629, 0x62A, 0x62B, 0x62C,
+    0x62D, 0x62E, 0x62F, 0x630, 0x631, 0x632, 0x633, 0x634, 0x635, 0x636,
+    0x637, 0x638, 0x639, 0x63A, 0x640, 0x641, 0x642, 0x643, 0x644, 0x645,
+    0x646, 0x647, 0x648, 0x649, 0x64A, 0x64B, 0x64C, 0x64D, 0x64E, 0x64F,
+    0x650, 0x651, 0x652, 0x452, 0x453, 0x451, 0x454, 0x455, 0x456, 0x457,
+    0x458, 0x459, 0x45A, 0x45B, 0x45C, 0x491, 0x45E, 0x45F, 0x2116, 0x402,
+    0x403, 0x401, 0x404, 0x405, 0x406, 0x407, 0x408, 0x409, 0x40A, 0x40B,
+    0x40C, 0x490, 0x40E, 0x40F, 0x44E, 0x430, 0x431, 0x446, 0x434, 0x435,
+    0x444, 0x433, 0x445, 0x438, 0x439, 0x43A, 0x43B, 0x43C, 0x43D, 0x43E,
+    0x43F, 0x44F, 0x440, 0x441, 0x442, 0x443, 0x436, 0x432, 0x44C, 0x44B,
+    0x437, 0x448, 0x44D, 0x449, 0x447, 0x44A, 0x42E, 0x410, 0x411, 0x426,
+    0x414, 0x415, 0x424, 0x413, 0x425, 0x418, 0x419, 0x41A, 0x41B, 0x41C,
+    0x41D, 0x41E, 0x41F, 0x42F, 0x420, 0x421, 0x422, 0x423, 0x416, 0x412,
+    0x42C, 0x42B, 0x417, 0x428, 0x42D, 0x429, 0x427, 0x42A, 0x386, 0x388,
+    0x389, 0x38A, 0x3AA, 0x38C, 0x38E, 0x3AB, 0x38F, 0x385, 0x2015, 0x3AC,
+    0x3AD, 0x3AE, 0x3AF, 0x3CA, 0x390, 0x3CC, 0x3CD, 0x3CB, 0x3B0, 0x3CE,
+    0x391, 0x392, 0x393, 0x394, 0x395, 0x396, 0x397, 0x398, 0x399, 0x39A,
+    0x39B, 0x39C, 0x39D, 0x39E, 0x39F, 0x3A0, 0x3A1, 0x3A3, 0x3A4, 0x3A5,
+    0x3A6, 0x3A7, 0x3A8, 0x3A9, 0x3B1, 0x3B2, 0x3B3, 0x3B4, 0x3B5, 0x3B6,
+    0x3B7, 0x3B8, 0x3B9, 0x3BA, 0x3BB, 0x3BC, 0x3BD, 0x3BE, 0x3BF, 0x3C0,
+    0x3C1, 0x3C3, 0x3C2, 0x3C4, 0x3C5, 0x3C6, 0x3C7, 0x3C8, 0x3C9, 0x2017,
+    0x5D0, 0x5D1, 0x5D2, 0x5D3, 0x5D4, 0x5D5, 0x5D6, 0x5D7, 0x5D8, 0x5D9,
+    0x5DA, 0x5DB, 0x5DC, 0x5DD, 0x5DE, 0x5DF, 0x5E0, 0x5E1, 0x5E2, 0x5E3,
+    0x5E4, 0x5E5, 0x5E6, 0x5E7, 0x5E8, 0x5E9, 0x5EA, 0xE01, 0xE02, 0xE03,
+    0xE04, 0xE05, 0xE06, 0xE07, 0xE08, 0xE09, 0xE0A, 0xE0B, 0xE0C, 0xE0D,
+    0xE0E, 0xE0F, 0xE10, 0xE11, 0xE12, 0xE13, 0xE14, 0xE15, 0xE16, 0xE17,
+    0xE18, 0xE19, 0xE1A, 0xE1B, 0xE1C, 0xE1D, 0xE1E, 0xE1F, 0xE20, 0xE21,
+    0xE22, 0xE23, 0xE24, 0xE25, 0xE26, 0xE27, 0xE28, 0xE29, 0xE2A, 0xE2B,
+    0xE2C, 0xE2D, 0xE2E, 0xE2F, 0xE30, 0xE31, 0xE32, 0xE33, 0xE34, 0xE35,
+    0xE36, 0xE37, 0xE38, 0xE39, 0xE3A, 0xE3F, 0xE40, 0xE41, 0xE42, 0xE43,
+    0xE44, 0xE45, 0xE46, 0xE47, 0xE48, 0xE49, 0xE4A, 0xE4B, 0xE4C, 0xE4D,
+    0xE4E, 0xE4F, 0xE50, 0xE51, 0xE52, 0xE53, 0xE54, 0xE55, 0xE56, 0xE57,
+    0xE58, 0xE59, 0xE5A, 0xE5B, 0x203E, 0x152, 0x153, 0x178, 0x20AC
+};
+
+// A keysym as Gui.Key's number, 0 for none.
+static int KeyOfSym(int s) {
+    if (s >= 'a' && s <= 'z') return s - 32;
+    if ((s >= 'A' && s <= 'Z') || (s >= '0' && s <= '9') || s == ' ') return s;
+    if (s >= 0xFFB0 && s <= 0xFFB9) return '0' + s - 0xFFB0;    // KP_0 to KP_9
+    if (s >= 0xFFBE && s <= 0xFFC9) return KF1 + s - 0xFFBE;    // F1 to F12
+    if (s == 0xFF08) return KBackspace;
+    if (s == 0xFF09 || s == 0xFE20) return KTab;                // Tab, ISO_Left_Tab
+    if (s == 0xFF0D || s == 0xFF8D) return KEnter;
+    if (s == 0xFF1B) return KEscape;
+    if (s == 0xFFFF || s == 0xFF9F) return KDelete;
+    if (s == 0xFF51 || s == 0xFF96) return KLeft;
+    if (s == 0xFF52 || s == 0xFF97) return KUp;
+    if (s == 0xFF53 || s == 0xFF98) return KRight;
+    if (s == 0xFF54 || s == 0xFF99) return KDown;
+    if (s == 0xFF50 || s == 0xFF95) return KHome;
+    if (s == 0xFF57 || s == 0xFF9C) return KEnd;
+    if (s == 0xFF55 || s == 0xFF9A) return KPageUp;
+    if (s == 0xFF56 || s == 0xFF9B) return KPageDown;
+    if (s == 0xFF63 || s == 0xFF9E) return KInsert;
+    if (s == 0xFFE1 || s == 0xFFE2) return KShift;
+    if (s == 0xFFE3 || s == 0xFFE4) return KControl;
+    if (s == 0xFFE9 || s == 0xFFEA || s == 0xFFE7 || s == 0xFFE8) return KAlt;
+    if (s == 0xFFEB || s == 0xFFEC) return KSuper;
+    return 0;
+}
+
+// A keysym's character, 0 for none.
+static int CharOfSym(int s) {
+    if ((s >= 0x20 && s <= 0x7E) || (s >= 0xA0 && s <= 0xFF)) return s;
+    if (s >= 0x1000100 && s <= 0x110FFFF) return s - 0x1000000;
+    if (s == 0xFF80) return ' ';
+    if (s >= 0xFFAA && s <= 0xFFB9) return s - 0xFF80;          // KP_Multiply to KP_9: * + , - . / 0-9
+    if (s == 0xFFBD) return '=';
+    int lo = 0;
+    int hi = KeysymCount - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        int k = Keysyms[mid];
+        if (k == s) return KeysymCodes[mid];
+        if (k < s) {
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    return 0;
+}
+
+static int ModsOf(int state) {
+    int m = 0;
+    if ((state & 1) != 0) m |= ModShift;
+    if ((state & 4) != 0) m |= ModCtrl;
+    if ((state & altMask) != 0) m |= ModAlt;
+    if ((state & superMask) != 0) m |= ModSuper;
+    return m;
+}
+
+// ---- events ----
+
+static int lastTime;            // the server's time of the last event that had one
+static bool remap;              // the keyboard changed: read it again
+static bool rescale;            // RESOURCE_MANAGER changed: Xft.dpi again
+static bool selectionCame;      // SelectionNotify for us
+static int selectionProperty;
+static bool propertyCame;       // our CLANKER_SELECTION has a new value (INCR)
+
+// The event of 32 bytes at rbuf[at].
+static void Happened(int at) {
+    rStart = at;
+    rEnd = at + 32;
+    bad = false;
+    int kind = R8(0) & 0x7F;
+    if (kind == 2 || kind == 3) {                   // KeyPress, KeyRelease
+        int code = R8(1);
+        lastTime = R32(4);
+        int state = R16(28);
+        if (kind == 3 && Repeated(code, lastTime)) {
+            return;
+        }
+        int sym = Keysym(code, state);
+        int mods = ModsOf(state);
+        // The key by its first keysym, as Windows names a key whatever the
+        // Shift (Shift+1 is the key 1), but the keypad's by what Num Lock makes it.
+        int base = code >= 0 && code <= 255 ? keymap[code * PerKey] : 0;
+        int key = IsKeypad(sym) || base == 0 ? KeyOfSym(sym) : KeyOfSym(base);
+        Push(kind == 2 ? EvKeyDown : EvKeyUp, 0, 0, 0, key, mods, 0);
+        if (kind == 2 && (mods & (ModCtrl | ModAlt)) == 0) {
+            int c = CharOfSym(sym);
+            if (c >= 32 && c != 127) {
+                Push(EvChar, 0, 0, 0, 0, mods, c);
+            }
+        }
+    } else if (kind == 4 || kind == 5) {            // ButtonPress, ButtonRelease
+        int b = R8(1);
+        lastTime = R32(4);
+        int x = R16s(24);
+        int y = R16s(26);
+        int mods = ModsOf(R16(28));
+        if (kind == 4) {
+            pressX = R16s(20);
+            pressY = R16s(22);
+            pressButton = b;
+        }
+        if (b >= 1 && b <= 3) {
+            Push(kind == 4 ? EvDown : EvUp, x, y, b == 1 ? 1 : b == 2 ? 2 : 3, 0, mods, 0);
+        } else if (kind == 4 && b >= 4 && b <= 7) {
+            // 4 up, 5 down, 6 left, 7 right: one notch each.
+            Push(EvWheel, b == 6 ? -120 : b == 7 ? 120 : 0, b == 4 ? 120 : b == 5 ? -120 : 0, 0, 0, mods, 0);
+        }
+    } else if (kind == 6) {                         // MotionNotify
+        lastTime = R32(4);
+        Push(EvMove, R16s(24), R16s(26), 0, 0, ModsOf(R16(28)), 0);
+    } else if (kind == 8) {                         // LeaveNotify
+        if (R8(30) == 0) {                          // Normal, not a grab's
+            Push(EvLeave, 0, 0, 0, 0, 0, 0);
+        }
+    } else if (kind == 9 || kind == 10) {           // FocusIn, FocusOut
+        int detail = R8(1);
+        int mode = R8(8);
+        if ((mode == 0 || mode == 3) && detail <= 4) {
+            Push(kind == 9 ? EvFocus : EvBlur, 0, 0, 0, 0, 0, 0);
+        }
+    } else if (kind == 12) {                        // Expose
+        if (R16(16) == 0) {
+            Push(EvExpose, 0, 0, 0, 0, 0, 0);
+        }
+    } else if (kind == 22) {                        // ConfigureNotify
+        if (R32(8) == win) {
+            int w = R16(20);
+            int h = R16(22);
+            if (w != width || h != height) {
+                width = w;
+                height = h;
+                Push(EvSize, w, h, 0, 0, 0, 0);
+            }
+        }
+    } else if (kind == 28) {                        // PropertyNotify
+        int window = R32(4);
+        int atom = R32(8);
+        lastTime = R32(12);
+        if (window == root && atom == AtomResources) {
+            rescale = true;
+        }
+        if (window == win && atom == atomMine && R8(16) == 0) {
+            propertyCame = true;
+        }
+    } else if (kind == 29) {                        // SelectionClear
+        if (R32(12) == atomClipboard) {
+            owned = false;
+        }
+    } else if (kind == 30) {                        // SelectionRequest
+        Requested(R32(4), R32(12), R32(16), R32(20), R32(24));
+    } else if (kind == 31) {                        // SelectionNotify
+        if (R32(8) == win) {
+            selectionCame = true;
+            selectionProperty = R32(20);
+        }
+    } else if (kind == 33) {                        // ClientMessage
+        if (R8(1) == 32 && R32(4) == win && R32(8) == atomProtocols && R32(12) == atomDelete) {
+            Push(EvClose, 0, 0, 0, 0, 0, 0);
+        }
+    } else if (kind == 34) {                        // MappingNotify
+        if (R8(4) != 2) {
+            remap = true;
+        }
+    }
+}
+
+// A KeyRelease is a key held down that repeats when a KeyPress of the same
+// key and time follows at once: the release is dropped, and the press is
+// one more KeyDown.
+static bool Repeated(int code, int time) {
+    if (rN - rAt < 32 && UnixPoll(sock, 0) > 0) {
+        Fill(0);
+    }
+    if (rN - rAt < 32) {
+        return false;
+    }
+    int next = rAt;
+    return (rbuf[next] & 0x7F) == 2 && rbuf[next + 1] == code && Word(next + 4) == time;
+}
+
+// ---- waiting ----
+
+static bool Wait(int ms) {
+    if (Pending() > 0) {
+        return true;
+    }
+    if (!opened || gone) {
+        return false;
+    }
+    ulong until = ms < 0 ? 0 : Nanos() + (ulong)ms * 1000000;
+    bool looked = false;            // the socket has been read once: Wait(0) reads what is there
+    while (true) {
+        if (remap) {
+            remap = false;
+            Keyboard();
+        }
+        if (rescale) {
+            rescale = false;
+            int s = ReadScale();
+            if (s != scale) {
+                scale = s;
+                Push(EvScale, 0, 0, 0, 0, 0, s);
+            }
+        }
+        Flush();
+        Handle(-1);
+        if (Pending() > 0) {
+            return true;
+        }
+        if (gone) {
+            return Pending() > 0;
+        }
+        int left = -1;
+        if (ms >= 0) {
+            ulong now = Nanos();
+            if (now >= until) {
+                if (looked) {
+                    return false;
+                }
+                left = 0;
+            } else {
+                left = (int)((until - now + 999999) / 1000000);
+            }
+        }
+        looked = true;
+        Fill(left);
+    }
+    return false;
+}
+
+// ---- drawing ----
+
+static void Show(in uint[] px, int stride, int x, int y, int w, int h)
+    requires stride > 0 && x >= 0 && y >= 0 && w >= 0 && h >= 0
+    requires x <= stride - w
+    requires ((long)y + h) * stride <= px.Length
+{
+    if (!opened || gone || x >= width || y >= height) {
+        return;
+    }
+    int cw = w < width - x ? w : width - x;
+    int ch = h < height - y ? h : height - y;
+    if (cw <= 0 || ch <= 0) {
+        return;
+    }
+    int rowBytes = cw * 4;
+    int rows = (maxBytes - 32) / rowBytes;
+    if (rows < 1) {
+        rows = 1;
+    }
+    for (int r = 0; r < ch && !gone; r += rows) {
+        int n = rows < ch - r ? rows : ch - r;
+        int units = 6 + n * cw;
+        Need(units * 4 + 4);
+        P8(72);                         // PutImage, ZPixmap
+        P8(2);
+        if (units <= 65535) {
+            P16(units);
+        } else {
+            P16(0);                     // BIG-REQUESTS: the length follows, counting itself
+            P32(units + 1);
+        }
+        seq = (seq + 1) & 0xFFFF;
+        P32(win);
+        P32(gc);
+        P16(cw);
+        P16(n);
+        P16(x);
+        P16(y + r);
+        P8(0);
+        P8(depth);
+        P16(0);
+        for (int i = 0; i < n; i++) {
+            Pixels(px, (y + r + i) * stride + x, cw);
+        }
+    }
+    Flush();
+}
+
+// count pixels of px from px[from] on, as the visual has them.
+static void Pixels(in uint[] px, int from, int count)
+    requires 0 <= from && 0 <= count && count <= px.Length - from
+    requires wN <= WSize - 4 * count
+{
+    int at = wN;
+    for (int i = 0; i < count; i++) {
+        uint v = px[from + i];
+        uint p;
+        if (plain) {
+            p = depth == 32 ? v : v & 0xFFFFFF;
+        } else {
+            p = (Channel(v >> 16, 0) | Channel(v >> 8, 1) | Channel(v, 2));
+        }
+        if (msbImage) {
+            wbuf[at] = (byte)(p >> 24);
+            wbuf[at + 1] = (byte)(p >> 16);
+            wbuf[at + 2] = (byte)(p >> 8);
+            wbuf[at + 3] = (byte)p;
+        } else {
+            wbuf[at] = (byte)p;
+            wbuf[at + 1] = (byte)(p >> 8);
+            wbuf[at + 2] = (byte)(p >> 16);
+            wbuf[at + 3] = (byte)(p >> 24);
+        }
+        at += 4;
+    }
+    wN = at;
+}
+
+// 8 bits of a colour as the visual's mask c has it.
+static uint Channel(uint v, int c) {
+    uint e = v & 0xFF;
+    int b = bits[c];
+    uint scaled = b >= 8 ? (e << (b - 8)) | (b > 8 ? e >> (16 - b) : 0) : e >> (8 - b);
+    return scaled << shifts[c];
+}
+
+// The window's pixels as the server has them, 0x00RRGGBB, into px (rows
+// of stride): for tests, which may take pictures of their own window
+// only. False where there is none or it doesn't fit.
+static bool Grab(ref uint[] px, int stride)
+    requires stride > 0
+{
+    if (!opened || gone || width > stride || (long)height * stride > px.Length || depth < 24) {
+        return false;
+    }
+    int rows = (RSize - 65536 - 32) / (width * 4);
+    for (int r = 0; r < height; r += rows) {
+        int n = rows < height - r ? rows : height - r;
+        Request(73, 2, 5);              // GetImage, ZPixmap
+        P32(win);
+        P16(0);
+        P16(r);
+        P16(width);
+        P16(n);
+        P32(-1);
+        if (!Await() || R8(1) != depth) {
+            return false;
+        }
+        for (int i = 0; i < n; i++) {
+            for (int c = 0; c < width; c++) {
+                int at = 32 + 4 * (i * width + c);
+                uint p = msbImage ? (uint)((R8(at) << 24) | (R8(at + 1) << 16) | (R8(at + 2) << 8) | R8(at + 3))
+                                  : (uint)R32(at);
+                px[(r + i) * stride + c] = Unchannel(p, 0) << 16 | Unchannel(p, 1) << 8 | Unchannel(p, 2);
+            }
+        }
+        if (bad) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The 8 bits of colour c in a pixel of the visual.
+static uint Unchannel(uint p, int c) {
+    int b = bits[c];
+    uint m = (p >> shifts[c]) & (uint)((1L << b) - 1);
+    return b >= 8 ? m >> (b - 8) : (m << (8 - b)) | (m >> (2 * b - 8 > 0 ? 2 * b - 8 : 0));
+}
+
+static int Width() { return width; }
+static int Height() { return height; }
+static int Scale() { return scale; }
+
+static void Title(string t) {
+    if (gone || win == 0) {
+        return;
+    }
+    Property(win, atomNetName, atomUtf8, 8, t.Length);
+    PBytes(t, t.Length);
+    Property(win, AtomWmName, AtomString, 8, t.Length);
+    PBytes(t, t.Length);
+    Flush();
+}
+
+// ---- cursors, from the server's cursor font ----
+
+static int cursorFont;
+static int[5] cursors;
+
+static void Cursor(int shape) {
+    if (!opened || gone || shape < 0 || shape > 4) {
+        return;
+    }
+    if (cursorFont == 0) {
+        string name = "cursor";
+        cursorFont = NewId();
+        Request(45, 0, 3 + Padded(name.Length));     // OpenFont
+        P32(cursorFont);
+        P16(name.Length);
+        P16(0);
+        PBytes(name, name.Length);
+    }
+    if (cursors[shape] == 0) {
+        // left_ptr, xterm, hand2, sb_h_double_arrow, sb_v_double_arrow
+        int glyph = shape == 0 ? 68 : shape == 1 ? 152 : shape == 2 ? 60 : shape == 3 ? 108 : 116;
+        cursors[shape] = NewId();
+        Request(94, 0, 8);              // CreateGlyphCursor: black on white
+        P32(cursors[shape]);
+        P32(cursorFont);
+        P32(cursorFont);
+        P16(glyph);
+        P16(glyph + 1);
+        P16(0);
+        P16(0);
+        P16(0);
+        P16(0xFFFF);
+        P16(0xFFFF);
+        P16(0xFFFF);
+    }
+    Request(2, 0, 4);                   // ChangeWindowAttributes: the cursor
+    P32(win);
+    P32(0x4000);
+    P32(cursors[shape]);
+    Flush();
+}
+
+static void End() {
+    if (opened && !gone) {
+        Request(4, 0, 2);               // DestroyWindow
+        P32(win);
+        Flush();
+    }
+    ended = true;
+    Gone();
+}
+
+// ---- the clipboard: the CLIPBOARD selection ----
+
+const int ClipSize = 65536;
+static byte[65536] clip;        // what Copy put there, while the window owns the selection
+static int clipN;
+static bool owned;
+
+static void Copy(in byte[] s, int n)
+    requires 0 <= n && n <= s.Length
+{
+    if (!opened || gone) {
+        return;
+    }
+    clipN = n < ClipSize ? n : ClipSize;
+    for (int i = 0; i < clipN; i++) {
+        clip[i] = s[i];
+    }
+    Request(22, 0, 4);                  // SetSelectionOwner
+    P32(win);
+    P32(atomClipboard);
+    P32(lastTime);
+    Flush();
+    owned = true;
+}
+
+// Another program asks for the selection we own: TARGETS, or the text as
+// UTF8_STRING or STRING; anything else is refused.
+static void Requested(int time, int requestor, int selection, int target, int property) {
+    if (property == 0) {
+        property = target;              // an old client's way
+    }
+    if (!owned || selection != atomClipboard) {
+        property = 0;
+    } else if (target == atomTargets) {
+        Property(requestor, property, AtomAtom, 32, 3);
+        P32(atomTargets);
+        P32(atomUtf8);
+        P32(AtomString);
+    } else if (target == atomUtf8 || target == AtomString) {
+        Property(requestor, property, target, 8, clipN);
+        PBytes(clip, clipN);
+    } else {
+        property = 0;
+    }
+    Request(25, 0, 11);                 // SendEvent: SelectionNotify
+    P32(requestor);
+    P32(0);
+    P8(31);
+    P8(0);
+    P16(0);
+    P32(time);
+    P32(requestor);
+    P32(selection);
+    P32(target);
+    P32(property);
+    for (int i = 0; i < 8; i++) {
+        P8(0);
+    }
+}
+
+// Waits for flag-like news of the selection: false after a second without it.
+static bool Expect(bool property) {
+    ulong until = Nanos() + 1000000000;
+    while (!gone) {
+        Flush();
+        Handle(-1);
+        if (property ? propertyCame : selectionCame) {
+            return true;
+        }
+        ulong now = Nanos();
+        if (now >= until) {
+            return false;
+        }
+        Fill((int)((until - now) / 1000000) + 1);
+    }
+    return false;
+}
+
+// Reads CLANKER_SELECTION into `into` from into[n] on and deletes it: how
+// many bytes came (as many as fit are kept), -1 for none; incr: the
+// type was INCR.
+static int TakeProperty(ref byte[] into, int n, out bool incr) {
+    incr = false;
+    Request(20, 0, 6);                  // GetProperty, any type
+    P32(win);
+    P32(atomMine);
+    P32(0);
+    P32(0);
+    P32(RSize / 8);
+    bool ok = Await();
+    int got = -1;
+    if (ok && R8(1) == 8) {
+        got = R32(16);
+        for (int i = 0; i < got && !bad && n + i < into.Length; i++) {
+            into[n + i] = (byte)R8(32 + i);
+        }
+    } else if (ok && R32(8) == atomIncr) {
+        incr = true;
+        got = 0;
+    }
+    Request(19, 0, 3);                  // DeleteProperty
+    P32(win);
+    P32(atomMine);
+    Flush();
+    return got;
+}
+
+static int Paste(ref byte[] into) {
+    if (!opened || gone) {
+        return 0;
+    }
+    if (owned) {
+        int n = clipN < into.Length ? clipN : into.Length;
+        for (int i = 0; i < n; i++) {
+            into[i] = clip[i];
+        }
+        return n;
+    }
+    selectionCame = false;
+    Request(24, 0, 6);                  // ConvertSelection to UTF8_STRING
+    P32(win);
+    P32(atomClipboard);
+    P32(atomUtf8);
+    P32(atomMine);
+    P32(lastTime);
+    if (!Expect(false) || selectionProperty == 0) {
+        return 0;
+    }
+    bool incr;
+    propertyCame = false;
+    int n = TakeProperty(ref into, 0, out incr);
+    if (!incr) {
+        return n < 0 ? 0 : n < into.Length ? n : into.Length;
+    }
+    // INCR: each new value of the property is the next piece, until an empty one.
+    int total = 0;
+    while (Expect(true)) {
+        propertyCame = false;
+        bool more;
+        int got = TakeProperty(ref into, total < into.Length ? total : into.Length, out more);
+        if (got <= 0) {
+            break;
+        }
+        total += got;
+    }
+    return total < into.Length ? total : into.Length;
+}
+
+// ---- the window without a frame ----
+//
+// _MOTIF_WM_HINTS asks the window manager for no frame. Where a compositor
+// runs (an owner of _NET_WM_CM_Sn) the window has a visual of 32 bits with
+// alpha, and the alpha of what Show is given is drawn as it is: smooth
+// edges. Elsewhere, or with skinRegion, the SHAPE extension cuts it out
+// (alpha 128 and more inside). Either way SHAPE's input region is set from
+// the alpha, so that a click where it is 0 goes to what is behind.
+// _NET_WM_MOVERESIZE lets the window manager move or resize it from a
+// press, and WM_CHANGE_STATE and _NET_WM_STATE minimize and maximize it.
+
+static bool skinRegion;         // OpenSkinned shapes the window with SHAPE even where a compositor runs
+static int pressX;              // where on the screen the last button was pressed
+static int pressY;
+static int pressButton;
+
+static bool OpenSkinned(string title, int w, int h) {
+    return OpenWith(title, w, h, true);
+}
+
+// Before the window is made: the visual, SHAPE, the atoms.
+static bool FramelessSetup() {
+    skinned = true;
+    string name = "SHAPE";
+    Request(98, 0, 2 + Padded(name.Length));    // QueryExtension
+    P16(name.Length);
+    P16(0);
+    PBytes(name, name.Length);
+    if (Await() && R8(8) != 0) {
+        shapeMajor = R8(9);
+    }
+    byte[16] cm;
+    string cmName = "_NET_WM_CM_S";
+    for (int i = 0; i < cmName.Length; i++) cm[i] = cmName[i];
+    int cmN = cmName.Length;
+    int sn = screenNum;
+    if (sn >= 10) {
+        cm[cmN] = (byte)('0' + sn / 10 % 10);
+        cmN += 1;
+    }
+    cm[cmN] = (byte)('0' + sn % 10);
+    cmN += 1;
+    int cmAtom = InternN(cm, cmN);
+    bool compositor = false;
+    if (cmAtom != 0) {
+        Request(23, 0, 2);                      // GetSelectionOwner
+        P32(cmAtom);
+        compositor = Await() && R32(8) != 0;
+    }
+    argb = compositor && !skinRegion && argbVisual != 0;
+    if (argb) {
+        visual = argbVisual;
+        depth = 32;
+        plain = argbPlain;
+        for (int c = 0; c < 3; c++) {
+            shifts[c] = argbShifts[c];
+            bits[c] = argbBits[c];
+        }
+    } else if (shapeMajor == 0) {
+        return false;                           // neither: no window of a shape here
+    }
+    return !gone;
+}
+
+static int InternN(in byte[] name, int n)
+    requires 0 <= n && n <= name.Length
+{
+    Request(16, 0, 2 + Padded(n));
+    P16(n);
+    P16(0);
+    PBytes(name, n);
+    if (!Await()) return 0;
+    return R32(8);
+}
+
+// The window's shape from the alpha of px (rows of stride), the window's
+// size of it: SHAPE's input region always, its bounding one without alpha.
+static void Shape(in uint[] px, int stride)
+    requires stride > 0
+{
+    if (!opened || gone || !skinned || width > stride || (long)height * stride > px.Length) {
+        return;
+    }
+    if (argb) {
+        Show(px, stride, 0, 0, width, height);
+    } else {
+        ShapeKind(px, stride, 0, 128);          // bounding
+    }
+    if (shapeMajor != 0) {
+        ShapeKind(px, stride, 2, argb ? 1 : 128);   // input
+    }
+    Flush();
+}
+
+// ShapeRectangles of the rows' runs of alpha `least` and more: as many
+// requests as it takes, the first setting, the others adding.
+static void ShapeKind(in uint[] px, int stride, int kind, int least)
+    requires stride > 0 && width <= stride && (long)height * stride <= px.Length
+{
+    int most = (maxBytes - 16) / 8;
+    if (most > 65000) most = 65000;
+    int y = 0;
+    int x = 0;
+    bool first = true;
+    while (first || y < height) {
+        // Count this request's rectangles, then write them.
+        int cy = y;
+        int cx = x;
+        int n = 0;
+        while (cy < height && n < most) {
+            while (cx < width && (px[cy * stride + cx] >> 24) < (uint)least) cx += 1;
+            if (cx < width) {
+                while (cx < width && (px[cy * stride + cx] >> 24) >= (uint)least) cx += 1;
+                n += 1;
+            } else {
+                cy += 1;
+                cx = 0;
+            }
+        }
+        Request(shapeMajor, 1, 4 + 2 * n);      // ShapeRectangles
+        P8(first ? 0 : 1);                      // Set, then Union
+        P8(kind);
+        P8(0);                                  // Unsorted
+        P8(0);
+        P32(win);
+        P16(0);
+        P16(0);
+        int k = 0;
+        while (y < height && k < n) {
+            while (x < width && (px[y * stride + x] >> 24) < (uint)least) x += 1;
+            if (x < width) {
+                int from = x;
+                while (x < width && (px[y * stride + x] >> 24) >= (uint)least) x += 1;
+                P16(from);
+                P16(y);
+                P16(x - from);
+                P16(1);
+                k += 1;
+            } else {
+                y += 1;
+                x = 0;
+            }
+        }
+        first = false;
+        if (n == 0) {
+            break;
+        }
+    }
+}
+
+// A ClientMessage of 32-bit data to the root, for the window manager.
+static void ToManager(int type, int d0, int d1, int d2, int d3, int d4) {
+    Request(25, 0, 11);                         // SendEvent
+    P32(root);
+    P32(0x180000);                              // SubstructureRedirect | SubstructureNotify
+    P8(33);
+    P8(32);
+    P16(0);
+    P32(win);
+    P32(type);
+    P32(d0);
+    P32(d1);
+    P32(d2);
+    P32(d3);
+    P32(d4);
+    Flush();
+}
+
+// _NET_WM_MOVERESIZE from where the button was pressed: the pointer let go first.
+static void MoveResize(int direction) {
+    if (!opened || gone || atomMoveResize == 0) {
+        return;
+    }
+    Request(27, 0, 2);                          // UngrabPointer
+    P32(lastTime);
+    ToManager(atomMoveResize, pressX, pressY, direction, pressButton > 0 ? pressButton : 1, 1);
+}
+
+static void Drag() {
+    MoveResize(8);
+}
+
+static void Resize(int edge) {
+    bool l = (edge & EdgeLeft) != 0;
+    bool r = (edge & EdgeRight) != 0;
+    bool t = (edge & EdgeTop) != 0;
+    bool b = (edge & EdgeBottom) != 0;
+    int d = -1;
+    if (t) d = l ? 0 : r ? 2 : 1;
+    else if (b) d = l ? 6 : r ? 4 : 5;
+    else if (l) d = 7;
+    else if (r) d = 3;
+    if (d >= 0) MoveResize(d);
+}
+
+static void Minimize() {
+    if (opened && !gone && atomChangeState != 0) {
+        ToManager(atomChangeState, 3, 0, 0, 0, 0);      // IconicState
+    }
+}
+
+static void Maximize(bool on) {
+    if (opened && !gone && atomState != 0) {
+        ToManager(atomState, on ? 1 : 0, atomMaxVert, atomMaxHorz, 1, 0);
+    }
+}

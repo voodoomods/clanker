@@ -1,0 +1,445 @@
+// REST: a JSON API on the HTTP server, and asking another one.
+//
+// The server's side is a request the program takes, asks what it is, and
+// answers:
+//
+//     static Rest.Request r;
+//     static byte[128] reply;
+//
+//     Http.Serve(80);
+//     ... Net.Poll(ms); Http.Poll(); ...
+//     while (Rest.Next(ref r)) {
+//         if (r.Is(Http.Method.Get, "/leds/{n}")) {
+//             if (!r.ArgUInt(0, out var which) || which >= Leds) { r.ReplyError(404, "no such led"); continue; }
+//             int n = 0;
+//             Json.Open(ref reply, ref n, "");
+//             Json.Bool(ref reply, ref n, "on", lit[which]);
+//             Json.Close(ref reply, ref n);
+//             r.Reply(200, reply, n);
+//         } else if (r.Is(Http.Method.Put, "/leds/{n}")) {
+//             ... r.BodyBool("on", out var on) ... r.ReplyEmpty(204);
+//         } else {
+//             r.NotFound();
+//         }
+//     }
+//
+// A pattern is a path whose parts in braces take any one part of the
+// request's: "/leds/{n}" fits /leds/3 and /leds/blue, and Arg 0 is that
+// part. A pattern that ends in "/*" fits whatever follows, and that is its
+// last Arg. A slash at the end of either is not looked at, and the query
+// (?a=1&b=2) is apart from the path: Query finds a value in it.
+//
+// Nothing of the request is copied: its path, query and body are read where
+// the HTTP server holds them, until the request is answered. NotFound
+// answers 404, or 405 if a pattern fitted the path with another method.
+// Every answer is JSON (ReplyError's is {"error":"..."}), except
+// ReplyText's, ReplyWith's and ReplyEmpty's.
+//
+// The other side is Get and Send, which ask a server as Http does, saying
+// that JSON is wanted and sent, and Gather, which collects the answer in an
+// array for Json to read.
+//
+// Needs services/http.clank and the network library under it; Json and
+// Text are in every firmware.
+
+namespace Rest;
+
+const int Args = 4;                 // parts of a path a pattern can take
+
+static bool anyOrigin;              // answers say Access-Control-Allow-Origin: *
+
+// What a browser is told when it asks first (OPTIONS) whether it may ask.
+const string Preflight = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\n";
+
+// Lets a page from another site ask this API from a browser: every answer
+// says so, and NotFound answers a browser's question before it asks
+// (OPTIONS) for a path some pattern fits.
+static void AllowAnyOrigin() {
+    anyOrigin = true;
+}
+
+// ---- patterns ----
+
+// Whether path[at .. at + count] (no query) fits `pattern`: how many parts
+// it took, their places in argAt and argCount. -1: it does not fit.
+static int Fits(in byte[] path, int at, int count, in byte[] pattern, ref int[4] argAt, ref int[4] argCount) {
+    if (at < 0 || count < 0 || at > path.Length - count) return -1;
+    int end = at + count;
+    int pn = pattern.Length;
+    while (end > at + 1 && path[end - 1] == '/') end--;
+    while (pn > 1 && pattern[pn - 1] == '/') pn--;
+    int i = at;
+    int p = 0;
+    int args = 0;
+    while (p < pn) {
+        byte c = pattern[p];
+        if (c == '{') {
+            while (p < pn && pattern[p] != '}') p++;
+            if (p >= pn || args >= Args) return -1;
+            p++;
+            int start = i;
+            while (i < end && path[i] != '/') i++;
+            if (i == start) return -1;
+            argAt[args] = start;
+            argCount[args] = i - start;
+            args++;
+            continue;
+        }
+        if (c == '*' && p == pn - 1 && p > 0 && pattern[p - 1] == '/') {
+            if (args >= Args) return -1;
+            argAt[args] = i;
+            argCount[args] = end - i;
+            return args + 1;
+        }
+        if (i >= end || path[i] != c) {
+            // "/files/*" fits /files too: nothing follows.
+            if (i == end && c == '/' && p == pn - 2 && pattern[pn - 1] == '*' && args < Args) {
+                argAt[args] = end;
+                argCount[args] = 0;
+                return args + 1;
+            }
+            return -1;
+        }
+        i++;
+        p++;
+    }
+    return i == end ? args : -1;
+}
+
+// b[at .. at + count] into `to` with its %XX undone (and, in a query, +
+// for a space): how many bytes, a zero after them if there is room. -1: it
+// does not fit, or a % is not followed by two hex digits.
+static int Decoded(in byte[] b, int at, int count, bool plus, ref byte[] to) {
+    if (at < 0 || count < 0 || at > b.Length - count) return -1;
+    int n = 0;
+    int i = at;
+    int end = at + count;
+    while (i < end) {
+        byte c = b[i];
+        if (c == '%') {
+            if (i + 2 >= end) return -1;
+            if (!Json.IsHex(b[i + 1]) || !Json.IsHex(b[i + 2])) return -1;
+            c = (byte)(Json.HexOf(b[i + 1]) * 16 + Json.HexOf(b[i + 2]));
+            i += 2;
+        } else if (c == '+' && plus) {
+            c = ' ';
+        }
+        if (n >= to.Length) return -1;
+        to[n] = c;
+        n++;
+        i++;
+    }
+    if (n < to.Length) to[n] = 0;
+    return n;
+}
+
+// Where the value of `name` is in the query b[at .. at + count] (a=1&b=2),
+// as it came. False: the query has no such name. A name alone (?verbose)
+// is there with an empty value.
+static bool InQuery(in byte[] b, int at, int count, in byte[] name, out int start, out int length) {
+    start = 0;
+    length = 0;
+    if (at < 0 || count < 0 || at > b.Length - count) return false;
+    int end = at + count;
+    int n = name.Length;
+    int i = at;
+    while (i < end) {
+        int stop = i;
+        while (stop < end && b[stop] != '&') stop++;
+        int eq = i;
+        while (eq < stop && b[eq] != '=') eq++;
+        if (eq - i == n && Text.SameAt(b, i, n, name)) {
+            start = eq < stop ? eq + 1 : stop;
+            length = stop - start;
+            return true;
+        }
+        i = stop + 1;
+    }
+    return false;
+}
+
+// ---- a request ----
+
+struct Request {
+    public uint id;                 // Http's: 0 is none
+    public Http.Method method;
+    public int pathAt;              // in the HTTP server's slot: the path, without its query
+    public int pathCount;
+    public int queryAt;             // and the query, without its ?
+    public int queryCount;
+    public int bodyAt;
+    public int bodyCount;
+    public int args;                // what the pattern that fitted took
+    public int[4] argAt;
+    public int[4] argCount;
+    public bool known;              // a pattern fitted the path, whatever its method
+
+    // Whether this is a request of method `m` whose path fits `pattern`.
+    public bool Is(Http.Method m, in byte[] pattern) {
+        int s = Http.Find(id);
+        if (s < 0) return false;
+        int n = Fits(Http.slots[s].b, pathAt, pathCount, pattern, ref argAt, ref argCount);
+        if (n < 0) return false;
+        args = n;
+        known = true;
+        return m == method;
+    }
+
+    // ---- the parts of the path the pattern took ----
+
+    // Part `i` (from 0) as a whole number. False: there is no such part, or
+    // it is not one.
+    public bool ArgInt(int i, out int v) {
+        v = 0;
+        int s = Http.Find(id);
+        if (s < 0 || i < 0 || i >= args || i >= Args) return false;
+        return Text.TryParseIntAt(Http.slots[s].b, argAt[i], argCount[i], out v);
+    }
+
+    public bool ArgUInt(int i, out uint v) {
+        v = 0;
+        int s = Http.Find(id);
+        if (s < 0 || i < 0 || i >= args || i >= Args) return false;
+        return Text.TryParseUIntAt(Http.slots[s].b, argAt[i], argCount[i], out v);
+    }
+
+    // Part `i` as text, its %XX undone: how many bytes, or -1.
+    public int Arg(int i, ref byte[] to) {
+        int s = Http.Find(id);
+        if (s < 0 || i < 0 || i >= args || i >= Args) return -1;
+        return Decoded(Http.slots[s].b, argAt[i], argCount[i], false, ref to);
+    }
+
+    // Whether part `i` is `text`, as it came.
+    public bool ArgIs(int i, in byte[] text) {
+        int s = Http.Find(id);
+        if (s < 0 || i < 0 || i >= args || i >= Args) return false;
+        return Text.SameAt(Http.slots[s].b, argAt[i], argCount[i], text);
+    }
+
+    // ---- the query ----
+
+    // Whether the query names `name` (?verbose, ?n=3).
+    public bool QueryHas(in byte[] name) {
+        int s = Http.Find(id);
+        if (s < 0) return false;
+        return InQuery(Http.slots[s].b, queryAt, queryCount, name, out var at, out var n);
+    }
+
+    public bool QueryInt(in byte[] name, out int v) {
+        v = 0;
+        int s = Http.Find(id);
+        if (s < 0) return false;
+        if (!InQuery(Http.slots[s].b, queryAt, queryCount, name, out var at, out var n)) return false;
+        return Text.TryParseIntAt(Http.slots[s].b, at, n, out v);
+    }
+
+    // The value of `name`, its %XX and + undone: how many bytes, or -1.
+    public int Query(in byte[] name, ref byte[] to) {
+        int s = Http.Find(id);
+        if (s < 0) return -1;
+        if (!InQuery(Http.slots[s].b, queryAt, queryCount, name, out var at, out var n)) return -1;
+        return Decoded(Http.slots[s].b, at, n, true, ref to);
+    }
+
+    // ---- the body, as JSON: members of its outermost object ----
+
+    public bool BodyInt(in byte[] name, out int v) {
+        v = 0;
+        int s = Http.Find(id);
+        if (s < 0) return false;
+        if (!Json.Find(Http.slots[s].b, bodyAt, bodyCount, name, out var at, out var n)) return false;
+        return Json.IntAt(Http.slots[s].b, at, n, out v);
+    }
+
+    public bool BodyUInt(in byte[] name, out uint v) {
+        v = 0;
+        int s = Http.Find(id);
+        if (s < 0) return false;
+        if (!Json.Find(Http.slots[s].b, bodyAt, bodyCount, name, out var at, out var n)) return false;
+        return Json.UIntAt(Http.slots[s].b, at, n, out v);
+    }
+
+    public bool BodyFixed(in byte[] name, int decimals, out int v) {
+        v = 0;
+        int s = Http.Find(id);
+        if (s < 0) return false;
+        if (!Json.Find(Http.slots[s].b, bodyAt, bodyCount, name, out var at, out var n)) return false;
+        return Json.FixedAt(Http.slots[s].b, at, n, decimals, out v);
+    }
+
+    public bool BodyBool(in byte[] name, out bool v) {
+        v = false;
+        int s = Http.Find(id);
+        if (s < 0) return false;
+        if (!Json.Find(Http.slots[s].b, bodyAt, bodyCount, name, out var at, out var n)) return false;
+        return Json.BoolAt(Http.slots[s].b, at, n, out v);
+    }
+
+    // A text member into `to`: how many bytes, or -1.
+    public int BodyString(in byte[] name, ref byte[] to) {
+        int s = Http.Find(id);
+        if (s < 0) return -1;
+        if (!Json.Find(Http.slots[s].b, bodyAt, bodyCount, name, out var at, out var n)) return -1;
+        return Json.StringAt(Http.slots[s].b, at, n, ref to);
+    }
+
+    // Whether the body is one JSON value and nothing else.
+    public bool BodyValid() {
+        int s = Http.Find(id);
+        if (s < 0 || bodyCount < 1) return false;
+        int i = Json.Past(Http.slots[s].b, bodyAt, bodyAt + bodyCount);
+        return i >= 0 && Json.Space(Http.slots[s].b, i, bodyAt + bodyCount) == bodyAt + bodyCount;
+    }
+
+    // The body, whole, into `to` (for Json's functions to read a value in a
+    // value): how many bytes, or -1 if it does not fit or the request is gone.
+    public int Body(ref byte[] to) {
+        int s = Http.Find(id);
+        int n = bodyCount;
+        if (s < 0 || n < 0 || n > to.Length || bodyAt < 0 || bodyAt > Http.Room - n) return -1;
+        Net.Copy(ref to, 0, Http.slots[s].b, bodyAt, n);
+        if (n < to.Length) to[n] = 0;
+        return n;
+    }
+
+    // ---- answering ----
+
+    // JSON, json[0 .. count]. A count of -1 (the text did not fit its array)
+    // answers 500 instead. False: the request is gone, or the answer is more
+    // than goes at once (about 3,900 bytes).
+    public bool Reply(int status, in byte[] json, int count) {
+        if (count < 0 || count > json.Length) return ReplyError(500, "the answer did not fit");
+        return Answer(id, status, "application/json", json, count);
+    }
+
+    // A text as it is, not JSON: all of `text`, so one in quotes.
+    public bool ReplyText(int status, in byte[] text) {
+        return Answer(id, status, "text/plain; charset=utf-8", text, text.Length);
+    }
+
+    // Anything else: body[0 .. count], and what kind of thing it is
+    // ("text/csv", "application/octet-stream").
+    public bool ReplyWith(int status, in byte[] contentType, in byte[] body, int count) {
+        return Answer(id, status, contentType, body, count);
+    }
+
+    // An answer with no body: 204, or 201 for something made.
+    public bool ReplyEmpty(int status) {
+        return Answer(id, status, "", "", 0);
+    }
+
+    // {"error":"message"}
+    public bool ReplyError(int status, in byte[] message) {
+        byte[160] b;
+        int n = 0;
+        Json.Open(ref b, ref n, "");
+        Json.String(ref b, ref n, "error", message);
+        Json.Close(ref b, ref n);
+        if (n < 0) {
+            n = 0;
+            Text.Add(ref b, ref n, "{\"error\":\"error\"}");
+        }
+        return Answer(id, status, "application/json", b, n);
+    }
+
+    // For a request no pattern took: 404, or 405 if one fitted its path
+    // with another method.
+    public bool NotFound() {
+        if (!known) return ReplyError(404, "not found");
+        if (method == Http.Method.Options && anyOrigin) {
+            return Http.ReplyWith(id, 204, "", Preflight, "", 0);
+        }
+        return ReplyError(405, "method not allowed");
+    }
+}
+
+// An answer, with the field a browser on another site needs if that is allowed.
+static bool Answer(uint id, int status, in byte[] contentType, in byte[] body, int count) {
+    if (count < 0 || count > body.Length) return false;
+    if (anyOrigin) return Http.ReplyWith(id, status, contentType, "Access-Control-Allow-Origin: *\r\n", body, count);
+    return Http.Reply(id, status, contentType, body, count);
+}
+
+// The next request that waits, into r. False: none does.
+static bool Next(ref Request r) {
+    r.id = 0;
+    r.args = 0;
+    r.known = false;
+    r.method = Http.Method.Other;
+    r.pathAt = 0;
+    r.pathCount = 0;
+    r.queryAt = 0;
+    r.queryCount = 0;
+    r.bodyAt = 0;
+    r.bodyCount = 0;
+    uint id = Http.NextWhere(out int s);
+    if (id == 0 || s < 0 || s >= Http.Slots) return false;
+    r.id = id;
+    r.method = (Http.Method)Http.slots[s].method;
+    int at = Http.slots[s].pathAt;
+    int n = Http.slots[s].pathCount;
+    if (at >= 0 && n >= 0 && at <= Http.Room - n) {
+        int q = Text.IndexOfAt(Http.slots[s].b, at, n, '?');
+        r.pathAt = at;
+        r.pathCount = q < 0 ? n : q - at;
+        if (q >= 0) {
+            r.queryAt = q + 1;
+            r.queryCount = at + n - q - 1;
+        }
+    }
+    at = Http.slots[s].headEnd;
+    n = Http.slots[s].length;
+    if (at >= 0 && n >= 0 && at <= Http.Room - n) {
+        r.bodyAt = at;
+        r.bodyCount = n;
+    }
+    return true;
+}
+
+// ---- asking another server ----
+
+// GET url, saying JSON is wanted. As Http.Get: Gather collects the answer.
+static bool Get(in byte[] url) {
+    return Http.RequestWith(Http.Method.Get, url, "Accept: application/json\r\n", "", "", 0);
+}
+
+// Sends json[0 .. count] to url with `method` (Post, Put, Patch, Delete).
+static bool Send(Http.Method method, in byte[] url, in byte[] json, int count)
+    requires 0 <= count && count <= json.Length
+{
+    return Http.RequestWith(method, url, "Accept: application/json\r\n", "application/json", json, count);
+}
+
+// The same with more fields in the request's head, each line ending in
+// "\r\n": "Authorization: Bearer abc\r\n".
+static bool SendWith(Http.Method method, in byte[] url, in byte[] fields, in byte[] json, int count)
+    requires 0 <= count && count <= json.Length
+{
+    return Http.RequestWith(method, url, fields, "application/json", json, count);
+}
+
+// Call after each Http.Poll while a request is under way: what has come of
+// the answer's body is added to to[0 .. n]. Done: all of it is there, and
+// Http.Status says how the server answered. Failed: Http.Why says why, or
+// the body is more than `to` holds.
+static Http.Fetch Gather(ref byte[] to, ref int n) {
+    int at = n;
+    if (at < 0 || at > to.Length) return Http.Fetch.Failed;
+    Http.Fetch f = Http.Fetched();
+    if (f != Http.Fetch.Arriving) return f;
+    at += Http.Read(ref to, at, to.Length - at);
+    n = at;
+    f = Http.Fetched();
+    if (f == Http.Fetch.Arriving && at == to.Length) {
+        // Full, and the server has not said it is done: one byte more would
+        // be too many, none is the server yet to close.
+        byte[1] more;
+        if (Http.Read(ref more, 0, 1) > 0) {
+            Http.Cancel();
+            return Http.Fetch.Failed;
+        }
+        f = Http.Fetched();
+    }
+    return f;
+}

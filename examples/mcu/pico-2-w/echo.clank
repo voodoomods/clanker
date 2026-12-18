@@ -1,0 +1,50 @@
+// Type to the board: it echoes what you type, and at Enter answers with
+// the line in capitals.
+//
+//     clanker build examples/mcu/pico-2-w/echo.clank --chip rp2350 --elf echo.elf
+//
+// The Pico's console is UART 0, on GP0 (TX, pin 1) and GP1 (RX, pin 2), at
+// 115,200 bits a second; not the board's USB port, which clanker doesn't
+// drive yet. A USB-serial adapter (or a Raspberry Pi Debug Probe) does:
+// its RX to GP0, its TX to GP1, its GND to a GND pin.
+//
+// The UART's interrupt takes each byte into a queue; Main takes them out
+// inside `atomic { }`, since the queue is shared with the handler. A
+// character in single quotes is its byte ('\r' is Enter's), and
+// Text.ToUpper gives a letter's capital.
+//
+// Runs for ever: hold BOOTSEL while plugging in to load the next program.
+
+static ByteQueue typed;
+
+[Interrupt(IrqUart0)]
+void OnConsole() {
+    byte b;
+    while (UartTake(UART0, out b)) typed.Put(b);
+    uint errors = UartErrors(UART0);
+}
+
+static byte[64] line;
+static int length;
+
+void Main() {
+    UartListen(UART0);
+    Print("type something and press Enter\n");
+    while (true) {
+        byte b;
+        atomic {
+            while (!typed.Take(out b)) Wait();      // asleep until a byte has come
+        }
+        if (b == '\r') {
+            Print("\n> ");
+            for (int i = 0; i < length; i++) line[i] = Text.ToUpper(line[i]);
+            Write(line, 0, length);
+            Print("\n");
+            length = 0;
+        } else if (length < line.Length) {
+            line[length] = b;
+            length++;
+            UartSend(UART0, b);
+        }
+    }
+}

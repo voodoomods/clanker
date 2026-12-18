@@ -1,0 +1,426 @@
+// A model's file: GGUF, as llama.cpp and ollama have them.
+//
+// It starts with facts (a name and a value each: the model's sizes, its
+// tokens, its chat format), then says of every tensor its name, its shape,
+// its number format and where its bytes are; the tensors' bytes follow.
+// The facts are read once, from front to back, and those that are one
+// number or a short text are kept in a table; the lists of tokens and
+// merges go straight to the tokenizer (tokens.clank). Of the tensors only
+// the list is kept: their bytes are read when they go to the card.
+//
+// A file comes from anywhere, so every length in it is looked at before it
+// is used. What is wrong is in `trouble`, as text.
+
+namespace Llm;
+
+using Files;
+
+static byte[2048] trouble;              // what went wrong first
+static int troubleN;
+
+static bool Fault(in byte[] s) {
+    if (troubleN == 0) FaultMore(s, 0, s.Length);
+    return false;
+}
+
+static void FaultMore(in byte[] s, int at, int n) {
+    for (int i = Max(at, 0); i < s.Length && i < at + n && troubleN < 2048; i++) {
+        trouble[troubleN] = s[i];
+        troubleN++;
+    }
+}
+
+static void FaultText(in byte[] s) { FaultMore(s, 0, s.Length); }
+
+static void FaultNumber(long v) {
+    byte[24] d;
+    int n = 0;
+    Text.AddLong(ref d, ref n, v);
+    FaultMore(d, 0, n);
+}
+
+// ---- reading from front to back ----
+
+static long file = -1;
+static long fileSize;
+static byte[1048576] part;              // a part of the file
+static long partFrom;                   // where in the file it starts
+static int partN, partAt;               // its bytes, and the next one to be read
+
+// n bytes next to each other in `part`, n at most 64 KB: where they start, or -1 past the file's end.
+static int Next(int n) {
+    if (troubleN != 0 || n < 0 || n > 65536) return -1;
+    if (partN - partAt < n) {
+        long from = partFrom + (long)partAt;
+        partFrom = from;
+        partAt = 0;
+        partN = Max(Files.Get(file, from, ref part, 0, 1048576), 0);
+        if (partN < n) {
+            Fault("the file ends in the middle: it is cut off, or is no model");
+            return -1;
+        }
+    }
+    int at = partAt;
+    partAt += n;
+    return at;
+}
+
+static long Where() { return partFrom + (long)partAt; }
+
+static void Skip(long n) {
+    if (n < 0 || n > fileSize - Where()) {
+        Fault("the file ends in the middle: it is cut off, or is no model");
+        return;
+    }
+    if (n <= (long)(partN - partAt)) {
+        partAt += (int)n;
+        return;
+    }
+    partFrom = Where() + n;
+    partAt = 0;
+    partN = 0;
+}
+
+static uint Word(in byte[] b, int at) requires at >= 0 && at <= b.Length - 4 {
+    return (uint)b[at] | (uint)b[at + 1] << 8 | (uint)b[at + 2] << 16 | (uint)b[at + 3] << 24;
+}
+
+static uint NextUint() {
+    int at = Next(4);
+    return at < 0 || at > 1048572 ? 0u : Word(part, at);
+}
+
+static ulong NextUlong() {
+    ulong low = (ulong)NextUint();
+    return low | (ulong)NextUint() << 32;
+}
+
+// ---- the facts ----
+
+// GGUF's kinds of values: their bytes, 0 for a text and a list.
+const int[13] KindBytes = {1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8};
+const int KText = 8, KList = 9, KFloat = 6, KDouble = 12;
+
+const int MostFacts = 1024;
+static byte[1048576] words;             // names and short texts
+static int wordsN;
+static int facts;
+static int[1024] factName, factNameN, factKind, factText, factTextN;
+static long[1024] factWhole;
+static double[1024] factReal;
+
+static int KeepWord(in byte[] s, int at, int n) {
+    if (n < 0 || at < 0 || at > s.Length || n > s.Length - at || n > 1048576 - wordsN) {
+        Fault("the model's file has more names than fit in 1 MB");
+        return 0;
+    }
+    int from = wordsN;
+    for (int i = 0; i < n; i++) words[wordsN + i] = s[at + i];
+    wordsN += n;
+    return from;
+}
+
+static bool WordIs(int at, int n, in byte[] s) {
+    if (n != s.Length || at < 0 || n > 1048576 - at) return false;
+    for (int i = 0; i < n; i++) {
+        if (words[at + i] != s[i]) return false;
+    }
+    return true;
+}
+
+static bool WordEnds(int at, int n, in byte[] s) { return n >= s.Length && WordIs(at + n - s.Length, s.Length, s); }
+
+// A number of kind k at part[at].
+static long WholeAt(int at, int k) {
+    if (at < 0 || at > 1048576 - 8) return 0;
+    if (k == 0 || k == 7) return (long)part[at];
+    if (k == 1) return (long)(sbyte)part[at];
+    if (k == 2) return (long)part[at] | (long)part[at + 1] << 8;
+    if (k == 3) return (long)(short)((int)part[at] | (int)part[at + 1] << 8);
+    if (k == 4) return (long)Word(part, at);
+    if (k == 5) return (long)(int)Word(part, at);
+    return (long)((ulong)Word(part, at) | (ulong)Word(part, at + 4) << 32);
+}
+
+static double RealAt(int at, int k) {
+    if (at < 0 || at > 1048576 - 8) return 0.0;
+    if (k == KFloat) return (double)FloatFromBits(Word(part, at));
+    if (k == KDouble) return DoubleFromBits((ulong)Word(part, at) | (ulong)Word(part, at + 4) << 32);
+    return (double)WholeAt(at, k);
+}
+
+// What the facts about the tokens are for; 0: kept in the table, or passed over.
+static int RoleOf(in byte[] s, int at, int n) {
+    if (Text.SameAt(s, at, n, "tokenizer.ggml.tokens")) return 1;
+    if (Text.SameAt(s, at, n, "tokenizer.ggml.token_type")) return 2;
+    if (Text.SameAt(s, at, n, "tokenizer.ggml.scores")) return 3;
+    if (Text.SameAt(s, at, n, "tokenizer.ggml.merges")) return 4;
+    if (Text.SameAt(s, at, n, "tokenizer.chat_template")) return 5;
+    if (Text.SameAt(s, at, n, "tokenizer.ggml.model")) return 6;
+    if (Text.SameAt(s, at, n, "tokenizer.ggml.pre")) return 7;
+    return 0;
+}
+
+static bool ReadFact() {
+    ulong size = NextUlong();
+    if (size > 65535uL) return Fault("the model's file has a name of more than 64 KB: it is damaged");
+    int nameAt = Next((int)size);
+    if (nameAt < 0) return false;
+    int role = RoleOf(part, nameAt, (int)size);
+    int slot = facts;
+    if (slot >= MostFacts) return Fault("the model's file has more than 1024 facts");
+    factName[slot] = KeepWord(part, nameAt, (int)size);
+    factNameN[slot] = (int)size;
+    uint kind = NextUint();
+    if (troubleN != 0) return false;
+    if (kind > 12u) return Fault("the model's file has a fact of a kind that isn't known: it is damaged, or too new");
+    int k = (int)kind;
+    factKind[slot] = k;
+    factTextN[slot] = 0;
+    facts++;
+    if (k == KText) {
+        ulong n = NextUlong();
+        if (troubleN != 0 || n > (ulong)fileSize) return Fault("the model's file has a text longer than the file: it is damaged");
+        if (n > 65536uL) {
+            Skip((long)n);
+            return troubleN == 0;
+        }
+        int at = Next((int)n);
+        if (at < 0) return false;
+        if (role == 5) {
+            ChatTemplate(part, at, (int)n);
+            UsualSystem(part, at, (int)n);
+        }
+        else if (role == 6) VocabModelName(part, at, (int)n);
+        else if (role == 7) VocabPreName(part, at, (int)n);
+        else if (n <= 4096uL) {
+            factText[slot] = KeepWord(part, at, (int)n);
+            factTextN[slot] = (int)n;
+        }
+        return troubleN == 0;
+    }
+    if (k != KList) {
+        int at = Next(Max(KindBytes[k], 1));
+        if (at < 0) return false;
+        factWhole[slot] = WholeAt(at, k);
+        factReal[slot] = RealAt(at, k);
+        return true;
+    }
+    uint of = NextUint();
+    ulong count = NextUlong();
+    if (troubleN != 0) return false;
+    if (of > 12u || of == 9u || count > (ulong)fileSize) return Fault("the model's file has a list of a kind that isn't known: it is damaged, or too new");
+    int each = KindBytes[(int)of];
+    if (role == 0 && each > 0) {
+        Skip((long)count * (long)each);
+        return troubleN == 0;
+    }
+    for (ulong i = 0; i < count && troubleN == 0; i++) {
+        if (each > 0) {
+            int at = Next(each);
+            if (at < 0) return false;
+            bool fine = true;
+            if (role == 2) fine = VocabType((int)i, (int)WholeAt(at, (int)of));
+            if (role == 3) fine = VocabScore((int)i, (float)RealAt(at, (int)of));
+            if (!fine) return VocabFault();
+            continue;
+        }
+        ulong n = NextUlong();
+        if (n > 65536uL) return Fault("the model's file has a token of more than 64 KB: it is damaged");
+        int at = Next((int)n);
+        if (at < 0) return false;
+        bool good = true;
+        if (role == 1) good = VocabToken(part, at, (int)n);
+        if (role == 4) good = VocabMerge(part, at, (int)n);
+        if (!good) return VocabFault();
+    }
+    return troubleN == 0;
+}
+
+static bool VocabFault() {
+    if (troubleN == 0) FaultMore(vocabWhy, 0, vocabWhyN);
+    if (troubleN == 0) FaultText("the model's tokens can't be read");
+    return false;
+}
+
+// The fact of this name, or -1. One that starts with a dot is the model's own family's: ".block_count"
+// is llama.block_count in a llama.
+static int Fact(in byte[] s) {
+    for (int i = 0; i < facts && i < MostFacts; i++) {
+        if (s.Length > 0 && s[0] == '.') {
+            if (factNameN[i] == familyN + s.Length && WordEnds(factName[i], factNameN[i], s)
+                && SameWords(factName[i], family, familyN)) return i;
+        } else if (WordIs(factName[i], factNameN[i], s)) return i;
+    }
+    return -1;
+}
+
+static bool SameWords(int a, int b, int n) {
+    if (a < 0 || b < 0 || n < 0 || n > 1048576 - a || n > 1048576 - b) return false;
+    for (int i = 0; i < n; i++) {
+        if (words[a + i] != words[b + i]) return false;
+    }
+    return true;
+}
+
+static int WholeFact(in byte[] s, int other) {
+    int i = Fact(s);
+    if (i < 0 || factKind[i] == KText || factKind[i] == KList) return other;
+    long v = factWhole[i];
+    return v < -2147483648L || v > 2147483647L ? other : (int)v;
+}
+
+static double RealFact(in byte[] s, double other) {
+    int i = Fact(s);
+    return i < 0 || factKind[i] == KText || factKind[i] == KList ? other : factReal[i];
+}
+
+static bool TextFactIs(in byte[] s, in byte[] t) {
+    int i = Fact(s);
+    return i >= 0 && factKind[i] == KText && WordIs(factText[i], factTextN[i], t);
+}
+
+static int family, familyN;             // "llama", in words
+
+// ---- the tensors ----
+
+// The number formats of weights, by GGUF's numbers: how many numbers a block has, and how many bytes.
+// 0: this library doesn't read it.
+const int[31] BlockOf = {1, 1, 32, 32, 0, 0, 32, 32, 32, 0, 0, 0, 256, 256, 256, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+const int[31] BlockBytes = {4, 2, 18, 20, 0, 0, 22, 24, 34, 0, 0, 0, 144, 176, 210, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
+const int F32 = 0, F16 = 1, Q4 = 2, Q41 = 3, Q50 = 6, Q51 = 7, Q8 = 8, Q4K = 12, Q5K = 13, Q6K = 14, BF16 = 30;
+
+const int MostTensors = 4096;
+static int tensors;
+static int[4096] tName, tNameN, tKind, tCols, tRows;
+static long[4096] tFrom, tBytes;
+static long weights;                    // how many numbers the model has
+
+static bool ReadTensor() {
+    ulong size = NextUlong();
+    if (size > 1000uL) return Fault("the model's file has a tensor with a name of more than 1000 letters: it is damaged");
+    int at = Next((int)size);
+    if (at < 0) return false;
+    int t = tensors;
+    if (t >= MostTensors) return Fault("the model has more than 4096 tensors");
+    tName[t] = KeepWord(part, at, (int)size);
+    tNameN[t] = (int)size;
+    uint dims = NextUint();
+    if (dims > 4u) return Fault("the model's file has a tensor of more than 4 dimensions: it is damaged");
+    long cols = 1, rows = 1;
+    for (int d = 0; d < (int)dims; d++) {
+        ulong n = NextUlong();
+        if (n == 0uL || n > 1000000000uL) return Fault("the model's file has a tensor of no size: it is damaged");
+        if (d == 0) cols = (long)n;
+        else {
+            rows *= (long)n;
+            if (rows > 1000000000L) return Fault("the model's file has a tensor of no size: it is damaged");
+        }
+    }
+    uint kind = NextUint();
+    ulong from = NextUlong();
+    if (troubleN != 0) return false;
+    tKind[t] = kind > 30u ? 31 : (int)kind;
+    tCols[t] = (int)cols;
+    tRows[t] = (int)rows;
+    tBytes[t] = 0;
+    weights += cols * rows;
+    if (from > (ulong)fileSize) return Fault("the model's file ends before its weights: it is cut off");
+    tFrom[t] = (long)from;
+    if (kind <= 30u) {
+        int per = BlockOf[(int)kind];
+        if (per > 0) {
+            if (cols % (long)Max(per, 1) != 0) return Fault("the model's file has a tensor that isn't whole blocks: it is damaged");
+            tBytes[t] = cols / (long)Max(per, 1) * rows * (long)BlockBytes[(int)kind];
+        }
+    }
+    tensors++;
+    return true;
+}
+
+// The bytes a row of tensor t takes.
+static int RowBytes(int t) {
+    if (t < 0 || t >= MostTensors || tKind[t] > 30) return 0;
+    return (int)(tBytes[t] / (long)Max(tRows[t], 1));
+}
+
+// The tensor called blk.LAYER.NAME, or NAME where layer is -1: its number, or -1.
+static int Tensor(int layer, in byte[] s) {
+    byte[64] full;
+    int n = 0;
+    if (layer >= 0) {
+        Text.Add(ref full, ref n, "blk.");
+        Text.AddLong(ref full, ref n, (long)layer);
+        Text.Add(ref full, ref n, ".");
+    }
+    Text.Add(ref full, ref n, s);
+    if (n < 0) return -1;
+    for (int t = 0; t < tensors && t < MostTensors; t++) {
+        if (tNameN[t] != n) continue;
+        bool same = true;
+        for (int i = 0; i < n && i < 64 && same; i++) same = words[Within(tName[t] + i, 1048575)] == full[i];
+        if (same) return t;
+    }
+    return -1;
+}
+
+static int Within(int v, int most) { return v < 0 ? 0 : v > most ? most : v; }
+
+// Opens a model's file and reads all that comes before the weights.
+static bool ReadHead(in byte[] path, int at, int n) {
+    if (file >= 0) Files.Close(file);
+    troubleN = 0;
+    facts = 0;
+    wordsN = 0;
+    tensors = 0;
+    weights = 0;
+    partFrom = 0;
+    partN = 0;
+    partAt = 0;
+    family = 0;
+    familyN = 0;
+    VocabClear();
+    usualN = 0;
+    file = Files.OpenPart(path, at, n);
+    if (file < 0) {
+        Fault("the file can't be opened: ");
+        FaultMore(path, at, n);
+        return false;
+    }
+    fileSize = Files.Size(file);
+    if (NextUint() != 0x46554747u) {
+        troubleN = 0;
+        return Fault("this is not a model's file: GGUF files are read (what llama.cpp and ollama use)");
+    }
+    uint version = NextUint();
+    if (version != 2u && version != 3u) return Fault("the model's file is of a version of GGUF that isn't read: 2 and 3 are");
+    ulong tensorsN = NextUlong();
+    ulong factsN = NextUlong();
+    if (tensorsN > 4096uL || factsN > 1024uL) return Fault("the model's file counts more tensors or facts than are read: it is damaged");
+    for (ulong i = 0; i < factsN; i++) {
+        if (!ReadFact()) return false;
+    }
+    int f = Fact("general.architecture");
+    if (f < 0) return Fault("the model's file doesn't say its family");
+    family = factText[f];
+    familyN = factTextN[f];
+    vocabBos = WholeFact("tokenizer.ggml.bos_token_id", -1);
+    vocabEos = WholeFact("tokenizer.ggml.eos_token_id", -1);
+    vocabEot = WholeFact("tokenizer.ggml.eot_token_id", -1);
+    vocabEom = WholeFact("tokenizer.ggml.eom_token_id", -1);
+    vocabUnk = WholeFact("tokenizer.ggml.unknown_token_id", -1);
+    vocabAddBos = WholeFact("tokenizer.ggml.add_bos_token", -1);
+    vocabAddEos = WholeFact("tokenizer.ggml.add_eos_token", -1);
+    vocabSpacePrefix = WholeFact("tokenizer.ggml.add_space_prefix", -1);
+    for (ulong i = 0; i < tensorsN; i++) {
+        if (!ReadTensor()) return false;
+    }
+    if (troubleN != 0) return false;
+    long step = (long)Max(WholeFact("general.alignment", 32), 1);
+    long from = (Where() + step - 1L) / step * step;
+    for (int t = 0; t < tensors && t < MostTensors; t++) {
+        tFrom[t] += from;
+        if (tFrom[t] > fileSize - tBytes[t]) return Fault("the model's file ends before its weights: it is cut off");
+    }
+    return true;
+}

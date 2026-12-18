@@ -1,0 +1,30 @@
+// An LED that breathes, by PWM.
+//
+//     clanker build examples/mcu/pico-2-w/fade.clank --chip rp2350 --elf fade.elf
+//
+// The LED and its resistor from GP15 to GND, as in blink.clank.
+//
+// Every pin of the RP2350 can be PWM, and the Pico's PWM functions take
+// the pin itself: PwmOn(15, 1000) is a thousand periods a second on GP15.
+// (Two neighbouring pins share a counter, so GP14 would get the same
+// frequency.) PwmDuty is the part of each period the pin is high, in
+// 65,535ths, and brightness looks like its square root, so the program
+// steps a level and sets the duty to its square.
+//
+// Runs for ever: hold BOOTSEL while plugging in to load the next program.
+
+const int Led = 15;
+
+void Main() {
+    PwmOn(Led, 1000);
+    while (true) {
+        for (uint level = 0; level < 256; level++) {
+            PwmDuty(Led, level * level);
+            DelayMs(4);
+        }
+        for (uint level = 255; level > 0; level--) {
+            PwmDuty(Led, level * level);
+            DelayMs(4);
+        }
+    }
+}

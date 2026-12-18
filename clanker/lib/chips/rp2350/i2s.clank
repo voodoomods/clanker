@@ -1,0 +1,125 @@
+// I2S (sound, as numbers, to a converter or an amplifier chip) on the
+// RP2350: a PIO machine makes the three wires from a program of eight
+// instructions.
+//
+// The format is the usual one (Philips): 16 bits a sample, a left and a
+// right, highest bit first; the bit clock rises in the middle of each bit;
+// the word wire is low for the left sample and changes one bit before a
+// sample's first. The chip gives both clocks. Samples are an array of
+// short: left, right, left, right.
+//
+// The machine's queue holds eight samples, so at 48,000 a second a
+// program that sends by I2sSend has 83 microseconds to come back with
+// more. When the queue runs dry the clocks stop where they are and go on
+// with the next sample: nothing is lost or doubled, the sound is late.
+//
+// One I2S output at a time.
+
+namespace Chip;
+
+static int i2sPio;
+static int i2sMachine;
+static int i2sChannel;          // the DMA channel of an array I2sStart began; -1 none
+static uint i2sHz;
+
+// The data wire is `data`, the bit clock `clocks` and the word wire the
+// pin after it; hz is samples of each side a second.
+static void I2sOn(Pio p, int machine, int data, int clocks, uint hz)
+    requires 0 <= machine && machine < PioMachines
+    requires 0 <= data && data < Pins
+    requires 0 <= clocks && clocks < Pins - 1          // the word wire is the pin after it
+    requires hz > 0 && hz <= ClockHz * 4
+{
+    i2sPio = PioNumber(p);
+    i2sMachine = machine;
+    i2sChannel = -1;
+    int at = PioRoom(p, 8);
+    if (at < 0) return;
+    // Two steps a bit; beside each instruction, the word wire and the bit
+    // clock it sets. A sample is 16 bits: 15 in a loop, and the last with
+    // the word wire already changed.
+    p.INSTR_MEM[at] = 0x6001;                       // left:  out pins, 1      low, low: a bit, as the clock falls
+    p.INSTR_MEM[at + 1] = (uint)(0x0840 + at);      //        jmp x-- left     low, high: it is read as the clock rises
+    p.INSTR_MEM[at + 2] = 0x7001;                   //        out pins, 1      high, low: the left's last bit
+    p.INSTR_MEM[at + 3] = 0xF82E;                   //        set x, 14        high, high
+    p.INSTR_MEM[at + 4] = 0x7001;                   // right: out pins, 1      high, low
+    p.INSTR_MEM[at + 5] = (uint)(0x1844 + at);      //        jmp x-- right    high, high
+    p.INSTR_MEM[at + 6] = 0x6001;                   //        out pins, 1      low, low: the right's last bit
+    p.INSTR_MEM[at + 7] = 0xE82E;                   // start: set x, 14        low, high
+    PioDrives(p, machine, data);
+    PioDrives(p, machine, clocks);
+    PioDrives(p, machine, clocks + 1);
+    PioPin(p, data);
+    PioPin(p, clocks);
+    PioPin(p, clocks + 1);
+    // 64 steps a pair of samples. The divider counts in 256ths, so the
+    // rate is right on average and a step is a processor cycle early or
+    // late.
+    uint by = (ClockHz * 4 + hz / 2) / hz;
+    p.SM[machine].CLKDIV = by << 8;
+    i2sHz = (ClockHz * 4 + by / 2) / by;
+    p.SM[machine].SHIFTCTRL.Write(AUTOPULL: true, PULL_THRESH: 16, FJOIN_TX: true);
+    p.SM[machine].EXECCTRL.Write(WRAP_BOTTOM: (uint)at, WRAP_TOP: (uint)at + 7);
+    p.SM[machine].PINCTRL.Write(OUT_BASE: (uint)data, OUT_COUNT: 1, SIDESET_BASE: (uint)clocks, SIDESET_COUNT: 2);
+    PioStart(p, machine, at + 7);
+}
+
+// The rate it really makes: the nearest the chip's clock divides to.
+static uint I2sHz() {
+    return i2sHz;
+}
+
+// Whether an array I2sStart began is still being given to the device.
+static bool I2sBusy() {
+    if (i2sChannel < 0) return false;
+    if (DmaBusy(i2sChannel)) return true;
+    i2sChannel = -1;
+    return false;
+}
+
+// Whether everything given to it has gone out: the clocks are at rest.
+static bool I2sDone() {
+    if (I2sBusy()) return false;
+    Pio p = PioOf(i2sPio);
+    if ((p.FSTAT & (uint)0x1000000 << i2sMachine) == 0) return false;
+    uint waits = (uint)0x1000000 << i2sMachine;
+    p.FDEBUG = waits;
+    for (int n = 0; n < 12; n++) {
+        if ((p.FDEBUG & waits) != 0) return true;
+    }
+    return false;
+}
+
+// Sends an array of samples, left then right, and returns when the last
+// is in the device's queue: the next I2sSend follows without a gap if it
+// comes before the queue is empty.
+static void I2sSend(in short[] samples) {
+    Pio p = PioOf(i2sPio);
+    int m = i2sMachine;
+    if (m < 0 || m >= PioMachines) return;      // never: I2sOn asked for one of the four; the loop needs no test
+    uint full = (uint)0x10000 << m;
+    while (I2sBusy()) { }
+    for (int i = 0; i < samples.Length; i++) {
+        while ((p.FSTAT & full) != 0) { }
+        p.TXF[m] = (uint)(ushort)samples[i] << 16;
+    }
+}
+
+// Starts sending an array through a DMA channel, and returns while it
+// goes: I2sBusy says when the device has the last sample. The array is
+// left alone until then.
+static void I2sStart(int channel, in short[] samples)
+    requires 0 <= channel && channel < DmaChannels
+{
+    Pio p = PioOf(i2sPio);
+    int m = i2sMachine;
+    while (I2sBusy()) { }
+    if (samples.Length == 0) return;
+    DeviceMemory();
+    // A sample written to the queue is the same sample twice over; the
+    // machine sends the higher sixteen bits of each word.
+    DmaSet(channel, (uint)(i2sPio * 8 + m), samples.Address, true, PioAddress(p) + 0x10 + (uint)m * 4, false,
+           (uint)samples.Length, 1);
+    DMA.MULTI_CHAN_TRIGGER = (uint)1 << channel;
+    i2sChannel = channel;
+}

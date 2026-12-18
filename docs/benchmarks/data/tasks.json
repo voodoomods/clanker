@@ -1,0 +1,2074 @@
+{
+  "area": "tasks",
+  "title": "Tasks, against FreeRTOS and Embassy",
+  "intro": "The same task program in clanker, in C on FreeRTOS and in Rust on Embassy: task switches, wakes, channels and a lock, timed with the processor's cycle counter on the STM32H7, the Pico 2 W and the ESP32-S3, on one core and on both.",
+  "groups": [
+    {
+      "id": "tasks-a-signal-raised-until-the-more-urgent-task-that",
+      "title": "One core: a signal raised: until the more urgent task that waits for it runs",
+      "metric": "processor cycles, median of 5 boots x 15 samples",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 176,
+              "shown": "176",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 335 (332 to 342) | 195 (195 to 231) | 176 (176 to 225) |"
+            },
+            "freertos": {
+              "v": 335,
+              "shown": "335",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 335 (332 to 342) | 195 (195 to 231) | 176 (176 to 225) |"
+            },
+            "embassy": {
+              "v": 195,
+              "shown": "195",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 335 (332 to 342) | 195 (195 to 231) | 176 (176 to 225) |"
+            }
+          },
+          "source": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final/table.md",
+          "run": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 186,
+              "shown": "186",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 322 (319 to 322) | 200 (199 to 440) | 186 (186 to 186) |"
+            },
+            "freertos": {
+              "v": 322,
+              "shown": "322",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 322 (319 to 322) | 200 (199 to 440) | 186 (186 to 186) |"
+            },
+            "embassy": {
+              "v": 200,
+              "shown": "200",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 322 (319 to 322) | 200 (199 to 440) | 186 (186 to 186) |"
+            }
+          },
+          "source": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final/table.md",
+          "run": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 148,
+              "shown": "148",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 362 (362 to 4,519) | 202 (202 to 1,244) | 148 (148 to 148) |"
+            },
+            "freertos": {
+              "v": 362,
+              "shown": "362",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 362 (362 to 4,519) | 202 (202 to 1,244) | 148 (148 to 148) |"
+            },
+            "embassy": {
+              "v": 202,
+              "shown": "202",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 362 (362 to 4,519) | 202 (202 to 1,244) | 148 (148 to 148) |"
+            }
+          },
+          "source": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 153,
+              "shown": "153",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 366 (366 to 3,305) | 235 (235 to 235) | 153 (153 to 153) |"
+            },
+            "freertos": {
+              "v": 366,
+              "shown": "366",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 366 (366 to 3,305) | 235 (235 to 235) | 153 (153 to 153) |"
+            },
+            "embassy": {
+              "v": 235,
+              "shown": "235",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 366 (366 to 3,305) | 235 (235 to 235) | 153 (153 to 153) |"
+            }
+          },
+          "source": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 366,
+              "shown": "366",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 406 | 366 | 432 | 378 |"
+            },
+            "freertos": {
+              "v": 1172,
+              "shown": "1,172",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 1,172 (1,172 to 1,175) | 650 (650 to 1,891) | 371 (371 to 371) |"
+            },
+            "embassy": {
+              "v": 650,
+              "shown": "650",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 1,172 (1,172 to 1,175) | 650 (650 to 1,891) | 371 (371 to 371) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261211T033913Z-s3-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-11",
+          "note": "clanker's figure is from the later run after phase G step 30 (a task switch stores only the float and vector units a task uses), which the write-up says replaces the table's; FreeRTOS and Embassy are from the 2026-12-11 run."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 378,
+              "shown": "378",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 406 | 366 | 432 | 378 |"
+            },
+            "freertos": {
+              "v": 1175,
+              "shown": "1,175",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 1,175 (1,175 to 1,175) | 725 (725 to 725) | 397 (397 to 397) |"
+            },
+            "embassy": {
+              "v": 725,
+              "shown": "725",
+              "quote": "| a signal raised: until the more urgent task that waits for it runs | 1,175 (1,175 to 1,175) | 725 (725 to 725) | 397 (397 to 397) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261211T033959Z-s3-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-11",
+          "note": "clanker's figure is from the later run after phase G step 30 (a task switch stores only the float and vector units a task uses), which the write-up says replaces the table's; FreeRTOS and Embassy are from the 2026-12-11 run."
+        }
+      ],
+      "caveat": "Embassy has no priorities among one executor's tasks, so each urgent task has an executor in an interrupt; on the S3 two of them share one. An Embassy task has no stack of its own. On the S3 clanker's firmware runs from RAM, the others mostly from flash through the cache."
+    },
+    {
+      "id": "tasks-that-task-waits-again-until-the-one-that-raised",
+      "title": "One core: that task waits again: until the one that raised it runs again",
+      "metric": "processor cycles, median of 5 boots x 15 samples",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 146,
+              "shown": "146",
+              "quote": "| that task waits again: until the one that raised it runs again | 288 (288 to 288) | 77 (77 to 78) | 146 (146 to 147) |"
+            },
+            "freertos": {
+              "v": 288,
+              "shown": "288",
+              "quote": "| that task waits again: until the one that raised it runs again | 288 (288 to 288) | 77 (77 to 78) | 146 (146 to 147) |"
+            },
+            "embassy": {
+              "v": 77,
+              "shown": "77",
+              "quote": "| that task waits again: until the one that raised it runs again | 288 (288 to 288) | 77 (77 to 78) | 146 (146 to 147) |"
+            }
+          },
+          "source": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final/table.md",
+          "run": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 152,
+              "shown": "152",
+              "quote": "| that task waits again: until the one that raised it runs again | 276 (276 to 276) | 97 (97 to 97) | 152 (152 to 152) |"
+            },
+            "freertos": {
+              "v": 276,
+              "shown": "276",
+              "quote": "| that task waits again: until the one that raised it runs again | 276 (276 to 276) | 97 (97 to 97) | 152 (152 to 152) |"
+            },
+            "embassy": {
+              "v": 97,
+              "shown": "97",
+              "quote": "| that task waits again: until the one that raised it runs again | 276 (276 to 276) | 97 (97 to 97) | 152 (152 to 152) |"
+            }
+          },
+          "source": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final/table.md",
+          "run": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 121,
+              "shown": "121",
+              "quote": "| that task waits again: until the one that raised it runs again | 469 (469 to 4,785) | 127 (127 to 129) | 121 (121 to 121) |"
+            },
+            "freertos": {
+              "v": 469,
+              "shown": "469",
+              "quote": "| that task waits again: until the one that raised it runs again | 469 (469 to 4,785) | 127 (127 to 129) | 121 (121 to 121) |"
+            },
+            "embassy": {
+              "v": 127,
+              "shown": "127",
+              "quote": "| that task waits again: until the one that raised it runs again | 469 (469 to 4,785) | 127 (127 to 129) | 121 (121 to 121) |"
+            }
+          },
+          "source": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 131,
+              "shown": "131",
+              "quote": "| that task waits again: until the one that raised it runs again | 484 (484 to 4,968) | 148 (148 to 148) | 131 (131 to 131) |"
+            },
+            "freertos": {
+              "v": 484,
+              "shown": "484",
+              "quote": "| that task waits again: until the one that raised it runs again | 484 (484 to 4,968) | 148 (148 to 148) | 131 (131 to 131) |"
+            },
+            "embassy": {
+              "v": 148,
+              "shown": "148",
+              "quote": "| that task waits again: until the one that raised it runs again | 484 (484 to 4,968) | 148 (148 to 148) | 131 (131 to 131) |"
+            }
+          },
+          "source": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 307,
+              "shown": "307",
+              "quote": "| that task waits again: until the one that raised it runs again | 344 | 307 | 378 | 324 |"
+            },
+            "freertos": {
+              "v": 1098,
+              "shown": "1,098",
+              "quote": "| that task waits again: until the one that raised it runs again | 1,098 (1,098 to 238,813) | 222 (222 to 519) | 309 (309 to 309) |"
+            },
+            "embassy": {
+              "v": 222,
+              "shown": "222",
+              "quote": "| that task waits again: until the one that raised it runs again | 1,098 (1,098 to 238,813) | 222 (222 to 519) | 309 (309 to 309) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261211T033913Z-s3-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-11",
+          "note": "clanker's figure is from the later run after phase G step 30 (a task switch stores only the float and vector units a task uses), which the write-up says replaces the table's; FreeRTOS and Embassy are from the 2026-12-11 run."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 324,
+              "shown": "324",
+              "quote": "| that task waits again: until the one that raised it runs again | 344 | 307 | 378 | 324 |"
+            },
+            "freertos": {
+              "v": 1099,
+              "shown": "1,099",
+              "quote": "| that task waits again: until the one that raised it runs again | 1,099 (1,099 to 238,788) | 270 (270 to 270) | 343 (343 to 343) |"
+            },
+            "embassy": {
+              "v": 270,
+              "shown": "270",
+              "quote": "| that task waits again: until the one that raised it runs again | 1,099 (1,099 to 238,788) | 270 (270 to 270) | 343 (343 to 343) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261211T033959Z-s3-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-11",
+          "note": "clanker's figure is from the later run after phase G step 30 (a task switch stores only the float and vector units a task uses), which the write-up says replaces the table's; FreeRTOS and Embassy are from the 2026-12-11 run."
+        }
+      ],
+      "caveat": "Embassy has no priorities among one executor's tasks, so each urgent task has an executor in an interrupt; on the S3 two of them share one. An Embassy task has no stack of its own. On the S3 clanker's firmware runs from RAM, the others mostly from flash through the cache."
+    },
+    {
+      "id": "tasks-both-a-signal-raised-the-other-task-run-and-back",
+      "title": "One core: both: a signal raised, the other task run, and back",
+      "metric": "processor cycles, median of 5 boots x 15 samples",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 326,
+              "shown": "326",
+              "quote": "| both: a signal raised, the other task run, and back | 627 (624 to 634) | 276 (276 to 313) | 326 (326 to 376) |"
+            },
+            "freertos": {
+              "v": 627,
+              "shown": "627",
+              "quote": "| both: a signal raised, the other task run, and back | 627 (624 to 634) | 276 (276 to 313) | 326 (326 to 376) |"
+            },
+            "embassy": {
+              "v": 276,
+              "shown": "276",
+              "quote": "| both: a signal raised, the other task run, and back | 627 (624 to 634) | 276 (276 to 313) | 326 (326 to 376) |"
+            }
+          },
+          "source": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final/table.md",
+          "run": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 342,
+              "shown": "342",
+              "quote": "| both: a signal raised, the other task run, and back | 602 (599 to 602) | 305 (304 to 545) | 342 (342 to 342) |"
+            },
+            "freertos": {
+              "v": 602,
+              "shown": "602",
+              "quote": "| both: a signal raised, the other task run, and back | 602 (599 to 602) | 305 (304 to 545) | 342 (342 to 342) |"
+            },
+            "embassy": {
+              "v": 305,
+              "shown": "305",
+              "quote": "| both: a signal raised, the other task run, and back | 602 (599 to 602) | 305 (304 to 545) | 342 (342 to 342) |"
+            }
+          },
+          "source": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final/table.md",
+          "run": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 278,
+              "shown": "278",
+              "quote": "| both: a signal raised, the other task run, and back | 839 (839 to 5,155) | 337 (337 to 1,381) | 278 (278 to 278) |"
+            },
+            "freertos": {
+              "v": 839,
+              "shown": "839",
+              "quote": "| both: a signal raised, the other task run, and back | 839 (839 to 5,155) | 337 (337 to 1,381) | 278 (278 to 278) |"
+            },
+            "embassy": {
+              "v": 337,
+              "shown": "337",
+              "quote": "| both: a signal raised, the other task run, and back | 839 (839 to 5,155) | 337 (337 to 1,381) | 278 (278 to 278) |"
+            }
+          },
+          "source": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 292,
+              "shown": "292",
+              "quote": "| both: a signal raised, the other task run, and back | 858 (858 to 5,342) | 394 (394 to 394) | 292 (292 to 292) |"
+            },
+            "freertos": {
+              "v": 858,
+              "shown": "858",
+              "quote": "| both: a signal raised, the other task run, and back | 858 (858 to 5,342) | 394 (394 to 394) | 292 (292 to 292) |"
+            },
+            "embassy": {
+              "v": 394,
+              "shown": "394",
+              "quote": "| both: a signal raised, the other task run, and back | 858 (858 to 5,342) | 394 (394 to 394) | 292 (292 to 292) |"
+            }
+          },
+          "source": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 684,
+              "shown": "684",
+              "quote": "| both: a signal raised, the other task run, and back | 761 | 684 | 821 | 713 |"
+            },
+            "freertos": {
+              "v": 2282,
+              "shown": "2,282",
+              "quote": "| both: a signal raised, the other task run, and back | 2,282 (2,282 to 239,997) | 885 (885 to 2,423) | 691 (691 to 691) |"
+            },
+            "embassy": {
+              "v": 885,
+              "shown": "885",
+              "quote": "| both: a signal raised, the other task run, and back | 2,282 (2,282 to 239,997) | 885 (885 to 2,423) | 691 (691 to 691) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261211T033913Z-s3-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-11",
+          "note": "clanker's figure is from the later run after phase G step 30 (a task switch stores only the float and vector units a task uses), which the write-up says replaces the table's; FreeRTOS and Embassy are from the 2026-12-11 run."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 713,
+              "shown": "713",
+              "quote": "| both: a signal raised, the other task run, and back | 761 | 684 | 821 | 713 |"
+            },
+            "freertos": {
+              "v": 2287,
+              "shown": "2,287",
+              "quote": "| both: a signal raised, the other task run, and back | 2,287 (2,287 to 239,976) | 1,008 (1,008 to 1,008) | 751 (751 to 751) |"
+            },
+            "embassy": {
+              "v": 1008,
+              "shown": "1,008",
+              "quote": "| both: a signal raised, the other task run, and back | 2,287 (2,287 to 239,976) | 1,008 (1,008 to 1,008) | 751 (751 to 751) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261211T033959Z-s3-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-11",
+          "note": "clanker's figure is from the later run after phase G step 30 (a task switch stores only the float and vector units a task uses), which the write-up says replaces the table's; FreeRTOS and Embassy are from the 2026-12-11 run."
+        }
+      ],
+      "caveat": "Embassy has no priorities among one executor's tasks, so each urgent task has an executor in an interrupt; on the S3 two of them share one. An Embassy task has no stack of its own. On the S3 clanker's firmware runs from RAM, the others mostly from flash through the cache."
+    },
+    {
+      "id": "tasks-a-number-sent-to-a-channel-until-the-more-urgent",
+      "title": "One core: a number sent to a channel: until the more urgent task that waits has it",
+      "metric": "processor cycles, median of 5 boots x 15 samples",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 192,
+              "shown": "192",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 576 (572 to 586) | 414 (254 to 414) | 192 (191 to 193) |"
+            },
+            "freertos": {
+              "v": 576,
+              "shown": "576",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 576 (572 to 586) | 414 (254 to 414) | 192 (191 to 193) |"
+            },
+            "embassy": {
+              "v": 414,
+              "shown": "414",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 576 (572 to 586) | 414 (254 to 414) | 192 (191 to 193) |"
+            }
+          },
+          "source": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final/table.md",
+          "run": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 220,
+              "shown": "220",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 531 (527 to 531) | 435 (252 to 435) | 220 (218 to 220) |"
+            },
+            "freertos": {
+              "v": 531,
+              "shown": "531",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 531 (527 to 531) | 435 (252 to 435) | 220 (218 to 220) |"
+            },
+            "embassy": {
+              "v": 435,
+              "shown": "435",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 531 (527 to 531) | 435 (252 to 435) | 220 (218 to 220) |"
+            }
+          },
+          "source": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final/table.md",
+          "run": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 172,
+              "shown": "172",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 499 (495 to 4,721) | 274 (274 to 733) | 172 (172 to 173) |"
+            },
+            "freertos": {
+              "v": 499,
+              "shown": "499",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 499 (495 to 4,721) | 274 (274 to 733) | 172 (172 to 173) |"
+            },
+            "embassy": {
+              "v": 274,
+              "shown": "274",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 499 (495 to 4,721) | 274 (274 to 733) | 172 (172 to 173) |"
+            }
+          },
+          "source": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 198,
+              "shown": "198",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 526 (522 to 5,084) | 293 (293 to 854) | 198 (198 to 198) |"
+            },
+            "freertos": {
+              "v": 526,
+              "shown": "526",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 526 (522 to 5,084) | 293 (293 to 854) | 198 (198 to 198) |"
+            },
+            "embassy": {
+              "v": 293,
+              "shown": "293",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 526 (522 to 5,084) | 293 (293 to 854) | 198 (198 to 198) |"
+            }
+          },
+          "source": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 430,
+              "shown": "430",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 470 | 430 | 496 | 442 |"
+            },
+            "freertos": {
+              "v": 1366,
+              "shown": "1,366",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 1,366 (1,366 to 1,369) | 749 (749 to 757) | 435 (435 to 435) |"
+            },
+            "embassy": {
+              "v": 749,
+              "shown": "749",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 1,366 (1,366 to 1,369) | 749 (749 to 757) | 435 (435 to 435) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261211T033913Z-s3-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-11",
+          "note": "clanker's figure is from the later run after phase G step 30 (a task switch stores only the float and vector units a task uses), which the write-up says replaces the table's; FreeRTOS and Embassy are from the 2026-12-11 run."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 442,
+              "shown": "442",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 470 | 430 | 496 | 442 |"
+            },
+            "freertos": {
+              "v": 1358,
+              "shown": "1,358",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 1,358 (1,358 to 1,361) | 811 (811 to 813) | 461 (461 to 461) |"
+            },
+            "embassy": {
+              "v": 811,
+              "shown": "811",
+              "quote": "| a number sent to a channel: until the more urgent task that waits has it | 1,358 (1,358 to 1,361) | 811 (811 to 813) | 461 (461 to 461) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261211T033959Z-s3-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-11",
+          "note": "clanker's figure is from the later run after phase G step 30 (a task switch stores only the float and vector units a task uses), which the write-up says replaces the table's; FreeRTOS and Embassy are from the 2026-12-11 run."
+        }
+      ],
+      "caveat": "Embassy has no priorities among one executor's tasks, so each urgent task has an executor in an interrupt; on the S3 two of them share one. An Embassy task has no stack of its own. On the S3 clanker's firmware runs from RAM, the others mostly from flash through the cache."
+    },
+    {
+      "id": "tasks-a-number-into-a-channel-and-out-again-in-one-tas",
+      "title": "One core: a number into a channel and out again, in one task",
+      "metric": "processor cycles, median of 5 boots x 15 samples",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 71,
+              "shown": "71",
+              "quote": "| a number into a channel and out again, in one task | 222 (221 to 235) | 124 (123 to 126) | 71 (68 to 77) |"
+            },
+            "freertos": {
+              "v": 222,
+              "shown": "222",
+              "quote": "| a number into a channel and out again, in one task | 222 (221 to 235) | 124 (123 to 126) | 71 (68 to 77) |"
+            },
+            "embassy": {
+              "v": 124,
+              "shown": "124",
+              "quote": "| a number into a channel and out again, in one task | 222 (221 to 235) | 124 (123 to 126) | 71 (68 to 77) |"
+            }
+          },
+          "source": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final/table.md",
+          "run": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 100,
+              "shown": "100",
+              "quote": "| a number into a channel and out again, in one task | 226 (226 to 232) | 125 (122 to 127) | 100 (97 to 100) |"
+            },
+            "freertos": {
+              "v": 226,
+              "shown": "226",
+              "quote": "| a number into a channel and out again, in one task | 226 (226 to 232) | 125 (122 to 127) | 100 (97 to 100) |"
+            },
+            "embassy": {
+              "v": 125,
+              "shown": "125",
+              "quote": "| a number into a channel and out again, in one task | 226 (226 to 232) | 125 (122 to 127) | 100 (97 to 100) |"
+            }
+          },
+          "source": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final/table.md",
+          "run": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 59,
+              "shown": "59",
+              "quote": "| a number into a channel and out again, in one task | 298 (298 to 4,345) | 198 (198 to 479) | 59 (58 to 59) |"
+            },
+            "freertos": {
+              "v": 298,
+              "shown": "298",
+              "quote": "| a number into a channel and out again, in one task | 298 (298 to 4,345) | 198 (198 to 479) | 59 (58 to 59) |"
+            },
+            "embassy": {
+              "v": 198,
+              "shown": "198",
+              "quote": "| a number into a channel and out again, in one task | 298 (298 to 4,345) | 198 (198 to 479) | 59 (58 to 59) |"
+            }
+          },
+          "source": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 111,
+              "shown": "111",
+              "quote": "| a number into a channel and out again, in one task | 319 (319 to 325) | 213 (213 to 737) | 111 (111 to 113) |"
+            },
+            "freertos": {
+              "v": 319,
+              "shown": "319",
+              "quote": "| a number into a channel and out again, in one task | 319 (319 to 325) | 213 (213 to 737) | 111 (111 to 113) |"
+            },
+            "embassy": {
+              "v": 213,
+              "shown": "213",
+              "quote": "| a number into a channel and out again, in one task | 319 (319 to 325) | 213 (213 to 737) | 111 (111 to 113) |"
+            }
+          },
+          "source": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 82,
+              "shown": "82",
+              "quote": "| a number into a channel and out again, in one task | 461 (461 to 464) | 193 (193 to 201) | 82 (82 to 82) |"
+            },
+            "freertos": {
+              "v": 461,
+              "shown": "461",
+              "quote": "| a number into a channel and out again, in one task | 461 (461 to 464) | 193 (193 to 201) | 82 (82 to 82) |"
+            },
+            "embassy": {
+              "v": 193,
+              "shown": "193",
+              "quote": "| a number into a channel and out again, in one task | 461 (461 to 464) | 193 (193 to 201) | 82 (82 to 82) |"
+            }
+          },
+          "source": "stage4/results/20261214T003103Z-s3-tasks-c-O2-ck-O2-final/table.md",
+          "run": "stage4/results/20261214T003103Z-s3-tasks-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 102,
+              "shown": "102",
+              "quote": "| a number into a channel and out again, in one task | 462 (462 to 465) | 215 (215 to 217) | 102 (102 to 102) |"
+            },
+            "freertos": {
+              "v": 462,
+              "shown": "462",
+              "quote": "| a number into a channel and out again, in one task | 462 (462 to 465) | 215 (215 to 217) | 102 (102 to 102) |"
+            },
+            "embassy": {
+              "v": 215,
+              "shown": "215",
+              "quote": "| a number into a channel and out again, in one task | 462 (462 to 465) | 215 (215 to 217) | 102 (102 to 102) |"
+            }
+          },
+          "source": "stage4/results/20261214T003150Z-s3-tasks-c-Os-ck-Os-final/table.md",
+          "run": "stage4/results/20261214T003150Z-s3-tasks-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        }
+      ],
+      "caveat": "Embassy has no priorities among one executor's tasks, so each urgent task has an executor in an interrupt; on the S3 two of them share one. An Embassy task has no stack of its own. On the S3 clanker's firmware runs from RAM, the others mostly from flash through the cache."
+    },
+    {
+      "id": "tasks-from-a-handler-s-first-statement-to-the-task-it",
+      "title": "One core: from a handler's first statement to the task it wakes",
+      "metric": "processor cycles, median of 5 boots x 15 samples",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 186,
+              "shown": "186",
+              "quote": "| from a handler's first statement to the task it wakes | 351 (351 to 351) | 396 (223 to 396) | 186 (186 to 186) |"
+            },
+            "freertos": {
+              "v": 351,
+              "shown": "351",
+              "quote": "| from a handler's first statement to the task it wakes | 351 (351 to 351) | 396 (223 to 396) | 186 (186 to 186) |"
+            },
+            "embassy": {
+              "v": 396,
+              "shown": "396",
+              "quote": "| from a handler's first statement to the task it wakes | 351 (351 to 351) | 396 (223 to 396) | 186 (186 to 186) |"
+            }
+          },
+          "source": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final/table.md",
+          "run": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 199,
+              "shown": "199",
+              "quote": "| from a handler's first statement to the task it wakes | 332 (332 to 332) | 237 (237 to 237) | 199 (199 to 199) |"
+            },
+            "freertos": {
+              "v": 332,
+              "shown": "332",
+              "quote": "| from a handler's first statement to the task it wakes | 332 (332 to 332) | 237 (237 to 237) | 199 (199 to 199) |"
+            },
+            "embassy": {
+              "v": 237,
+              "shown": "237",
+              "quote": "| from a handler's first statement to the task it wakes | 332 (332 to 332) | 237 (237 to 237) | 199 (199 to 199) |"
+            }
+          },
+          "source": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final/table.md",
+          "run": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 161,
+              "shown": "161",
+              "quote": "| from a handler's first statement to the task it wakes | 356 (356 to 4,394) | 206 (206 to 315) | 161 (161 to 161) |"
+            },
+            "freertos": {
+              "v": 356,
+              "shown": "356",
+              "quote": "| from a handler's first statement to the task it wakes | 356 (356 to 4,394) | 206 (206 to 315) | 161 (161 to 161) |"
+            },
+            "embassy": {
+              "v": 206,
+              "shown": "206",
+              "quote": "| from a handler's first statement to the task it wakes | 356 (356 to 4,394) | 206 (206 to 315) | 161 (161 to 161) |"
+            }
+          },
+          "source": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 167,
+              "shown": "167",
+              "quote": "| from a handler's first statement to the task it wakes | 352 (352 to 5,592) | 250 (250 to 250) | 167 (167 to 167) |"
+            },
+            "freertos": {
+              "v": 352,
+              "shown": "352",
+              "quote": "| from a handler's first statement to the task it wakes | 352 (352 to 5,592) | 250 (250 to 250) | 167 (167 to 167) |"
+            },
+            "embassy": {
+              "v": 250,
+              "shown": "250",
+              "quote": "| from a handler's first statement to the task it wakes | 352 (352 to 5,592) | 250 (250 to 250) | 167 (167 to 167) |"
+            }
+          },
+          "source": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 305,
+              "shown": "305",
+              "quote": "| from a handler's first statement to the task it wakes | 345 | 305 | 376 | 322 |"
+            },
+            "freertos": {
+              "v": 691,
+              "shown": "691",
+              "quote": "| from a handler's first statement to the task it wakes | 691 (691 to 691) | 784 (784 to 784) | 310 (310 to 310) |"
+            },
+            "embassy": {
+              "v": 784,
+              "shown": "784",
+              "quote": "| from a handler's first statement to the task it wakes | 691 (691 to 691) | 784 (784 to 784) | 310 (310 to 310) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261211T033913Z-s3-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-11",
+          "note": "clanker's figure is from the later run after phase G step 30 (a task switch stores only the float and vector units a task uses), which the write-up says replaces the table's; FreeRTOS and Embassy are from the 2026-12-11 run."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 322,
+              "shown": "322",
+              "quote": "| from a handler's first statement to the task it wakes | 345 | 305 | 376 | 322 |"
+            },
+            "freertos": {
+              "v": 695,
+              "shown": "695",
+              "quote": "| from a handler's first statement to the task it wakes | 695 (695 to 695) | 875 (875 to 875) | 341 (341 to 341) |"
+            },
+            "embassy": {
+              "v": 875,
+              "shown": "875",
+              "quote": "| from a handler's first statement to the task it wakes | 695 (695 to 695) | 875 (875 to 875) | 341 (341 to 341) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261211T033959Z-s3-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-11",
+          "note": "clanker's figure is from the later run after phase G step 30 (a task switch stores only the float and vector units a task uses), which the write-up says replaces the table's; FreeRTOS and Embassy are from the 2026-12-11 run."
+        }
+      ],
+      "caveat": "Embassy has no priorities among one executor's tasks, so each urgent task has an executor in an interrupt; on the S3 two of them share one. An Embassy task has no stack of its own. On the S3 clanker's firmware runs from RAM, the others mostly from flash through the cache."
+    },
+    {
+      "id": "tasks-from-asking-for-the-interrupt-to-the-task-its-ha",
+      "title": "One core: from asking for the interrupt to the task its handler wakes",
+      "metric": "processor cycles, median of 5 boots x 15 samples",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "STM32H7, built for speed",
+          "board": "stm32h7",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 210,
+              "shown": "210",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 374 (374 to 374) | 420 (247 to 420) | 210 (210 to 210) |"
+            },
+            "freertos": {
+              "v": 374,
+              "shown": "374",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 374 (374 to 374) | 420 (247 to 420) | 210 (210 to 210) |"
+            },
+            "embassy": {
+              "v": 420,
+              "shown": "420",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 374 (374 to 374) | 420 (247 to 420) | 210 (210 to 210) |"
+            }
+          },
+          "source": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final/table.md",
+          "run": "stage4/results/20261214T002841Z-h7-tasks-c-O2-ck-O2-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "STM32H7, built for size",
+          "board": "stm32h7",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 222,
+              "shown": "222",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 355 (355 to 355) | 262 (262 to 262) | 222 (222 to 223) |"
+            },
+            "freertos": {
+              "v": 355,
+              "shown": "355",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 355 (355 to 355) | 262 (262 to 262) | 222 (222 to 223) |"
+            },
+            "embassy": {
+              "v": 262,
+              "shown": "262",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 355 (355 to 355) | 262 (262 to 262) | 222 (222 to 223) |"
+            }
+          },
+          "source": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final/table.md",
+          "run": "stage4/results/20261214T003015Z-h7-tasks-c-Os-ck-Os-final",
+          "as_of": "2026-12-14",
+          "note": ""
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 180,
+              "shown": "180",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 377 (377 to 4,415) | 228 (228 to 337) | 180 (180 to 180) |"
+            },
+            "freertos": {
+              "v": 377,
+              "shown": "377",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 377 (377 to 4,415) | 228 (228 to 337) | 180 (180 to 180) |"
+            },
+            "embassy": {
+              "v": 228,
+              "shown": "228",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 377 (377 to 4,415) | 228 (228 to 337) | 180 (180 to 180) |"
+            }
+          },
+          "source": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130211Z-pico-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 187,
+              "shown": "187",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 374 (374 to 5,863) | 270 (270 to 270) | 187 (187 to 187) |"
+            },
+            "freertos": {
+              "v": 374,
+              "shown": "374",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 374 (374 to 5,863) | 270 (270 to 270) | 187 (187 to 187) |"
+            },
+            "embassy": {
+              "v": 270,
+              "shown": "270",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 374 (374 to 5,863) | 270 (270 to 270) | 187 (187 to 187) |"
+            }
+          },
+          "source": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131630Z-pico-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 395,
+              "shown": "395",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 435 | 395 | 466 | 412 |"
+            },
+            "freertos": {
+              "v": 915,
+              "shown": "915",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 915 (915 to 915) | 1,159 (1,159 to 1,159) | 400 (400 to 400) |"
+            },
+            "embassy": {
+              "v": 1159,
+              "shown": "1,159",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 915 (915 to 915) | 1,159 (1,159 to 1,159) | 400 (400 to 400) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261211T033913Z-s3-tasks-c-O2-ck-O2",
+          "as_of": "2026-12-11",
+          "note": "clanker's figure is from the later run after phase G step 30 (a task switch stores only the float and vector units a task uses), which the write-up says replaces the table's; FreeRTOS and Embassy are from the 2026-12-11 run."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 412,
+              "shown": "412",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 435 | 395 | 466 | 412 |"
+            },
+            "freertos": {
+              "v": 920,
+              "shown": "920",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 920 (920 to 920) | 1,311 (1,311 to 1,311) | 431 (431 to 431) |"
+            },
+            "embassy": {
+              "v": 1311,
+              "shown": "1,311",
+              "quote": "| from asking for the interrupt to the task its handler wakes | 920 (920 to 920) | 1,311 (1,311 to 1,311) | 431 (431 to 431) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261211T033959Z-s3-tasks-c-Os-ck-Os",
+          "as_of": "2026-12-11",
+          "note": "clanker's figure is from the later run after phase G step 30 (a task switch stores only the float and vector units a task uses), which the write-up says replaces the table's; FreeRTOS and Embassy are from the 2026-12-11 run."
+        }
+      ],
+      "caveat": "Embassy has no priorities among one executor's tasks, so each urgent task has an executor in an interrupt; on the S3 two of them share one. An Embassy task has no stack of its own. On the S3 clanker's firmware runs from RAM, the others mostly from flash through the cache."
+    },
+    {
+      "id": "cores-a-signal-raised-for-a-more-urgent-task-of-the-sa",
+      "title": "Two cores: a signal raised for a more urgent task of the same core, and back",
+      "metric": "processor cycles, median of 5 boots x 15 samples",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 1013,
+              "shown": "1,013",
+              "quote": "| a signal raised for a more urgent task of the same core, and back | 4,726 (4,726 to 4,726) | 2,373 (2,119 to 2,963) | 1,013 (1,013 to 1,013) |"
+            },
+            "freertos": {
+              "v": 4726,
+              "shown": "4,726",
+              "quote": "| a signal raised for a more urgent task of the same core, and back | 4,726 (4,726 to 4,726) | 2,373 (2,119 to 2,963) | 1,013 (1,013 to 1,013) |"
+            },
+            "embassy": {
+              "v": 2373,
+              "shown": "2,373",
+              "quote": "| a signal raised for a more urgent task of the same core, and back | 4,726 (4,726 to 4,726) | 2,373 (2,119 to 2,963) | 1,013 (1,013 to 1,013) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261214T042140Z-s3-cores-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": "The S3's two tables are the runs of 2026-12-13; FreeRTOS's and Embassy's rows came out as on 2026-12-11."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 1033,
+              "shown": "1,033",
+              "quote": "| a signal raised for a more urgent task of the same core, and back | 4,787 (4,787 to 5,918) | 1,003 (1,003 to 1,003) | 1,033 (1,033 to 1,033) |"
+            },
+            "freertos": {
+              "v": 4787,
+              "shown": "4,787",
+              "quote": "| a signal raised for a more urgent task of the same core, and back | 4,787 (4,787 to 5,918) | 1,003 (1,003 to 1,003) | 1,033 (1,033 to 1,033) |"
+            },
+            "embassy": {
+              "v": 1003,
+              "shown": "1,003",
+              "quote": "| a signal raised for a more urgent task of the same core, and back | 4,787 (4,787 to 5,918) | 1,003 (1,003 to 1,003) | 1,033 (1,033 to 1,033) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261214T042227Z-s3-cores-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": "The S3's two tables are the runs of 2026-12-13; FreeRTOS's and Embassy's rows came out as on 2026-12-11."
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 461,
+              "shown": "461",
+              "quote": "| a signal raised for a more urgent task of the same core, and back | 3,302 (3,302 to 3,302) | 1,050 (1,048 to 1,485) | 461 (461 to 461) |"
+            },
+            "freertos": {
+              "v": 3302,
+              "shown": "3,302",
+              "quote": "| a signal raised for a more urgent task of the same core, and back | 3,302 (3,302 to 3,302) | 1,050 (1,048 to 1,485) | 461 (461 to 461) |"
+            },
+            "embassy": {
+              "v": 1050,
+              "shown": "1,050",
+              "quote": "| a signal raised for a more urgent task of the same core, and back | 3,302 (3,302 to 3,302) | 1,050 (1,048 to 1,485) | 461 (461 to 461) |"
+            }
+          },
+          "source": "stage4/results/20261212T130317Z-pico-cores-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130317Z-pico-cores-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 474,
+              "shown": "474",
+              "quote": "| a signal raised for a more urgent task of the same core, and back | 4,323 (4,323 to 4,323) | 410 (410 to 410) | 474 (474 to 474) |"
+            },
+            "freertos": {
+              "v": 4323,
+              "shown": "4,323",
+              "quote": "| a signal raised for a more urgent task of the same core, and back | 4,323 (4,323 to 4,323) | 410 (410 to 410) | 474 (474 to 474) |"
+            },
+            "embassy": {
+              "v": 410,
+              "shown": "410",
+              "quote": "| a signal raised for a more urgent task of the same core, and back | 4,323 (4,323 to 4,323) | 410 (410 to 410) | 474 (474 to 474) |"
+            }
+          },
+          "source": "stage4/results/20261212T131731Z-pico-cores-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131731Z-pico-cores-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        }
+      ],
+      "caveat": "The firmwares are not built alike: Embassy's second-core tasks on the Pico are on one executor with no priorities, on the S3 one is on an interrupt executor; FreeRTOS on the S3 is ESP-IDF's with its own tasks on both cores; clanker's S3 firmware runs from RAM, the others from flash."
+    },
+    {
+      "id": "cores-a-signal-raised-for-a-task-of-the-other-core-unt",
+      "title": "Two cores: a signal raised for a task of the other core: until this core sees that it ran",
+      "metric": "processor cycles, median of 5 boots x 15 samples",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 552,
+              "shown": "552",
+              "quote": "| a signal raised for a task of the other core: until this core sees that it ran | 2,300 (2,300 to 2,300) | 671 (671 to 671) | 552 (552 to 552) |"
+            },
+            "freertos": {
+              "v": 2300,
+              "shown": "2,300",
+              "quote": "| a signal raised for a task of the other core: until this core sees that it ran | 2,300 (2,300 to 2,300) | 671 (671 to 671) | 552 (552 to 552) |"
+            },
+            "embassy": {
+              "v": 671,
+              "shown": "671",
+              "quote": "| a signal raised for a task of the other core: until this core sees that it ran | 2,300 (2,300 to 2,300) | 671 (671 to 671) | 552 (552 to 552) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261214T042140Z-s3-cores-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": "The S3's two tables are the runs of 2026-12-13; FreeRTOS's and Embassy's rows came out as on 2026-12-11."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 588,
+              "shown": "588",
+              "quote": "| a signal raised for a task of the other core: until this core sees that it ran | 2,336 (2,336 to 2,336) | 751 (751 to 751) | 588 (588 to 588) |"
+            },
+            "freertos": {
+              "v": 2336,
+              "shown": "2,336",
+              "quote": "| a signal raised for a task of the other core: until this core sees that it ran | 2,336 (2,336 to 2,336) | 751 (751 to 751) | 588 (588 to 588) |"
+            },
+            "embassy": {
+              "v": 751,
+              "shown": "751",
+              "quote": "| a signal raised for a task of the other core: until this core sees that it ran | 2,336 (2,336 to 2,336) | 751 (751 to 751) | 588 (588 to 588) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261214T042227Z-s3-cores-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": "The S3's two tables are the runs of 2026-12-13; FreeRTOS's and Embassy's rows came out as on 2026-12-11."
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 287,
+              "shown": "287",
+              "quote": "| a signal raised for a task of the other core: until this core sees that it ran | 1,015 (1,014 to 1,015) | 178 (164 to 626) | 287 (287 to 287) |"
+            },
+            "freertos": {
+              "v": 1015,
+              "shown": "1,015",
+              "quote": "| a signal raised for a task of the other core: until this core sees that it ran | 1,015 (1,014 to 1,015) | 178 (164 to 626) | 287 (287 to 287) |"
+            },
+            "embassy": {
+              "v": 178,
+              "shown": "178",
+              "quote": "| a signal raised for a task of the other core: until this core sees that it ran | 1,015 (1,014 to 1,015) | 178 (164 to 626) | 287 (287 to 287) |"
+            }
+          },
+          "source": "stage4/results/20261212T130317Z-pico-cores-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130317Z-pico-cores-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 286,
+              "shown": "286",
+              "quote": "| a signal raised for a task of the other core: until this core sees that it ran | 1,215 (1,215 to 1,215) | 206 (203 to 206) | 286 (286 to 286) |"
+            },
+            "freertos": {
+              "v": 1215,
+              "shown": "1,215",
+              "quote": "| a signal raised for a task of the other core: until this core sees that it ran | 1,215 (1,215 to 1,215) | 206 (203 to 206) | 286 (286 to 286) |"
+            },
+            "embassy": {
+              "v": 206,
+              "shown": "206",
+              "quote": "| a signal raised for a task of the other core: until this core sees that it ran | 1,215 (1,215 to 1,215) | 206 (203 to 206) | 286 (286 to 286) |"
+            }
+          },
+          "source": "stage4/results/20261212T131731Z-pico-cores-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131731Z-pico-cores-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        }
+      ],
+      "caveat": "The firmwares are not built alike: Embassy's second-core tasks on the Pico are on one executor with no priorities, on the S3 one is on an interrupt executor; FreeRTOS on the S3 is ESP-IDF's with its own tasks on both cores; clanker's S3 firmware runs from RAM, the others from flash."
+    },
+    {
+      "id": "cores-a-number-sent-to-a-task-of-the-other-core-until",
+      "title": "Two cores: a number sent to a task of the other core: until its answer is here",
+      "metric": "processor cycles, median of 5 boots x 15 samples",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 1251,
+              "shown": "1,251",
+              "quote": "| a number sent to a task of the other core: until its answer is here | 3,745 (3,588 to 3,748) | 4,102 (4,048 to 4,132) | 1,251 (1,251 to 1,251) |"
+            },
+            "freertos": {
+              "v": 3745,
+              "shown": "3,745",
+              "quote": "| a number sent to a task of the other core: until its answer is here | 3,745 (3,588 to 3,748) | 4,102 (4,048 to 4,132) | 1,251 (1,251 to 1,251) |"
+            },
+            "embassy": {
+              "v": 4102,
+              "shown": "4,102",
+              "quote": "| a number sent to a task of the other core: until its answer is here | 3,745 (3,588 to 3,748) | 4,102 (4,048 to 4,132) | 1,251 (1,251 to 1,251) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261214T042140Z-s3-cores-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": "The S3's two tables are the runs of 2026-12-13; FreeRTOS's and Embassy's rows came out as on 2026-12-11."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 1337,
+              "shown": "1,337",
+              "quote": "| a number sent to a task of the other core: until its answer is here | 3,748 (3,748 to 3,775) | 4,443 (4,411 to 4,495) | 1,337 (1,337 to 1,337) |"
+            },
+            "freertos": {
+              "v": 3748,
+              "shown": "3,748",
+              "quote": "| a number sent to a task of the other core: until its answer is here | 3,748 (3,748 to 3,775) | 4,443 (4,411 to 4,495) | 1,337 (1,337 to 1,337) |"
+            },
+            "embassy": {
+              "v": 4443,
+              "shown": "4,443",
+              "quote": "| a number sent to a task of the other core: until its answer is here | 3,748 (3,748 to 3,775) | 4,443 (4,411 to 4,495) | 1,337 (1,337 to 1,337) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261214T042227Z-s3-cores-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": "The S3's two tables are the runs of 2026-12-13; FreeRTOS's and Embassy's rows came out as on 2026-12-11."
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 762,
+              "shown": "762",
+              "quote": "| a number sent to a task of the other core: until its answer is here | 5,710 (4,329 to 18,400) | 591 (576 to 984) | 762 (760 to 763) |"
+            },
+            "freertos": {
+              "v": 5710,
+              "shown": "5,710",
+              "quote": "| a number sent to a task of the other core: until its answer is here | 5,710 (4,329 to 18,400) | 591 (576 to 984) | 762 (760 to 763) |"
+            },
+            "embassy": {
+              "v": 591,
+              "shown": "591",
+              "quote": "| a number sent to a task of the other core: until its answer is here | 5,710 (4,329 to 18,400) | 591 (576 to 984) | 762 (760 to 763) |"
+            }
+          },
+          "source": "stage4/results/20261212T130317Z-pico-cores-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130317Z-pico-cores-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 811,
+              "shown": "811",
+              "quote": "| a number sent to a task of the other core: until its answer is here | 7,676 (5,584 to 20,267) | 572 (562 to 574) | 811 (810 to 813) |"
+            },
+            "freertos": {
+              "v": 7676,
+              "shown": "7,676",
+              "quote": "| a number sent to a task of the other core: until its answer is here | 7,676 (5,584 to 20,267) | 572 (562 to 574) | 811 (810 to 813) |"
+            },
+            "embassy": {
+              "v": 572,
+              "shown": "572",
+              "quote": "| a number sent to a task of the other core: until its answer is here | 7,676 (5,584 to 20,267) | 572 (562 to 574) | 811 (810 to 813) |"
+            }
+          },
+          "source": "stage4/results/20261212T131731Z-pico-cores-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131731Z-pico-cores-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        }
+      ],
+      "caveat": "The firmwares are not built alike: Embassy's second-core tasks on the Pico are on one executor with no priorities, on the S3 one is on an interrupt executor; FreeRTOS on the S3 is ESP-IDF's with its own tasks on both cores; clanker's S3 firmware runs from RAM, the others from flash."
+    },
+    {
+      "id": "cores-a-number-into-a-channel-and-out-again-in-one-tas",
+      "title": "Two cores: a number into a channel and out again, in one task",
+      "metric": "processor cycles, median of 5 boots x 15 samples",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 163,
+              "shown": "163",
+              "quote": "| a number into a channel and out again, in one task | 710 (710 to 713) | 191 (191 to 199) | 163 (163 to 163) |"
+            },
+            "freertos": {
+              "v": 710,
+              "shown": "710",
+              "quote": "| a number into a channel and out again, in one task | 710 (710 to 713) | 191 (191 to 199) | 163 (163 to 163) |"
+            },
+            "embassy": {
+              "v": 191,
+              "shown": "191",
+              "quote": "| a number into a channel and out again, in one task | 710 (710 to 713) | 191 (191 to 199) | 163 (163 to 163) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261214T042140Z-s3-cores-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": "The S3's two tables are the runs of 2026-12-13; FreeRTOS's and Embassy's rows came out as on 2026-12-11."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 158,
+              "shown": "158",
+              "quote": "| a number into a channel and out again, in one task | 710 (710 to 713) | 215 (215 to 217) | 158 (158 to 158) |"
+            },
+            "freertos": {
+              "v": 710,
+              "shown": "710",
+              "quote": "| a number into a channel and out again, in one task | 710 (710 to 713) | 215 (215 to 217) | 158 (158 to 158) |"
+            },
+            "embassy": {
+              "v": 215,
+              "shown": "215",
+              "quote": "| a number into a channel and out again, in one task | 710 (710 to 713) | 215 (215 to 217) | 158 (158 to 158) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261214T042227Z-s3-cores-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": "The S3's two tables are the runs of 2026-12-13; FreeRTOS's and Embassy's rows came out as on 2026-12-11."
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 177,
+              "shown": "177",
+              "quote": "| a number into a channel and out again, in one task | 602 (598 to 3,895) | 214 (213 to 321) | 177 (177 to 178) |"
+            },
+            "freertos": {
+              "v": 602,
+              "shown": "602",
+              "quote": "| a number into a channel and out again, in one task | 602 (598 to 3,895) | 214 (213 to 321) | 177 (177 to 178) |"
+            },
+            "embassy": {
+              "v": 214,
+              "shown": "214",
+              "quote": "| a number into a channel and out again, in one task | 602 (598 to 3,895) | 214 (213 to 321) | 177 (177 to 178) |"
+            }
+          },
+          "source": "stage4/results/20261212T130317Z-pico-cores-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130317Z-pico-cores-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 169,
+              "shown": "169",
+              "quote": "| a number into a channel and out again, in one task | 755 (750 to 4,119) | 236 (236 to 237) | 169 (169 to 170) |"
+            },
+            "freertos": {
+              "v": 755,
+              "shown": "755",
+              "quote": "| a number into a channel and out again, in one task | 755 (750 to 4,119) | 236 (236 to 237) | 169 (169 to 170) |"
+            },
+            "embassy": {
+              "v": 236,
+              "shown": "236",
+              "quote": "| a number into a channel and out again, in one task | 755 (750 to 4,119) | 236 (236 to 237) | 169 (169 to 170) |"
+            }
+          },
+          "source": "stage4/results/20261212T131731Z-pico-cores-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131731Z-pico-cores-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        }
+      ],
+      "caveat": "The firmwares are not built alike: Embassy's second-core tasks on the Pico are on one executor with no priorities, on the S3 one is on an interrupt executor; FreeRTOS on the S3 is ESP-IDF's with its own tasks on both cores; clanker's S3 firmware runs from RAM, the others from flash."
+    },
+    {
+      "id": "cores-interrupts-off-and-the-lock-between-the-cores-a",
+      "title": "Two cores: interrupts off and the lock between the cores, a hundred times",
+      "metric": "processor cycles, median of 5 boots x 15 samples",
+      "unit": "cycles",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 3106,
+              "shown": "3,106",
+              "quote": "| interrupts off and the lock between the cores, a hundred times | 18,501 (18,501 to 19,945) | 3,708 (3,708 to 3,709) | 3,106 (3,106 to 3,106) |"
+            },
+            "freertos": {
+              "v": 18501,
+              "shown": "18,501",
+              "quote": "| interrupts off and the lock between the cores, a hundred times | 18,501 (18,501 to 19,945) | 3,708 (3,708 to 3,709) | 3,106 (3,106 to 3,106) |"
+            },
+            "embassy": {
+              "v": 3708,
+              "shown": "3,708",
+              "quote": "| interrupts off and the lock between the cores, a hundred times | 18,501 (18,501 to 19,945) | 3,708 (3,708 to 3,709) | 3,106 (3,106 to 3,106) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261214T042140Z-s3-cores-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": "The S3's two tables are the runs of 2026-12-13; FreeRTOS's and Embassy's rows came out as on 2026-12-11."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 3198,
+              "shown": "3,198",
+              "quote": "| interrupts off and the lock between the cores, a hundred times | 19,399 (19,399 to 20,808) | 5,101 (5,101 to 5,101) | 3,198 (3,198 to 3,198) |"
+            },
+            "freertos": {
+              "v": 19399,
+              "shown": "19,399",
+              "quote": "| interrupts off and the lock between the cores, a hundred times | 19,399 (19,399 to 20,808) | 5,101 (5,101 to 5,101) | 3,198 (3,198 to 3,198) |"
+            },
+            "embassy": {
+              "v": 5101,
+              "shown": "5,101",
+              "quote": "| interrupts off and the lock between the cores, a hundred times | 19,399 (19,399 to 20,808) | 5,101 (5,101 to 5,101) | 3,198 (3,198 to 3,198) |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261214T042227Z-s3-cores-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": "The S3's two tables are the runs of 2026-12-13; FreeRTOS's and Embassy's rows came out as on 2026-12-11."
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 2307,
+              "shown": "2,307",
+              "quote": "| interrupts off and the lock between the cores, a hundred times | 20,601 (20,601 to 25,128) | 3,007 (3,005 to 3,121) | 2,307 (2,307 to 2,307) |"
+            },
+            "freertos": {
+              "v": 20601,
+              "shown": "20,601",
+              "quote": "| interrupts off and the lock between the cores, a hundred times | 20,601 (20,601 to 25,128) | 3,007 (3,005 to 3,121) | 2,307 (2,307 to 2,307) |"
+            },
+            "embassy": {
+              "v": 3007,
+              "shown": "3,007",
+              "quote": "| interrupts off and the lock between the cores, a hundred times | 20,601 (20,601 to 25,128) | 3,007 (3,005 to 3,121) | 2,307 (2,307 to 2,307) |"
+            }
+          },
+          "source": "stage4/results/20261212T130317Z-pico-cores-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130317Z-pico-cores-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 2203,
+              "shown": "2,203",
+              "quote": "| interrupts off and the lock between the cores, a hundred times | 28,100 (28,100 to 37,151) | 4,702 (4,702 to 4,704) | 2,203 (2,203 to 2,203) |"
+            },
+            "freertos": {
+              "v": 28100,
+              "shown": "28,100",
+              "quote": "| interrupts off and the lock between the cores, a hundred times | 28,100 (28,100 to 37,151) | 4,702 (4,702 to 4,704) | 2,203 (2,203 to 2,203) |"
+            },
+            "embassy": {
+              "v": 4702,
+              "shown": "4,702",
+              "quote": "| interrupts off and the lock between the cores, a hundred times | 28,100 (28,100 to 37,151) | 4,702 (4,702 to 4,704) | 2,203 (2,203 to 2,203) |"
+            }
+          },
+          "source": "stage4/results/20261212T131731Z-pico-cores-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131731Z-pico-cores-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        }
+      ],
+      "caveat": "The firmwares are not built alike: Embassy's second-core tasks on the Pico are on one executor with no priorities, on the S3 one is on an interrupt executor; FreeRTOS on the S3 is ESP-IDF's with its own tasks on both cores; clanker's S3 firmware runs from RAM, the others from flash."
+    },
+    {
+      "id": "cores-the-firmware-bytes-of-flash",
+      "title": "Two cores: the firmware, bytes of flash",
+      "metric": "bytes of flash",
+      "unit": "bytes",
+      "better": "lower",
+      "sides": [
+        {
+          "key": "clanker",
+          "name": "clanker",
+          "kind": "clanker"
+        },
+        {
+          "key": "freertos",
+          "name": "C on FreeRTOS",
+          "kind": "lib"
+        },
+        {
+          "key": "embassy",
+          "name": "Rust on Embassy",
+          "kind": "rust"
+        }
+      ],
+      "rows": [
+        {
+          "label": "ESP32-S3, built for speed",
+          "board": "esp32s3",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 11504,
+              "shown": "11,504",
+              "quote": "| the firmware, bytes of flash | 173,440 | 116,208 | 11,504 |"
+            },
+            "freertos": {
+              "v": 173440,
+              "shown": "173,440",
+              "quote": "| the firmware, bytes of flash | 173,440 | 116,208 | 11,504 |"
+            },
+            "embassy": {
+              "v": 116208,
+              "shown": "116,208",
+              "quote": "| the firmware, bytes of flash | 173,440 | 116,208 | 11,504 |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261214T042140Z-s3-cores-c-O2-ck-O2-fixed",
+          "as_of": "2026-12-13",
+          "note": "The S3's two tables are the runs of 2026-12-13; FreeRTOS's and Embassy's rows came out as on 2026-12-11."
+        },
+        {
+          "label": "ESP32-S3, built for size",
+          "board": "esp32s3",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 9072,
+              "shown": "9,072",
+              "quote": "| the firmware, bytes of flash | 160,704 | 99,568 | 9,072 |"
+            },
+            "freertos": {
+              "v": 160704,
+              "shown": "160,704",
+              "quote": "| the firmware, bytes of flash | 160,704 | 99,568 | 9,072 |"
+            },
+            "embassy": {
+              "v": 99568,
+              "shown": "99,568",
+              "quote": "| the firmware, bytes of flash | 160,704 | 99,568 | 9,072 |"
+            }
+          },
+          "source": "stage4/README.md",
+          "run": "stage4/results/20261214T042227Z-s3-cores-c-Os-ck-Os-fixed",
+          "as_of": "2026-12-13",
+          "note": "The S3's two tables are the runs of 2026-12-13; FreeRTOS's and Embassy's rows came out as on 2026-12-11."
+        },
+        {
+          "label": "Pico 2 W, built for speed",
+          "board": "rp2350",
+          "opt": "speed",
+          "values": {
+            "clanker": {
+              "v": 14562,
+              "shown": "14,562",
+              "quote": "| the firmware | 45,076 | 48,160 | 14,562 |"
+            },
+            "freertos": {
+              "v": 45076,
+              "shown": "45,076",
+              "quote": "| the firmware | 45,076 | 48,160 | 14,562 |"
+            },
+            "embassy": {
+              "v": 48160,
+              "shown": "48,160",
+              "quote": "| the firmware | 45,076 | 48,160 | 14,562 |"
+            }
+          },
+          "source": "stage4/results/20261212T130317Z-pico-cores-c-O2-ck-O2/table.md",
+          "run": "stage4/results/20261212T130317Z-pico-cores-c-O2-ck-O2",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        },
+        {
+          "label": "Pico 2 W, built for size",
+          "board": "rp2350",
+          "opt": "size",
+          "values": {
+            "clanker": {
+              "v": 7942,
+              "shown": "7,942",
+              "quote": "| the firmware | 39,744 | 27,700 | 7,942 |"
+            },
+            "freertos": {
+              "v": 39744,
+              "shown": "39,744",
+              "quote": "| the firmware | 39,744 | 27,700 | 7,942 |"
+            },
+            "embassy": {
+              "v": 27700,
+              "shown": "27,700",
+              "quote": "| the firmware | 39,744 | 27,700 | 7,942 |"
+            }
+          },
+          "source": "stage4/results/20261212T131731Z-pico-cores-c-Os-ck-Os/table.md",
+          "run": "stage4/results/20261212T131731Z-pico-cores-c-Os-ck-Os",
+          "as_of": "2026-12-12",
+          "note": "clanker and FreeRTOS run from RAM, Embassy from flash."
+        }
+      ],
+      "caveat": "The firmwares are not built alike: Embassy's second-core tasks on the Pico are on one executor with no priorities, on the S3 one is on an interrupt executor; FreeRTOS on the S3 is ESP-IDF's with its own tasks on both cores; clanker's S3 firmware runs from RAM, the others from flash."
+    }
+  ]
+}

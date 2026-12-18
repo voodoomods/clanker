@@ -1,0 +1,188 @@
+// SNTP: the time of day from a time server, as RFC 4330's simple client
+// asks NTP for it. Part of the network library (net.clank); a program that
+// uses it adds this file.
+//
+//     Sntp.Start(server, 3600);           // an address: Net.DnsAsk("pool.ntp.org") finds one
+//     while (true) {
+//         Net.Poll(ms);
+//         Sntp.Poll();
+//         if (Sntp.Now(out uint seconds, out uint ms)) ...   // since 1970, UTC
+//     }
+//     Sntp.Date(seconds, out int year, out int month, out int day, ...);
+//
+// It asks at once, again after 1, 2, 4 and up to 64 seconds while nobody
+// answers, and every `everySeconds` once somebody has. The time is the
+// server's when its answer left, plus half the round trip less the
+// server's own time on it, and goes on from there with the milliseconds
+// Net.Poll is told. An answer counts only if it comes from the server
+// asked, to the question asked (it carries the number this host put in
+// its question), from a server that knows the time (not "unsynchronised",
+// not a "kiss of death").
+//
+// Seconds since 1970 in a uint last until 2106; NTP's own count wraps in
+// 2036, which this takes into account.
+
+namespace Sntp;
+
+const uint Port = 123;
+const uint From1900 = 2208988800;   // seconds from 1900 (NTP's start) to 1970
+
+static uint server;
+static int sock = -1;
+static uint every;                  // ms between answers
+static uint nextAt;
+static uint tries;
+static bool asking;
+static uint askedAt;
+static uint nonceHigh;              // what the question carries, and an answer must too
+static uint nonceLow;
+
+static bool synced;
+static uint baseSeconds;            // the time when Net.now was baseAt
+static uint baseMs;
+static uint baseAt;
+static uint roundTrip;              // ms, as last measured
+static uint stratum;                // the server's: 1 has a clock of its own, 2 asks one that has...
+static uint answers;
+
+// Starts asking `timeServer` (port 123) for the time: now, and every
+// `everySeconds` (16 at least) once it has answered. False: there is no
+// UDP socket free.
+static bool Start(uint timeServer, uint everySeconds) {
+    if (sock < 0) {
+        sock = Net.UdpOpen(0);
+        if (sock < 0) return false;
+    }
+    server = timeServer;
+    if (everySeconds < 16) everySeconds = 16;
+    // At most 2,000,000 s: Net.Due compares times that wrap at 2^32 ms, and
+    // takes anything 2^31 ms or more ahead for past (it would ask at once).
+    if (everySeconds > 2000000) everySeconds = 2000000;
+    every = everySeconds * 1000;
+    tries = 0;
+    asking = false;
+    nextAt = Net.now;
+    Ask();
+    return true;
+}
+
+// Stops asking; the time it has goes on.
+static void Stop() {
+    int s = sock;
+    if (s >= 0 && s < Net.UdpSockets) Net.UdpClose(s);
+    sock = -1;
+    asking = false;
+}
+
+static void Poll() {
+    int s = sock;
+    if (s < 0 || s >= Net.UdpSockets) return;
+    byte[68] b;
+    while (Net.UdpReceive(s, ref b, out int count, out uint from, out uint fromPort)) {
+        if (from == server && fromPort == Port) Take(b, count);
+    }
+    Fold();
+    if (Net.Due(nextAt)) Ask();
+}
+
+// The time since the last answer folded into the base once a day: Net.now
+// wraps after 49.7 days, and a server that stops answering would otherwise
+// send the clock back by that much.
+static void Fold() {
+    uint since = Net.now - baseAt;
+    if (!synced || since < 86400000) return;
+    uint total = baseMs + since;
+    baseSeconds += total / 1000;
+    baseMs = total % 1000;
+    baseAt = Net.now;
+}
+
+static void Ask() {
+    int s = sock;
+    if (s < 0 || s >= Net.UdpSockets) return;
+    byte[48] q;
+    q[0] = 0x23;                    // leap indicator 0, version 4, a client asking
+    nonceHigh = Net.Random();
+    nonceLow = Net.Random();
+    Net.Put32(ref q, 40, nonceHigh);
+    Net.Put32(ref q, 44, nonceLow);
+    if (!Net.UdpSend(s, server, Port, q, 48)) {
+        nextAt = Net.now + 100;     // no address yet, or the link address is being asked for
+        return;
+    }
+    asking = true;
+    askedAt = Net.now;
+    nextAt = Net.now + ((uint)1000 << (tries < 6 ? tries : 6));
+    tries++;
+}
+
+// Milliseconds of an NTP fraction of a second, the nearest: 0 to 1,000.
+static uint Ms(uint fraction) {
+    return (uint)(((ulong)fraction * 1000 + 0x80000000) >> 32);
+}
+
+static void Take(in byte[] b, int count) {
+    if (!asking || count < 48 || b.Length < 48) return;
+    uint first = b[0];
+    if ((first & 7) != 4 || Net.Get32(b, 24) != nonceHigh || Net.Get32(b, 28) != nonceLow) return;
+    asking = false;
+    uint leap = first >> 6;
+    uint level = b[1];
+    uint sent = Net.Get32(b, 40);
+    if (level == 0 || level > 15 || leap == 3 || sent == 0) return;     // it can't say: asked again later
+    // The round trip, less the time between the question's arrival and the answer's leaving.
+    uint got = Net.Get32(b, 32);
+    // In long: seconds times 1,000 overflow an int past 24 days. A server
+    // that says it held the question for less than nothing, or for longer
+    // than the whole round trip, is wrong about its clock: not taken.
+    long held = (long)(int)(sent - got) * 1000 + (long)Ms(Net.Get32(b, 44)) - (long)Ms(Net.Get32(b, 36));
+    long elapsed = (long)(Net.now - askedAt);
+    if (held < 0 || held > elapsed) return;
+    int trip = (int)(elapsed - held);
+    uint ms = Ms(Net.Get32(b, 44)) + (uint)trip / 2;
+    baseSeconds = sent - From1900 + ms / 1000;  // wraps as NTP's count does: right after 2036 too
+    baseMs = ms % 1000;
+    baseAt = Net.now;
+    roundTrip = (uint)trip;
+    stratum = level;
+    synced = true;
+    answers++;
+    tries = 0;
+    nextAt = Net.now + every;
+}
+
+// The time: seconds since 1970 began (UTC), and milliseconds. False: no
+// server has answered yet.
+static bool Now(out uint seconds, out uint ms) {
+    seconds = 0;
+    ms = 0;
+    if (!synced) return false;
+    Fold();
+    uint total = baseMs + (Net.now - baseAt);
+    seconds = baseSeconds + total / 1000;
+    ms = total % 1000;
+    return true;
+}
+
+// Seconds since 1970 as the calendar has them, in UTC: year, month (1 to
+// 12), day (1 to 31), hour, minute, second, and the day of the week (0 is
+// Sunday).
+static void Date(uint seconds, out int year, out int month, out int day,
+                 out int hour, out int minute, out int second, out int weekday) {
+    int days = (int)(seconds / 86400);
+    int rest = (int)(seconds % 86400);
+    hour = rest / 3600;
+    minute = rest / 60 % 60;
+    second = rest % 60;
+    weekday = (days + 4) % 7;       // 1 January 1970 was a Thursday
+    // Days to a date, counted from 1 March 2000 in 400-year eras (Howard Hinnant's way).
+    int z = days - 11017;
+    int era = (z >= 0 ? z : z - 146096) / 146097;
+    int doe = z - era * 146097;                                         // 0 to 146,096
+    int yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;     // 0 to 399
+    int doy = doe - (365 * yoe + yoe / 4 - yoe / 100);                   // 0 to 365, from 1 March
+    int mp = (5 * doy + 2) / 153;                                       // 0 is March
+    day = doy - (153 * mp + 2) / 5 + 1;
+    month = mp < 10 ? mp + 3 : mp - 9;
+    year = 2000 + yoe + era * 400 + (month <= 2 ? 1 : 0);
+}

@@ -1,0 +1,97 @@
+// The CANBed Dual's two CAN buses, through the board's second chip: a GD32
+// with the firmware Longan ships in it, which the RP2040 asks over I2C at
+// address 0x41. What is sent, and in what order, is Longan's Arduino
+// library's (CANBedDual_Arduino_Lib, canbed_dual.cpp, MIT License): a
+// command byte with what belongs to it, a stop, and then the read, if the
+// command has an answer. A read with no command before it is never sent:
+// the GD32 holds the clock low from then on, until the board's power has
+// been off. Frames of 8 bytes at most: no CAN FD, and one filter that lets
+// everything through.
+//
+//     I2cPins(I2C1, CanScl, CanSda); I2cOn(I2C1, 100000);
+//     CanBed.On(I2C1, 0, 500000);
+//     CanBed.Send(I2C1, 0, 0x123, data, 8);
+//     int count = CanBed.Take(I2C1, 0, out id, ref data);
+
+namespace CanBed;
+
+const int Address = 0x41;
+const uint Long = 0x80000000;       // in an id: it has 29 bits, not 11
+
+static byte[49] setup;
+static byte[17] going;
+static byte[1] ask;
+static byte[1] one;
+static byte[8] eight;
+
+// A bus's command: the second bus's are the first's and 16.
+static byte Command(int bus, int command) {
+    return (byte)(bus == 0 ? command : command + 16);
+}
+
+static void Big(ref byte[] into, int at, uint value)
+    requires 0 <= at && at + 4 <= into.Length
+{
+    into[at] = (byte)(value >> 24);
+    into[at + 1] = (byte)(value >> 16);
+    into[at + 2] = (byte)(value >> 8);
+    into[at + 3] = (byte)value;
+}
+
+// A bus (0 or 1) on, at hz bits a second, hearing every frame. False if
+// the GD32 didn't take it. It wants ten milliseconds after, which this
+// waits.
+static bool On(I2c wires, int bus, uint hz) {
+    for (int i = 0; i < setup.Length; i++) setup[i] = 0;
+    setup[0] = Command(bus, 0x09);
+    Big(ref setup, 1, hz);
+    Big(ref setup, 5, 1000000);     // CAN FD's second speed, which no frame here uses
+    setup[9] = 1;                   // the first of four filters: on, its mask 0
+    bool taken = I2cWrite(wires, Address, setup);
+    DelayMs(10);
+    return taken;
+}
+
+// Gives a frame to be sent: count bytes of data (0 to 8) under an id of 11
+// bits, or of 29 with Long added. False if the GD32 didn't take it; whether
+// the frame went out on the bus it doesn't say.
+static bool Send(I2c wires, int bus, uint id, in byte[] data, int count)
+    requires 0 <= count && count <= 8 && count <= data.Length
+{
+    going[0] = Command(bus, 0x05);
+    Big(ref going, 1, id & 0x1FFFFFFF);
+    going[5] = 0;                               // a frame of data, not a request for one
+    going[6] = (byte)((id & Long) != 0 ? 1 : 0);
+    going[7] = 0;                               // not CAN FD
+    going[8] = (byte)count;
+    for (int i = 0; i < 8; i++) going[9 + i] = (byte)(i < count ? data[i] : 0);
+    return I2cWrite(wires, Address, going);
+}
+
+// How many frames the bus has waiting; -1 if the GD32 didn't answer.
+static int Waiting(I2c wires, int bus) {
+    ask[0] = Command(bus, 0x04);
+    if (!I2cWrite(wires, Address, ask)) return -1;
+    if (!I2cRead(wires, Address, ref one)) return -1;
+    return one[0];
+}
+
+// The oldest frame that arrived: its id (with Long if it has 29 bits), its
+// data into the array, and how many bytes it has. -1 if none waits or the
+// GD32 didn't answer.
+static int Take(I2c wires, int bus, out uint id, ref byte[] data) {
+    id = 0;
+    if (Waiting(wires, bus) <= 0) return -1;
+    ask[0] = Command(bus, 0x06);
+    if (!I2cWrite(wires, Address, ask)) return -1;
+    if (!I2cRead(wires, Address, ref eight)) return -1;
+    id = (uint)eight[0] << 24 | (uint)eight[1] << 16 | (uint)eight[2] << 8 | eight[3];
+    if (eight[4] != 0) id |= Long;
+    int count = eight[7];
+    if (count > 8) count = 8;
+    ask[0] = Command(bus, 0x07);
+    if (!I2cWrite(wires, Address, ask)) return -1;
+    if (!I2cRead(wires, Address, ref eight)) return -1;
+    for (int i = 0; i < count && i < data.Length; i++) data[i] = eight[i];
+    return count;
+}

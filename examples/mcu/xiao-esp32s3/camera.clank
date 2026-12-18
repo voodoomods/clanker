@@ -1,0 +1,162 @@
+// The camera: frames from the XIAO's OV3660 into the PSRAM, and what can
+// be said of each without sending it anywhere: its size, a checksum, its
+// average colour, and how many frames a second the camera sends.
+//
+//     clanker build examples/mcu/xiao-esp32s3/camera.clank clanker/lib/parts/ov3660/ov3660.clank --board xiao-esp32s3-sense --elf camera.elf
+//
+// Two libraries: the chip's camera port, which is in every S3 firmware
+// (clanker/lib/chips/esp32s3/camera.clank), and the OV3660's, which is
+// named on the build line (clanker/lib/parts/ov3660/). The camera is on
+// the Sense's board; its pins are Seeed's. CameraOn gives the camera its
+// 20 MHz clock and takes in its pixel clock, its line and frame signals
+// and its eight data lines. The camera's settings go over I2C: Ov3660.Id
+// asks which sensor answers, and Ov3660.Start sets it up as ESP-IDF's
+// driver does, here for 240x240 pixels of RGB565, two bytes a pixel,
+// high byte first.
+//
+// The pixels go straight into the frame by DMA. CameraList tells the DMA
+// where the frame is, in items of a size the frame is a whole number of.
+// A frame starts and ends at the camera's VSYNC, which is the port's
+// interrupt: OnVsync starts the DMA at one when Main has asked for a
+// frame, and stops it at the next, so the frame is whole. Each step is a
+// member of an enum, and the handler's `switch` moves from one to the
+// next. Main sleeps in an `atomic` block until the frame is there.
+// CameraFresh drops the data cache's copy of the frame's bytes, before
+// the DMA writes them and before the program reads them, so the program
+// reads what the DMA wrote.
+//
+// The camera sends frames at its own pace, which the light changes: the
+// handler counts every VSYNC, and Main works the rate out from them.
+// The benchmark measured 25.0 frames a second at this size. A frame
+// taken waits for a VSYNC to start, so it takes up to two of the
+// camera's frames.
+//
+// With Bars true the sensor sends its colour bars, standing still,
+// instead of the picture: then every frame is the same bytes, and so is
+// the checksum. Nothing of the picture leaves the board.
+
+const bool Bars = false;
+const int Width = 240;
+const int Height = 240;
+const int Bytes = Width * Height * 2;
+
+// The camera's pins on the XIAO ESP32-S3 Sense.
+const int Xclk = 10;
+const int Pclk = 13;
+const int Vsync = 38;
+const int Href = 47;
+const int Sioc = 39;                // the camera's I2C clock
+const int Siod = 40;                // and data
+static byte[8] dataPins = { 15, 17, 18, 16, 14, 12, 11, 48 };     // D0 to D7
+
+[External] static byte[Bytes] frame;
+static uint[64 * 3] list;           // the DMA's list: three words an item
+static uint listAt;
+static uint item;
+
+enum Grab { Idle, Asked, Taking, Taken }
+
+static Grab grab;
+static uint vsyncs;
+
+[Interrupt(IrqCamera)]
+void OnVsync() {
+    if (!CameraVsync()) return;
+    vsyncs++;
+    switch (grab) {
+        case Grab.Asked:
+            CameraStart(0, listAt, item);
+            grab = Grab.Taking;
+        case Grab.Taking:
+            CameraStop(0);
+            grab = Grab.Taken;
+        default:
+    }
+}
+
+// One frame into `frame`; how many bytes the DMA wrote.
+static uint Take() {
+    CameraRearm(ref list);
+    CameraFresh(frame.Address, (uint)Bytes);
+    atomic { grab = Grab.Asked; }
+    atomic {
+        while (grab != Grab.Taken) Wait();
+    }
+    grab = Grab.Idle;
+    CameraFresh(frame.Address, (uint)Bytes);
+    return CameraTaken(list);
+}
+
+// FNV-1a, 32 bits: a different number for almost any other frame.
+static uint Checksum() {
+    uint h = 2166136261;
+    for (int i = 0; i < Bytes; i++) h = (h ^ frame[i]) * 16777619;
+    return h;
+}
+
+// The average red, green and blue, each from 0 to 255.
+static void Colour() {
+    uint r = 0;
+    uint g = 0;
+    uint b = 0;
+    for (int i = 0; i + 1 < Bytes; i += 2) {
+        uint v = (uint)frame[i] << 8 | frame[i + 1];
+        r += v >> 11;               // 5 bits
+        g += (v >> 5) & 63;         // 6 bits
+        b += v & 31;                // 5 bits
+    }
+    uint n = (uint)(Width * Height);
+    Print($"average colour: red {r * 8 / n}, green {g * 4 / n}, blue {b * 8 / n}\n");
+}
+
+static bool Setup() {
+    CameraOn(Xclk, 20000000, Pclk, Vsync, Href, dataPins);
+    I2cOn(I2C0, 100000);
+    I2cPins(I2C0, Sioc, Siod);
+    DelayMs(10);
+    uint id = Ov3660.Id(I2C0);
+    if (id != Ov3660.Pid) {
+        Print($"the camera answered 0x{id:X4}, not an OV3660's 0x{Ov3660.Pid:X4}\n");
+        return false;
+    }
+    if (!Ov3660.Start(I2C0, Ov3660.Format.Rgb565, Width, Height, 12)) {
+        Print("the camera stopped answering while it was set up\n");
+        return false;
+    }
+    // Bars that stand still: Ov3660.ColorBar's have a bar rolling down them.
+    if (Bars && !Ov3660.Write(I2C0, 0x503D, 0x80)) return false;
+    item = CameraItemFor((uint)Bytes);
+    listAt = CameraList(ref list, frame.Address, (uint)Bytes, item);
+    CameraTell(true);
+    return true;
+}
+
+void Main() {
+    // What is printed before a terminal has the USB port open is lost, so
+    // a camera that isn't there is said every few seconds.
+    bool ok = Setup();
+    while (!ok) {
+        DelayMs(3000);
+        ok = Setup();
+    }
+    uint lastCount = vsyncs;
+    uint lastTime = Micros();
+    for (uint n = 1; ; n++) {
+        uint got = Take();
+        uint sum = Checksum();
+        Print($"frame {n}: {got} bytes ({(got == (uint)Bytes ? "whole" : "SHORT")}), checksum {sum:X8}\n");
+        Colour();
+        if (n % 10 == 0) {
+            uint count = vsyncs;
+            uint now = Micros();
+            uint span = now - lastTime;
+            if (span > 0) {
+                uint tenths = (uint)((ulong)(count - lastCount) * 10000000 / span);
+                Print($"the camera sends {tenths / 10}.{tenths % 10} frames a second\n");
+            }
+            lastCount = count;
+            lastTime = now;
+        }
+        DelayMs(1000);
+    }
+}

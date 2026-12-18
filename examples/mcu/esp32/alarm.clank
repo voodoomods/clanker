@@ -1,0 +1,40 @@
+// The alarm: an interrupt four times a second blinks the LED, and Main
+// sleeps between them, waking once a second to print.
+//
+//     clanker build examples/mcu/esp32/alarm.clank --board freenove-esp32-wrover --elf alarm.elf
+//     clanker build examples/mcu/esp32/alarm.clank --board nodemcu-32s --elf alarm.elf
+//
+// AlarmEvery rings the chip's timer every so many microseconds, each time
+// counted from the one before, so the rings don't drift. OnAlarm is its
+// handler: [Interrupt(IrqAlarm)] puts it where the chip goes when the
+// alarm rings. AlarmRang says the alarm is what asked, and takes the
+// request back. The handler does the blinking itself, which is short,
+// and counts.
+//
+// `quarters` is shared by the handler and Main; the compiler sees that by
+// itself. Main sleeps until there is a new second to print. The test and
+// the sleep are in one `atomic` block: an alarm that rang between the two
+// would otherwise be slept through, and the next one is a quarter of a
+// second away.
+
+static uint quarters;
+
+[Interrupt(IrqAlarm)]
+void OnAlarm() {
+    if (!AlarmRang()) return;
+    quarters++;
+    PinToggle(Led);
+}
+
+void Main() {
+    PinOut(Led);
+    AlarmEvery(250000);                 // microseconds: a quarter of a second
+    uint shown = 0;
+    while (true) {
+        atomic {
+            while (quarters / 4 == shown) Wait();   // asleep until the next second
+        }
+        shown = quarters / 4;
+        Print($"{shown} s, the LED has changed {shown * 4} times\n");
+    }
+}

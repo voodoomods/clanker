@@ -1,0 +1,26 @@
+// Blink: an LED on PD4, on for half a second and off for half a second.
+//
+// Wire an LED and a resistor of a few hundred ohms in a row from PD4 to
+// GND, the LED's short leg toward GND.
+//
+//     clanker build examples/mcu/ch32v003/blink.clank --chip ch32v003 --elf blink.elf
+//
+// PinOut turns the port's clock on and makes the pin an output; PinToggle
+// turns it over. Each is [Inline] in the library, so with a pin the
+// compiler knows it is done in place, a few instructions and no call.
+// DelayMs counts the processor's own timer, 48 million counts a second.
+//
+// The chip has 16 KB of flash and 2 KB of RAM, so the size is worth
+// knowing. Built as above (-O 2) the whole firmware is 894 bytes of
+// flash; built with `-O z`, for the smallest, 640. That is the table of
+// interrupts, the startup, the clock, the console and the timer set up
+// before Main, what a fault prints, and this loop. A program that prints
+// nothing else carries no more printing code than that.
+
+void Main() {
+    PinOut(PD4);
+    while (true) {
+        PinToggle(PD4);
+        DelayMs(500);
+    }
+}

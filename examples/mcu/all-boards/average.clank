@@ -1,0 +1,66 @@
+// An interrupt handler and Main sharing a total: the handler adds a
+// reading a thousand times a second, and Main takes the count and the sum
+// together once a second, and prints their average.
+//
+//     clanker build examples/mcu/all-boards/average.clank --chip esp32s3 --elf average.elf
+//     clanker build examples/mcu/all-boards/average.clank --chip stm32h7 --elf average.elf
+//     clanker build examples/mcu/all-boards/average.clank --chip rp2350 --elf average.elf
+//
+// check: run h7 "readings, averaging"; run s3 "readings, averaging"; seconds 90
+//
+// The count and the sum have to be read as a pair: an interrupt between
+// reading one and reading the other would give a sum with one reading
+// more than the count says. Main takes them, and starts the next second's
+// from nothing, inside `atomic { }`, where no handler can run. The
+// handler needs no such block: Main can't run in the middle of a handler.
+//
+// The compiler holds a program to this. `total.Sum` is 64 bits, which a
+// 32-bit processor reads in two steps, so outside `atomic` the compiler
+// refuses to read it: "`total` is 64 bits and shared with the interrupt
+// handler `OnAlarm`: ... Do it inside `atomic { }`".
+//
+// The reading here stands in for a sensor's: a number from 0 to 99 made
+// up by a small random generator (xorshift), so the average is near 49.5.
+// Any sensor read in the handler takes its place. (Not the clock: the
+// alarm rings every 1,000 microseconds exactly, so the clock's last digits
+// are the same at every ring.)
+
+struct Total {
+    public uint Count;
+    public ulong Sum;
+}
+
+static Total total;
+static uint seed = 1;
+
+static uint Reading() {
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return seed % 100;
+}
+
+[Interrupt(IrqAlarm)]
+void OnAlarm() {
+    if (AlarmRang()) {
+        total.Count++;
+        total.Sum += Reading();
+    }
+}
+
+void Main() {
+    AlarmEvery(1000);
+    while (true) {
+        DelayMs(1000);
+        Total second;
+        atomic {
+            second = total;
+            total.Count = 0;
+            total.Sum = 0;
+        }
+        uint count = second.Count;      // the compiler proves `count` isn't 0 below; a field it can't yet
+        uint tenths = 0;
+        if (count > 0) tenths = (uint)(second.Sum * 10 / count);
+        Print($"{count} readings, averaging {tenths} tenths\n");
+    }
+}

@@ -1,0 +1,45 @@
+// A button that toggles an LED, by interrupt, with its bounce taken out.
+//
+//     clanker build examples/mcu/pico-2-w/button.clank --chip rp2350 --elf button.elf
+//
+// A push button from GP14 (pin 19) to GND (pin 18); the LED and resistor
+// from GP15 (pin 20) to GND, as in blink.clank. The pin's pull-up holds it
+// high, and it falls when the button goes down. (The board's BOOTSEL
+// button is not a pin of the chip's, so it can't be used.)
+//
+// All the pins share one interrupt, IrqPins; the handler asks PinChanged
+// whether it was this one. A press is taken once, and no other for 30
+// milliseconds, against the contacts' bounce.
+//
+// Runs for ever: hold BOOTSEL while plugging in to load the next program.
+
+const int Button = 14;
+const int Led = 15;
+const uint Bounce = 30000;          // microseconds
+
+static uint presses;
+static uint lastPress;
+
+[Interrupt(IrqPins)]
+void OnButton() {
+    if (!PinChanged(Button)) return;
+    uint now = Micros();
+    if (now - lastPress < Bounce) return;
+    lastPress = now;
+    presses++;
+}
+
+void Main() {
+    PinOut(Led);
+    PinIn(Button, Pull.Up);
+    PinWatch(Button, Edge.Falling);
+    uint shown = 0;
+    while (true) {
+        atomic {
+            while (presses == shown) Wait();    // asleep until a press
+        }
+        shown = presses;
+        PinToggle(Led);
+        Print($"pressed {shown}\n");
+    }
+}

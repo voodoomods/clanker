@@ -1,0 +1,22 @@
+# Freenove ESP32-WROVER board: an ESP32-WROVER-E module with 4 MB of flash
+# and 8 MB of external RAM (PSRAM, on GPIO 16 and 17, which are not pins
+# to use; the chip can map 4 MB of it at a time), a camera connector and a
+# CH340 USB bridge on UART 0. `[External]` arrays go in the first 4 MB of
+# the external RAM, at 40 MHz (psram.clank).
+name = "Freenove ESP32-WROVER"
+usb = ["1a86:7523"]
+tried = "on the bench, 2026-12-13 (python tests/esp32.py --port COM8): the console, the 240 MHz clock against the computer's, GPIO 2 driven and read back, the pulls on GPIO 13, the alarm, tasks. The other pins below are the board's papers'."
+
+[pins]
+Led = 2             # the blue one; lit when the pin is high
+Button = 0          # BOOT
+Tx = 1
+Rx = 3
+Sda = 21
+Scl = 22
+
+[flags]
+LedLitLow = false
+
+[absent]
+Psram = "GPIO 16 and 17 are the module's external RAM"

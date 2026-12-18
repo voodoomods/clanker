@@ -1,0 +1,35 @@
+// CAN with no bus: the H7's FDCAN 1 sends frames and hears them inside the
+// device, so nothing need be wired.
+//
+//     clanker build examples/mcu/stm32h7/can-alone.clank --chip stm32h7 --elf can-alone.elf
+//
+// CanStart(true) is the device's test mode: what it sends comes straight
+// back in, and the pins are left alone. On a real bus, FDCAN 1's TX and RX
+// go to a transceiver (an SN65HVD230, a TJA1051) on PD1 and PD0 (function
+// 9), and CanStart(false).
+//
+// A frame is an id (11 bits, or 29) and up to 8 bytes. CanTake gives the
+// oldest frame that arrived, and how many bytes it has: -1 if none has.
+
+static byte[8] going;
+static byte[8] came;
+
+void Main() {
+    CanOn(500000);
+    CanStart(true);
+    for (int n = 0; n < 5; n++) {
+        for (int i = 0; i < going.Length; i++) going[i] = (byte)(n * 16 + i);
+        if (!CanSend(0x123, going, 8)) {
+            Print("could not send\n");
+            return;
+        }
+        DelayMs(10);
+        uint id;
+        int count = CanTake(out id, ref came);
+        if (count < 0) {
+            Print("nothing heard\n");
+            continue;
+        }
+        Print($"heard 0x{id:X3}: {count} bytes, the first {came[0]}\n");
+    }
+}

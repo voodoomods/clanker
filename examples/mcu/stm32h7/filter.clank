@@ -1,0 +1,101 @@
+// A filter over 2,048 samples, written twice, in 16-bit whole numbers and
+// in floats, and each timed to the processor's cycle.
+//
+//     clanker build examples/mcu/stm32h7/filter.clank --chip stm32h7 --elf filter.elf
+//
+// Nothing to wire: the samples are made by the program.
+//
+// The filter is an FIR of 32 taps: each output is a weighted sum of the
+// last 32 inputs. Here every weight is 1/32, so it is the average of the
+// last 32, which keeps what changes slowly and takes out what changes
+// fast. The input is a slow triangle with a fast part on top, +4,000 and
+// -4,000 by turns: in any 32 samples in a row there are as many of each,
+// so the filter takes that part out entirely. Main prints the largest
+// step between two neighbouring samples, before and after.
+//
+// The whole-number version is fixed point (Q15): a weight of 1/32 is
+// 32,768 / 32 = 1,024, each sum is of products of two shorts, and >> 15
+// brings it back to a sample. SatShort keeps the result inside a short
+// when it would go past one, as a DSP's saturation does. The compiler
+// pairs these loops into the H7's DSP instructions, which multiply two
+// 16-bit numbers at once (the vector benchmarks have the kernel this
+// one is from, against C, CMSIS-DSP and Rust). The float version is the same
+// sums on the H7's float unit. Both results are compared, and must
+// differ by less than one in every sample.
+//
+// Ticks counts the processor's cycles, 400 to a microsecond after Boot.
+// A result nothing reads is work the compiler may leave out: the outputs
+// are compared and printed, so the times are of the real work.
+
+const int Samples = 2048;
+const int Taps = 32;
+const int Fast = 4000;              // the size of the fast part
+
+static short[Samples + Taps] x;     // the input: Taps more, so the last sums have all theirs
+static short[Taps] h;               // the weights, in Q15
+static short[Samples] y;
+static float[Samples + Taps] xf;
+static float[Taps] hf;
+static float[Samples] yf;
+
+static void FilterShort() {
+    for (int n = 0; n < Samples; n++) {
+        int acc = 0;
+        for (int k = 0; k < Taps; k++) acc += x[n + k] * h[k];
+        y[n] = SatShort(acc >> 15);
+    }
+}
+
+static void FilterFloat() {
+    for (int n = 0; n < Samples; n++) {
+        float acc = 0;
+        for (int k = 0; k < Taps; k++) acc += xf[n + k] * hf[k];
+        yf[n] = acc;
+    }
+}
+
+// The largest difference between neighbours.
+static int Steps(in short[] s, int count)
+    requires 0 < count && count <= s.Length
+{
+    int most = 0;
+    for (int i = 1; i < count; i++) {
+        int d = s[i] - s[i - 1];
+        if (d < 0) d = -d;
+        if (d > most) most = d;
+    }
+    return most;
+}
+
+void Main() {
+    for (int k = 0; k < Taps; k++) {
+        h[k] = (short)(32768 / Taps);
+        hf[k] = 1.0 / (float)Taps;
+    }
+    for (int i = 0; i < x.Length; i++) {
+        int slow = i % 512 < 256 ? (i % 256) * 40 : (256 - i % 256) * 40;    // 0 to 10,240 and back
+        int fast = i % 2 == 0 ? Fast : -Fast;
+        x[i] = (short)(slow + fast - 5000);
+        xf[i] = (float)x[i];
+    }
+
+    uint t0 = Ticks();
+    FilterShort();
+    uint shortCycles = Ticks() - t0;
+    t0 = Ticks();
+    FilterFloat();
+    uint floatCycles = Ticks() - t0;
+
+    // The two must agree to within one: the shift rounds down, the float doesn't.
+    int differ = 0;
+    for (int n = 0; n < Samples; n++) {
+        float d = yf[n] - (float)y[n];
+        if (d >= 1.0 || d <= -1.0) differ++;
+    }
+
+    Print($"largest step: {Steps(x, Samples)} in, {Steps(y, Samples)} out\n");
+    Print($"16-bit: {shortCycles} cycles, {shortCycles / (uint)Samples} a sample, {shortCycles / (ClockHz / 1000000)} us\n");
+    Print($"float:  {floatCycles} cycles, {floatCycles / (uint)Samples} a sample, {floatCycles / (ClockHz / 1000000)} us\n");
+    if (differ == 0) Print("the two agree in every sample\n");
+    else Print($"the two differ by one or more in {differ} samples\n");
+}

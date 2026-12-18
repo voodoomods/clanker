@@ -1,0 +1,12 @@
+; The functions of gdi32.dll a Gui program calls (clanker/lib/cpu/gui/windows_gui.ll).
+LIBRARY gdi32.dll
+EXPORTS
+    SetDIBitsToDevice
+    CreateCompatibleDC
+    CreateDIBSection
+    SelectObject
+    DeleteObject
+    DeleteDC
+    GdiFlush
+    CreateRectRgn
+    CombineRgn

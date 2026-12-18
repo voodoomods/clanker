@@ -1,0 +1,89 @@
+// SPI on an ATmega: one, SPI0, the chip leading (it makes the clock). The
+// pins are the chip's choice, named in its pins.clank: SpiClock, SpiOutput
+// (to the device), SpiInput (from it). The pin that selects a device is
+// any pin, driven by the program: low while it talks to that device.
+//
+//     SpiOn(SPI0, 1000000);
+//     PinLow(Select);
+//     byte id = SpiByte(SPI0, 0x9F);
+//     PinHigh(Select);
+//
+// The chip has a pin of its own for being selected by another (SpiSelect:
+// PB0 on the ATmega32U4, PB2 on the ATmega328P), and stops leading when it
+// reads that pin low. SpiOn holds it up if it is an input; a program that
+// makes it an output, for a device's select or anything else, is as safe.
+//
+// The registers are the datasheet's (ATmega16U4/32U4, chapter 17;
+// ATmega328P, chapter 18).
+
+namespace Chip;
+
+registers Spi {
+    byte CONTROL at 0;      // bit 6 on, 4 leading, 3 the clock rests high, 2 bits are read at the second edge,
+                            // 1:0 the clock: 4, 16, 64, 128
+    byte STATUS at 1;       // bit 7: a byte has gone and one has come; bit 0: the clock twice as fast
+    byte DATA at 2;
+}
+
+// On, at the fastest clock the chip has that is not above hz: its own
+// clock divided by 2, 4, 8, 16, 32, 64 or 128 (at 16 MHz, 8 MHz down to
+// 125 kHz). Mode 0, the first bit of a byte the highest.
+static void SpiOn(Spi s, uint hz)
+    requires hz >= ClockHz / 128
+{
+    int k = 1;
+    while (k < 7 && (ClockHz >> k) > hz) k++;
+    if ((GPIO.R[(SpiSelect >> 3) * 3 + DDR] & BitOf(SpiSelect)) == 0) PinIn(SpiSelect, Pull.Up);
+    PinOut(SpiClock);
+    PinOut(SpiOutput);
+    PinIn(SpiInput, Pull.Up);       // a line no device drives reads 0xFF
+    s.STATUS = (byte)(k < 7 && (k & 1) == 1 ? 1 : 0);
+    s.CONTROL = (byte)(0x50 | (k == 7 ? 3 : (k - 1) / 2));
+}
+
+// Off: the three pins are inputs again, with no pull.
+static void SpiOff(Spi s) {
+    s.CONTROL = 0;
+    PinIn(SpiClock, Pull.None);
+    PinIn(SpiOutput, Pull.None);
+    PinIn(SpiInput, Pull.None);
+}
+
+// The clock it runs at.
+static uint SpiHz(Spi s) {
+    int rate = s.CONTROL & 3;
+    uint hz = ClockHz >> (rate == 3 ? 7 : rate * 2 + 2);
+    return (s.STATUS & 1) != 0 ? hz * 2 : hz;
+}
+
+// The mode, 0 to 3, as devices' datasheets number it: in 2 and 3 the clock
+// rests high, in 1 and 3 a bit is read at the clock's second edge.
+static void SpiMode(Spi s, int mode)
+    requires 0 <= mode && mode <= 3
+{
+    s.CONTROL = (byte)(s.CONTROL & ~0x0C | mode << 2);
+}
+
+// One byte out, and the one that came in meanwhile.
+static byte SpiByte(Spi s, byte b) {
+    s.DATA = b;
+    while ((s.STATUS & 0x80) == 0) { }
+    return s.DATA;
+}
+
+// Sends the first array while filling the second with what comes in: as
+// many bytes as the shorter has.
+static void SpiSwap(Spi s, in byte[] send, ref byte[] take) {
+    int n = send.Length < take.Length ? send.Length : take.Length;
+    for (int i = 0; i < n; i++) take[i] = SpiByte(s, send[i]);
+}
+
+// Sends every byte; what comes in meanwhile is dropped.
+static void SpiSend(Spi s, in byte[] bytes) {
+    for (int i = 0; i < bytes.Length; i++) SpiByte(s, bytes[i]);
+}
+
+// Fills the array with what comes in while as many zeros go out.
+static void SpiTake(Spi s, ref byte[] into) {
+    for (int i = 0; i < into.Length; i++) into[i] = SpiByte(s, 0);
+}

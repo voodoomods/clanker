@@ -1,0 +1,279 @@
+// A text box's text: Field, and the editing of one line of UTF-8.
+//
+// A Field holds 256 bytes of text. Typing or pasting past that drops what
+// does not fit (whole characters: none is cut in two). Bytes that are not
+// UTF-8, put there by the program, are kept, shown as U+FFFD, and the caret
+// steps over each one alone. A pasted line break becomes a space; other
+// control characters are left out.
+
+using GuiIn;
+using Gui;
+
+namespace Gui {
+
+struct Field {
+    public byte[256] text;              // the text, in its first `length` bytes
+    public int length;
+    public int caret;                   // where the caret is, a byte
+    public int anchor;                  // the selection's other end (caret == anchor: none)
+    public int scroll;                  // how far the text is moved left to show the caret, pixels
+    public bool enter;                  // Enter was pressed in it in this pass
+
+    // Its text made s (as much as fits), the caret at its end.
+    public void Set(in byte[] s) {
+        int n = s.Length < 256 ? s.Length : 256;
+        // not a character cut in two at the end
+        if (n < s.Length) {
+            while (n > 0 && (s[n] & 0xC0) == 0x80) n--;
+        }
+        for (int i = 0; i < n; i++) text[i] = s[i];
+        length = n;
+        caret = n;
+        anchor = n;
+        scroll = 0;
+    }
+
+    public void Clear() {
+        length = 0;
+        caret = 0;
+        anchor = 0;
+        scroll = 0;
+    }
+
+    // Whether its text is s.
+    public bool Is(in byte[] s) {
+        if (s.Length != length) return false;
+        for (int i = 0; i < length && i < 256; i++) {
+            if (text[i] != s[i]) return false;
+        }
+        return true;
+    }
+}
+
+}
+
+namespace GuiIn {
+
+static byte[1024] scratch;              // a paste, or a selection being copied
+
+// The byte where the character before `at` starts.
+static int PrevChar(in Field f, int at) {
+    int n = Clamp(f.length, 0, 256);
+    at = Clamp(at, 0, n);
+    if (at == 0) return 0;
+    int i = at - 1;
+    int k = 0;
+    while (i > 0 && k < 3 && (f.text[i] & 0xC0) == 0x80) {
+        i--;
+        k++;
+    }
+    int used = 1;
+    Win.Decode(f.text, i, n, out used);
+    if (i + used == at) return i;
+    return at - 1;
+}
+
+// The byte after the character at `at`.
+static int NextChar(in Field f, int at) {
+    int n = Clamp(f.length, 0, 256);
+    if (at >= n) return n;
+    if (at < 0) return 0;
+    int used = 1;
+    Win.Decode(f.text, at, n, out used);
+    return Clamp(at + used, 0, n);
+}
+
+static bool WordByte(int b) {
+    return b >= 0x80 || (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '_';
+}
+
+static int PrevWord(in Field f, int at) {
+    int i = Clamp(at, 0, Clamp(f.length, 0, 256));
+    while (i > 0 && !WordByte(f.text[i - 1])) i--;
+    while (i > 0 && WordByte(f.text[i - 1])) i--;
+    return i;
+}
+
+static int NextWord(in Field f, int at) {
+    int n = Clamp(f.length, 0, 256);
+    int i = Clamp(at, 0, n);
+    while (i < n && WordByte(f.text[i])) i++;
+    while (i < n && !WordByte(f.text[i])) i++;
+    return i;
+}
+
+// The field's numbers held to what they may be: a program may have set them.
+static void Sane(ref Field f) {
+    f.length = Clamp(f.length, 0, 256);
+    f.caret = Clamp(f.caret, 0, f.length);
+    f.anchor = Clamp(f.anchor, 0, f.length);
+    if (f.scroll < 0) f.scroll = 0;
+}
+
+static void DeleteSelection(ref Field f) {
+    int a = Min(f.caret, f.anchor);
+    int b = Max(f.caret, f.anchor);
+    if (a == b) return;
+    int n = b - a;
+    for (int i = a; i + n < f.length && i + n < 256 && i < 256; i++) f.text[i] = f.text[i + n];
+    f.length -= n;
+    f.caret = a;
+    f.anchor = a;
+}
+
+// n bytes of s from `at` put in at the caret, in place of the selection;
+// what does not fit is dropped, whole characters at a time.
+static void Insert(ref Field f, in byte[] s, int at, int n) {
+    DeleteSelection(ref f);
+    at = Clamp(at, 0, s.Length);
+    n = Clamp(n, 0, s.Length - at);
+    int room = 256 - f.length;
+    if (n > room) {
+        n = room;
+        while (n > 0 && at + n < s.Length && (s[at + n] & 0xC0) == 0x80) n--;
+    }
+    if (n <= 0) return;
+    for (int i = f.length - 1; i >= f.caret; i--) {
+        if (i + n < 256 && i >= 0) f.text[i + n] = f.text[i];
+    }
+    for (int i = 0; i < n; i++) {
+        if (f.caret + i < 256) f.text[f.caret + i] = s[at + i];
+    }
+    f.length += n;
+    f.caret += n;
+    f.anchor = f.caret;
+}
+
+// The selection to the clipboard.
+static void CopySelection(in Field f) {
+    int a = Min(f.caret, f.anchor);
+    int b = Max(f.caret, f.anchor);
+    int n = 0;
+    for (int i = a; i < b && i < 256 && n < 1024; i++) {
+        scratch[n] = f.text[i];
+        n++;
+    }
+    if (n == 0) return;
+    if (hidden) {
+        for (int i = 0; i < n && i < 4096; i++) clip[i] = scratch[i];
+        clipN = n;
+    } else {
+        Win.Copy(scratch, n);
+    }
+}
+
+// The clipboard's text at the caret, a line of it.
+static void PasteInto(ref Field f) {
+    int n = 0;
+    if (hidden) {
+        n = Min(clipN, 1024);
+        for (int i = 0; i < n; i++) scratch[i] = clip[i];
+    } else {
+        n = Win.Paste(ref scratch);
+    }
+    n = Clamp(n, 0, 1024);
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        byte b = scratch[i];
+        if (b == '\n' || b == '\t') b = ' ';
+        if (b == '\r' || b < 32 || b == 127) continue;
+        scratch[k] = b;
+        k++;
+    }
+    Insert(ref f, scratch, 0, k);
+}
+
+// A key or a character typed into a field that has the focus: whether the
+// text changed.
+static bool EditField(ref Field f) {
+    Sane(ref f);
+    bool shift = (evMods & Win.ModShift) != 0;
+    bool ctrl = (evMods & Win.ModCtrl) != 0;
+    if (evKind == Win.EvChar && !evUsed) {
+        int c = evCode;
+        if (c < 32 || c == 127 || (ctrl && !( (evMods & Win.ModAlt) != 0))) return false;
+        byte[4] b;
+        int n = Win.Encode(c, ref b, 0);
+        int was = f.length;
+        int caretWas = f.caret;
+        Insert(ref f, b, 0, n);
+        Took();
+        return f.length != was || f.caret != caretWas;
+    }
+    if (evKind != Win.EvKeyDown || evUsed) return false;
+    int k = evKey;
+    int to = -1;
+    bool changed = false;
+    if (k == Win.KLeft) {
+        if (!shift && f.caret != f.anchor) to = Min(f.caret, f.anchor);
+        else to = ctrl ? PrevWord(f, f.caret) : PrevChar(f, f.caret);
+    } else if (k == Win.KRight) {
+        if (!shift && f.caret != f.anchor) to = Max(f.caret, f.anchor);
+        else to = ctrl ? NextWord(f, f.caret) : NextChar(f, f.caret);
+    } else if (k == Win.KHome) {
+        to = 0;
+    } else if (k == Win.KEnd) {
+        to = f.length;
+    } else if (k == Win.KBackspace) {
+        if (f.caret == f.anchor) f.anchor = ctrl ? PrevWord(f, f.caret) : PrevChar(f, f.caret);
+        int was = f.length;
+        DeleteSelection(ref f);
+        changed = f.length != was;
+        Took();
+        return changed;
+    } else if (k == Win.KDelete) {
+        if (f.caret == f.anchor) f.anchor = ctrl ? NextWord(f, f.caret) : NextChar(f, f.caret);
+        int was = f.length;
+        DeleteSelection(ref f);
+        changed = f.length != was;
+        Took();
+        return changed;
+    } else if (k == Win.KEnter) {
+        f.enter = true;
+        Took();
+        return false;
+    } else if (ctrl && k == 'A') {
+        f.anchor = 0;
+        f.caret = f.length;
+        Took();
+        return false;
+    } else if (ctrl && (k == 'C' || k == Win.KInsert)) {
+        CopySelection(f);
+        Took();
+        return false;
+    } else if (ctrl && k == 'X') {
+        CopySelection(f);
+        int was = f.length;
+        DeleteSelection(ref f);
+        Took();
+        return f.length != was;
+    } else if ((ctrl && k == 'V') || (shift && k == Win.KInsert)) {
+        int was = f.length;
+        PasteInto(ref f);
+        Took();
+        return true;
+    } else {
+        return false;
+    }
+    f.caret = Clamp(to, 0, f.length);
+    if (!shift) f.anchor = f.caret;
+    Took();
+    return false;
+}
+
+// The byte of f nearest to x pixels from the start of its text, at p points.
+static int ByteAt(in Field f, int x, int p) {
+    int n = Clamp(f.length, 0, 256);
+    int at = 0;
+    int sz = Size64(p);
+    while (at < n) {
+        int next = NextChar(f, at);
+        int a = TextWidth(Sans, sz, f.text, 0, at);
+        int b = TextWidth(Sans, sz, f.text, 0, next);
+        if (x * 256 < (a + b) / 2) return at;
+        at = next;
+    }
+    return n;
+}
+
+}

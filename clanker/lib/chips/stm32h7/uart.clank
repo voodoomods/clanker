@@ -1,0 +1,205 @@
+// UARTs on the STM32H743: eight, USART1 to 3 and 6, UART4, 5, 7 and 8.
+//
+// Each has a queue of 16 bytes each way. The registers and their bits are
+// ST's (stm32h743xx.h, and the manual RM0433 on the USART).
+
+namespace Chip;
+
+using Core;
+
+// Whether a byte arrives with a check bit, and which.
+enum Parity : byte { None, Even, Odd }
+
+// What UartErrors reports, added up.
+const uint UartOverrun = 1;         // bytes arrived with no room left for them, and are lost
+const uint UartFraming = 2;         // a byte's stop bit was not there
+const uint UartParity = 4;          // a byte's check bit was wrong
+const uint UartBreak = 8;           // the line was held low for longer than a byte
+const uint UartNoise = 16;          // a bit did not read the same three times running
+
+registers Uart {
+    uint CR1 at 0x00 {
+        bool UE at 0;           // on
+        bool RE at 2;           // it receives
+        bool TE at 3;           // it sends
+        bool RXFNEIE at 5;      // a byte waiting interrupts
+        bool PS at 9;           // the check bit is odd
+        bool PCE at 10;         // a check bit, in the place of the last bit
+        bool M0 at 12;          // nine bits, not eight
+        bool FIFOEN at 29;      // the queues on
+    }
+    uint CR2 at 0x04 {
+        uint STOP at 13:12;     // stop bits: 0 is one, 2 is two
+    }
+    uint CR3 at 0x08 {
+        bool HDSEL at 3;        // one wire for both directions: the sending pin
+    }
+    uint BRR at 0x0C;           // the bus's clock divided by the baud rate
+    uint ISR at 0x1C {
+        bool RXFNE at 5;        // a byte is waiting
+        bool TC at 6;           // everything has gone out
+        bool TXFNF at 7;        // room for a byte to send
+    }
+    uint ICR at 0x20;           // a 1 takes back that bit of ISR: 0 parity, 1 framing, 2 noise, 3 overrun
+    uint RDR at 0x24;
+    uint TDR at 0x28;
+    uint PRESC at 0x2C;
+}
+
+Uart USART1 at 0x40011000;
+Uart USART2 at 0x40004400;
+Uart USART3 at 0x40004800;
+Uart UART4 at 0x40004C00;
+Uart UART5 at 0x40005000;
+Uart USART6 at 0x40011400;
+Uart UART7 at 0x40007800;
+Uart UART8 at 0x40007C00;
+
+const int IrqUsart1 = 37;
+const int IrqUsart2 = 38;
+const int IrqUsart3 = 39;
+const int IrqUart4 = 52;
+const int IrqUart5 = 53;
+const int IrqUsart6 = 71;
+const int IrqUart7 = 82;
+const int IrqUart8 = 83;
+
+// The UART's interrupt line.
+static int UartIrq(Uart u) {
+    if (u == USART1) return IrqUsart1;
+    if (u == USART2) return IrqUsart2;
+    if (u == USART3) return IrqUsart3;
+    if (u == UART4) return IrqUart4;
+    if (u == UART5) return IrqUart5;
+    if (u == USART6) return IrqUsart6;
+    if (u == UART7) return IrqUart7;
+    return IrqUart8;
+}
+
+static void UartClockOn(Uart u) {
+    atomic {
+        if (u == USART1) RCC.APB2ENR.USART1EN = true;
+        else if (u == USART6) RCC.APB2ENR.USART6EN = true;
+        else if (u == USART2) RCC.APB1LENR.USART2EN = true;
+        else if (u == USART3) RCC.APB1LENR.USART3EN = true;
+        else if (u == UART4) RCC.APB1LENR.UART4EN = true;
+        else if (u == UART5) RCC.APB1LENR.UART5EN = true;
+        else if (u == UART7) RCC.APB1LENR.UART7EN = true;
+        else RCC.APB1LENR.UART8EN = true;
+        uint settle = RCC.APB1LENR;
+    }
+}
+
+// The UART at that speed: 8 bits, no check bit, one stop bit.
+static void UartOn(Uart u, uint baud)
+    requires baud > BusHz / 65536 && baud <= BusHz / 16     // the divider is 16 bits and at least 16: 1,526 to 6,250,000
+{
+    UartClockOn(u);
+    u.CR1 = 0;
+    u.CR2 = 0;
+    u.CR3 = 0;
+    u.PRESC = 0;
+    u.BRR = (BusHz + baud / 2) / baud;
+    u.ICR = 0xF;
+    u.CR1.Write(FIFOEN: true, TE: true, RE: true);
+    u.CR1.UE = true;
+}
+
+// The check bit and the stop bits, 1 or 2. It waits for what is being
+// sent, and what has arrived and was not taken is lost.
+static void UartFormat(Uart u, Parity parity, int stops) {
+    UartFlush(u);
+    u.CR1.UE = false;
+    // The chip counts the check bit as one of the byte's: nine bits then.
+    u.CR1.Update(M0: parity != Parity.None, PCE: parity != Parity.None, PS: parity == Parity.Odd);
+    u.CR2.STOP = stops == 2 ? (uint)2 : 0;
+    u.CR1.UE = true;
+}
+
+static void UartOff(Uart u) {
+    UartFlush(u);
+    u.CR1 = 0;
+}
+
+// The pins it sends and receives on, and the number the chip's data sheet
+// gives for this UART on those pins ("alternate function": 7 for USART1
+// to 3 on most pins, 8 for UART4 and 8).
+static void UartPins(Uart u, int tx, int rx, uint function)
+    requires 0 <= tx && tx < Pins
+    requires 0 <= rx && rx < Pins
+    requires function < 16          // the chip has 16 of them for a pin
+{
+    PinTo(tx, function);
+    PinTo(rx, function);
+}
+
+// One wire for both directions, the sending pin, which then needs a
+// pull-up (PinIn(pin, Pull.Up) before PinTo): the UART lets go of it when
+// it is not sending. It hears what it sends itself.
+static void UartOneWire(Uart u, bool on) {
+    UartFlush(u);
+    u.CR1.UE = false;
+    u.CR3.HDSEL = on;
+    u.CR1.UE = true;
+}
+
+// Whether there is room for a byte to send.
+static bool UartCanSend(Uart u) {
+    return u.ISR.TXFNF;
+}
+
+// A byte to send: it waits for room in the queue, not for the byte to go.
+static void UartSend(Uart u, byte b) {
+    while (!u.ISR.TXFNF) { }
+    u.TDR = b;
+}
+
+static void UartSendAll(Uart u, in byte[] bytes) {
+    for (int i = 0; i < bytes.Length; i++) UartSend(u, bytes[i]);
+}
+
+// Waits until everything given to it has gone out, the last stop bit too.
+static void UartFlush(Uart u) {
+    if (!u.CR1.UE) return;
+    while (!u.ISR.TC) { }
+}
+
+// A byte that has arrived, the oldest first; false when there is none.
+static bool UartTake(Uart u, out byte b) {
+    if (!u.ISR.RXFNE) {
+        b = 0;
+        return false;
+    }
+    b = (byte)u.RDR;
+    return true;
+}
+
+// What has gone wrong since the last call (UartOverrun and the others,
+// added up; 0 is nothing). A handler takes every byte, then calls this:
+// after an overrun it is what takes the UART's request back. A break is
+// reported as a framing error on this chip.
+static uint UartErrors(Uart u) {
+    uint flags = u.ISR & 0xF;
+    u.ICR = flags;
+    uint wrong = 0;
+    if ((flags & 8) != 0) wrong |= UartOverrun;
+    if ((flags & 2) != 0) wrong |= UartFraming;
+    if ((flags & 1) != 0) wrong |= UartParity;
+    if ((flags & 4) != 0) wrong |= UartNoise;
+    return wrong;
+}
+
+// From now on a byte that arrives asks for the UART's interrupt. The
+// handler calls UartTake until there is nothing, then UartErrors.
+static void UartListen(Uart u) {
+    atomic {
+        u.CR1.RXFNEIE = true;
+    }
+    InterruptOn(UartIrq(u));
+}
+
+static void UartUnlisten(Uart u) {
+    atomic {
+        u.CR1.RXFNEIE = false;
+    }
+}

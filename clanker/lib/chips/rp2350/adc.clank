@@ -1,0 +1,28 @@
+// The RP2350's converter from a voltage to a number: its registers, and
+// a pin's pad given to it. The driver is the RP2 chips' own:
+// clanker/lib/arch/rp2/adc.clank. The registers and their bits are the
+// Pico SDK's (hardware/regs/adc.h).
+
+namespace Chip;
+
+registers ADC at 0x400A0000 {
+    uint CS at 0x00 {
+        bool EN at 0;
+        bool TS_EN at 1;        // the temperature sensor is on
+        bool START_ONCE at 2;   // written 1: convert
+        bool READY at 8;        // the last conversion is done
+        uint AINSEL at 15:12;   // which input: 0 to 3 are pins 26 to 29, 4 the sensor
+    }
+    uint RESULT at 0x04;
+}
+
+// The pad of a pin that is the converter's: nothing pulls it, nothing
+// drives it, and it is not read as a pin.
+[Inline]
+static void AdcPad(int pin)
+    requires 26 <= pin && pin <= 29
+{
+    atomic {
+        PADS_BANK0.GPIO[pin].Update(PDE: false, PUE: false, IE: false, OD: true, ISO: false);
+    }
+}

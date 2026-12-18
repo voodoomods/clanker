@@ -1,0 +1,88 @@
+// How fast a task wakes: an interrupt raises a signal, and the most urgent
+// task runs in the middle of a less urgent one, measured in the
+// processor's cycles.
+//
+//     clanker build examples/mcu/stm32h7/wake-up.clank --chip stm32h7 --elf wake-up.elf
+//
+// Nothing to wire.
+//
+// Three tasks at three priorities. The alarm rings every millisecond; its
+// handler reads the cycle counter and raises a Signal. Urgent, the most
+// urgent task, waits on the signal and sends how many cycles after the
+// handler's reading it ran down a Channel to Report. Report, in the
+// middle, prints the least, the average and the most of each thousand.
+// Busy, the least urgent, never waits: it sums squares for as long as the
+// others let it, so every wake-up comes in the middle of its work, and
+// Urgent runs without Busy giving way.
+//
+// What is counted is the rest of the handler, the change of task and
+// Urgent's return from Wait: the handler reads the counter first, so
+// nothing of the interrupt's way in. 400 cycles are a microsecond. The
+// first round may be slower than the rest, while the code and data are
+// not in the caches yet.
+//
+// A Signal doesn't count: raised twice before Urgent waits again is raised
+// once. Urgent sends before it waits again, and the channel holds eight,
+// so a wake-up is missed only if Report falls eight behind.
+//
+// Runs for ever. With the ST-Link, a new program loads at any time.
+
+const uint Period = 1000;           // microseconds between alarms
+const uint Round = 1000;            // wake-ups in a report
+
+static Signal rang;
+static uint rangAt;                 // the cycle counter in the handler
+static Channel cycles;              // Urgent -> Report
+static uint busyRounds;
+
+[Interrupt(IrqAlarm)]
+void OnAlarm() {
+    uint now = Ticks();
+    if (!AlarmRang()) return;
+    rangAt = now;
+    rang.Raise();
+}
+
+[Task(3)]
+void Urgent() {
+    while (true) {
+        rang.Wait();
+        cycles.Send(Ticks() - rangAt);
+    }
+}
+
+[Task(2)]
+void Report() {
+    for (int report = 1; ; report++) {
+        uint least = 0xFFFFFFFF;
+        uint most = 0;
+        uint sum = 0;
+        for (uint n = 0; n < Round; n++) {
+            uint c = cycles.Receive();
+            if (c < least) least = c;
+            if (c > most) most = c;
+            sum += c;
+        }
+        uint average = sum / Round;
+        Print($"round {report}: woken {least} to {most} cycles after the handler, {average} on average");
+        Print($" ({average * 1000 / (ClockHz / 1000000)} ns); Busy at {busyRounds}\n");
+    }
+}
+
+static uint[256] numbers;
+
+[Task(1)]
+void Busy() {
+    for (int i = 0; i < numbers.Length; i++) numbers[i] = (uint)i;
+    while (true) {
+        uint sum = 0;
+        for (int i = 0; i < numbers.Length; i++) sum += numbers[i] * numbers[i];
+        numbers[0] = sum;           // the sum is used, so the loop is done
+        busyRounds++;
+    }
+}
+
+void Main() {
+    Print("three tasks, the alarm every millisecond\n");
+    AlarmEvery(Period);             // the tasks start when Main returns
+}

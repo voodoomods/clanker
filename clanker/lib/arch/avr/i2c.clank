@@ -1,0 +1,151 @@
+// I2C on an ATmega: one, I2C0 (the chip's two-wire interface), the chip
+// leading. The pins are the chip's choice, named in its pins.clank:
+// I2cClock and I2cData (PD0 and PD1 on the ATmega32U4, an Arduino
+// Leonardo's pins 3 and 2; PC5 and PC4 on the ATmega328P, an Uno's A5 and
+// A4).
+//
+//     I2cOn(I2C0, 100000);
+//     byte[1] which = { 0x0F };
+//     byte[1] id;
+//     if (I2cWriteRead(I2C0, 0x1D, which, ref id)) ...
+//
+// The two wires need something holding them up. I2cOn turns on the chip's
+// own pulls, some 35 kilohms: enough for a short wire at 100,000; a board
+// or a device with resistors of its own (4.7 kilohms is usual) is what
+// 400,000 wants.
+//
+// Every call comes back: one that waits for the wires longer than
+// I2cPatience says no, and leaves the chip's I2C as I2cOn left it.
+//
+// The registers are the datasheet's (ATmega16U4/32U4, chapter 20;
+// ATmega328P, chapter 21).
+
+namespace Chip;
+
+registers I2c {
+    byte RATE at 0;         // the clock is the chip's, divided by 16 plus twice this
+    byte STATUS at 1;       // bits 7:3: what happened last; 1:0 a divider more, left at 1
+    byte OWN at 2;
+    byte DATA at 3;
+    byte CONTROL at 4;      // bit 7 the last step is done (a 1 written starts the next), 6 acknowledge what comes,
+                            // 5 a start, 4 a stop, 2 on
+}
+
+const uint I2cPatience = 25000;     // microseconds a call waits for the wires
+
+static void I2cOn(I2c i, uint hz)
+    requires ClockHz / 526 < hz && hz <= 400000
+{
+    PinIn(I2cClock, Pull.Up);
+    PinIn(I2cData, Pull.Up);
+    i.STATUS = 0;
+    i.RATE = (byte)(((ClockHz + hz - 1) / hz - 15) / 2);        // rounded up: never faster than asked
+    i.CONTROL = 0x04;
+}
+
+// Off: the two pins are inputs with no pull.
+static void I2cOff(I2c i) {
+    i.CONTROL = 0;
+    PinIn(I2cClock, Pull.None);
+    PinIn(I2cData, Pull.None);
+}
+
+// The clock it runs at.
+static uint I2cHz(I2c i) {
+    return ClockHz / (16 + 2 * (uint)i.RATE);
+}
+
+// A call that gave up: the chip's I2C let go of the wires and on again.
+static bool I2cFails(I2c i) {
+    byte rate = i.RATE;
+    i.CONTROL = 0;
+    i.RATE = rate;
+    i.CONTROL = 0x04;
+    return false;
+}
+
+// Starts the next step and waits for it to be done; what happened.
+static byte I2cStep(I2c i, byte control) {
+    i.CONTROL = control;
+    uint t0 = Micros();
+    while ((i.CONTROL & 0x80) == 0) {
+        if (Micros() - t0 > I2cPatience) return 0xFF;
+    }
+    return (byte)(i.STATUS & 0xF8);
+}
+
+// A stop, and the wait for it to be on the wires.
+static bool I2cStops(I2c i) {
+    i.CONTROL = 0x94;
+    uint t0 = Micros();
+    while ((i.CONTROL & 0x10) != 0) {
+        if (Micros() - t0 > I2cPatience) return I2cFails(i);
+    }
+    return true;
+}
+
+// A start (or a second one, with no stop before it) and the address;
+// whether a device answered.
+static bool I2cTo(I2c i, int address, bool read) {
+    byte did = I2cStep(i, 0xA4);
+    if (did != 0x08 && did != 0x10) return false;
+    i.DATA = (byte)(address << 1 | (read ? 1 : 0));
+    return I2cStep(i, 0x84) == (byte)(read ? 0x40 : 0x18);
+}
+
+static bool I2cSends(I2c i, in byte[] bytes) {
+    for (int k = 0; k < bytes.Length; k++) {
+        i.DATA = bytes[k];
+        if (I2cStep(i, 0x84) != 0x28) return false;
+    }
+    return true;
+}
+
+static bool I2cTakes(I2c i, ref byte[] into) {
+    for (int k = 0; k < into.Length; k++) {
+        bool last = k == into.Length - 1;
+        if (I2cStep(i, (byte)(last ? 0x84 : 0xC4)) != (byte)(last ? 0x58 : 0x50)) return false;
+        into[k] = i.DATA;
+    }
+    return true;
+}
+
+// What a call ends with: the stop, if the wires are not stuck.
+static bool I2cEnds(I2c i, bool went) {
+    if ((i.CONTROL & 0x80) == 0) return I2cFails(i);      // a step never ended: nothing to stop
+    return I2cStops(i) && went;
+}
+
+// Sends the bytes to the device at that address. False: nobody answered,
+// or a byte was refused, or the wires are stuck. With no bytes it is the
+// address alone.
+static bool I2cWrite(I2c i, int address, in byte[] bytes)
+    requires 0 <= address && address < 128
+{
+    return I2cEnds(i, I2cTo(i, address, false) && I2cSends(i, bytes));
+}
+
+// Fills the array from the device at that address.
+static bool I2cRead(I2c i, int address, ref byte[] into)
+    requires 0 <= address && address < 128
+{
+    if (into.Length == 0) return true;
+    return I2cEnds(i, I2cTo(i, address, true) && I2cTakes(i, ref into));
+}
+
+// Sends the first array and then fills the second, with no stop between:
+// how a device is asked for one of its registers.
+static bool I2cWriteRead(I2c i, int address, in byte[] send, ref byte[] take)
+    requires 0 <= address && address < 128
+{
+    if (take.Length == 0) return I2cWrite(i, address, send);
+    bool went = I2cTo(i, address, false) && I2cSends(i, send);
+    return I2cEnds(i, went && I2cTo(i, address, true) && I2cTakes(i, ref take));
+}
+
+// Whether a device answers the address: the address alone, and a stop.
+static bool I2cThere(I2c i, int address)
+    requires 0 <= address && address < 128
+{
+    return I2cEnds(i, I2cTo(i, address, false));
+}

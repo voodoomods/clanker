@@ -1,0 +1,43 @@
+// AES-128 in the ESP32-S3's AES unit (Chip.AesBlock, chips/esp32s3/aes.clank),
+// as GCM takes it (gcm.clank): list this file in place of aes.clank in a
+// program for the S3. The unit takes the same time for every key and
+// block. It keeps one key, so Begin loads this one before each run of
+// blocks: two keys (a TLS connection's two directions) take turns.
+
+namespace Aes;
+
+struct Cipher {
+    uint[4] key;                    // the key's four words, as the unit takes them
+
+    // The 16-byte key key[at ..]; the unit is turned on.
+    public void Set(in byte[] k, int at)
+        requires 0 <= at && at <= k.Length - 16
+    {
+        key[0] = Chip.AesLe32(k, at);
+        key[1] = Chip.AesLe32(k, at + 4);
+        key[2] = Chip.AesLe32(k, at + 8);
+        key[3] = Chip.AesLe32(k, at + 12);
+        Chip.AesOn();
+    }
+
+    // Before a run of blocks: this key into the unit.
+    public void Begin() {
+        Chip.AesKeyWords(key);
+    }
+
+    // Two blocks: x[xAt .. + 16] into a, y[yAt .. + 16] into b.
+    public void Two(in byte[] x, int xAt, in byte[] y, int yAt, ref byte[16] a, ref byte[16] b)
+        requires 0 <= xAt && xAt <= x.Length - 16
+        requires 0 <= yAt && yAt <= y.Length - 16
+    {
+        Chip.AesBlock(x, xAt, ref a);
+        Chip.AesBlock(y, yAt, ref b);
+    }
+
+    // One block, x[xAt .. + 16] into a.
+    public void One(in byte[] x, int xAt, ref byte[16] a)
+        requires 0 <= xAt && xAt <= x.Length - 16
+    {
+        Chip.AesBlock(x, xAt, ref a);
+    }
+}

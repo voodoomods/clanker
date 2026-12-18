@@ -1,0 +1,18 @@
+// A CRC-8: of the bytes it is given, one a clock. The loop over a byte's
+// eight bits is its body eight times over, all of it in the one clock.
+//
+//     clanker fpga build examples/fpga/crc.clank --board BOARD.toml
+public static byte crc;
+
+byte Step(byte crc, byte data) {
+    byte c = (byte)(crc ^ data);
+    for (int i = 0; i < 8; i++) {
+        if ((c & 0x80) != 0) c = (byte)((c << 1) ^ 0x07);
+        else c = (byte)(c << 1);
+    }
+    return c;
+}
+
+void Tick(byte data, bool valid) {
+    if (valid) crc = Step(crc, data);
+}

@@ -1,0 +1,216 @@
+// UARTs on the ESP32-P4: five, UART0 (the console's when the console is
+// not the chip's own USB port) to UART4.
+//
+// Each has a queue of 128 bytes each way. It is the S3's UART in its newer
+// form, which is why this file is the P4's own: the clock it divides the
+// baud rate from is given in HP_SYS_CLKRST, not in the UART, and most
+// settings reach the UART only when it is told to take them (UartSync).
+// Its registers are in esp32p4/chip.clank; they, their
+// bits and the order of a UART's clocks and reset are ESP-IDF 6.1's
+// (soc/esp32p4/register/hw_ver3/soc/uart_reg.h, hal/uart_ll.h,
+// esp_driver_uart's uart_module_enable).
+
+namespace Chip;
+
+// Whether a byte arrives with a check bit, and which.
+enum Parity : byte { None, Even, Odd }
+
+// What UartErrors reports, added up.
+const uint UartOverrun = 1;         // bytes arrived with no room left for them, and are lost
+const uint UartFraming = 2;         // a byte's stop bit was not there
+const uint UartParity = 4;          // a byte's check bit was wrong
+const uint UartBreak = 8;           // the line was held low for longer than a byte
+
+const uint UartQueue = 128;
+
+Uart UART1 at 0x500CB000;
+Uart UART2 at 0x500CC000;
+Uart UART3 at 0x500CD000;
+Uart UART4 at 0x500CE000;
+
+static int UartNumber(Uart u) {
+    return u == UART0 ? 0 : u == UART1 ? 1 : u == UART2 ? 2 : u == UART3 ? 3 : 4;
+}
+
+// The UART's interrupt line.
+static int UartIrq(Uart u) {
+    return IrqUart0 + UartNumber(u);
+}
+
+// The UART's signal in the matrix of pins: the same number for what it
+// sends and what it receives (10, 13, 16, 19, 22).
+static uint UartSignal(Uart u) {
+    return (uint)(10 + 3 * UartNumber(u));
+}
+
+// The settings written so far reach the part of the UART that runs on its
+// own clock: a few of that clock's cycles.
+static void UartSync(Uart u) {
+    u.REG_UPDATE = 1;
+    while (u.REG_UPDATE != 0) { }
+}
+
+// A UART's clocks on and the UART as it is after a reset. The console's
+// is left as it is. The order is ESP-IDF's: the registers' clocks, the
+// reset, then the clock the UART runs on. Its input is held high across
+// the reset, as ESP-IDF does for one with no pin yet: a low input reads
+// as a break.
+static void UartReset(Uart u) {
+    int n = UartNumber(u);
+    if (n == 0) return;
+    uint bit = (uint)1 << n;
+    atomic {
+        HP_SYS_CLKRST.SOC_CLK_CTRL2.UART_APB_CLK_EN = HP_SYS_CLKRST.SOC_CLK_CTRL2.UART_APB_CLK_EN | bit;
+        HP_SYS_CLKRST.SOC_CLK_CTRL1.UART_SYS_CLK_EN = HP_SYS_CLKRST.SOC_CLK_CTRL1.UART_SYS_CLK_EN | bit;
+        GPIO.FUNC_IN_SEL_CFG[(int)UartSignal(u)].Write(IN_SEL: SignalHigh, SEL: true);
+        uint held = HP_SYS_CLKRST.HP_RST_EN1.RST_EN_UART_APB;
+        HP_SYS_CLKRST.HP_RST_EN1.RST_EN_UART_APB = held | bit;
+        HP_SYS_CLKRST.HP_RST_EN1.RST_EN_UART_APB = held & ~bit;
+        HP_SYS_CLKRST.PERI_CLK_CTRL11X[n].Update(UART_CLK_SRC_SEL: 0, UART_CLK_EN: true);
+        u.CLK_CONF.Update(TX_SCLK_EN: true, RX_SCLK_EN: true);
+    }
+}
+
+// The UART at that speed: 8 bits, no check bit, one stop bit. Its clock
+// is the 40 MHz crystal, which nothing else changes: divided by up to 256
+// first, then by the baud rate's divider (12 bits whole, and 16ths), as
+// ESP-IDF's uart_ll_set_baudrate divides it. Sixteen of the clock's cycles
+// a bit at the least.
+static void UartOn(Uart u, uint baud)
+    requires baud >= CrystalHz / (4095 * 256) + 1 && baud <= CrystalHz / 16
+{
+    UartFlush(u);
+    UartReset(u);
+    u.INT_ENA = 0;
+    uint pre = (CrystalHz + 4095 * baud - 1) / (4095 * baud);
+    uint div = (CrystalHz << 4) / (baud * pre);
+    int n = UartNumber(u);
+    atomic {
+        HP_SYS_CLKRST.PERI_CLK_CTRL11X[n + 1].UART_SCLK_DIV_NUM = pre - 1;
+    }
+    u.CLKDIV.Write(CLKDIV: div >> 4, FRAG: div & 15);
+    u.CONF0.Update(PARITY: false, PARITY_EN: false, BIT_NUM: 3, STOP_BIT_NUM: 1, LOOPBACK: false);
+    // No idle time added between bytes given at different moments.
+    u.IDLE_CONF.TX_IDLE_NUM = 0;
+    // A byte waiting asks, and so does a pause after bytes, of two bytes'
+    // time (in bits, of the longest byte: twelve): either way the handler
+    // empties the queue.
+    u.CONF1.RXFIFO_FULL_THRHD = 1;
+    u.TOUT_CONF.Update(RX_TOUT_EN: true, RX_TOUT_THRHD: 24);
+    UartSync(u);
+    UartEmpty(u, true, true);
+    u.INT_CLR = 0xFFFFFFFF;
+}
+
+// Empties the queue of what arrived, of what is to be sent, or both.
+static void UartEmpty(Uart u, bool arrived, bool toSend) {
+    u.CONF0.Update(RXFIFO_RST: arrived, TXFIFO_RST: toSend);
+    UartSync(u);
+    u.CONF0.Update(RXFIFO_RST: false, TXFIFO_RST: false);
+    UartSync(u);
+}
+
+// The check bit and the stop bits, 1 or 2. It waits for what is being
+// sent.
+static void UartFormat(Uart u, Parity parity, int stops) {
+    UartFlush(u);
+    u.CONF0.Update(PARITY: parity == Parity.Odd, PARITY_EN: parity != Parity.None,
+                   STOP_BIT_NUM: stops == 2 ? (uint)3 : 1);
+    UartSync(u);
+}
+
+static void UartOff(Uart u) {
+    UartFlush(u);
+    u.INT_ENA = 0;
+}
+
+// The pins it sends and receives on: any two (or one: it then hears
+// itself through the pin).
+static void UartPins(Uart u, int tx, int rx)
+    requires 0 <= tx && tx < Pins
+    requires 0 <= rx && rx < Pins
+{
+    uint signal = UartSignal(u);
+    PinHigh(tx);
+    PinDrivenBy(tx, signal);
+    PinFeeds(rx, signal);
+}
+
+// What it sends it receives, inside the chip, whatever its pins do: for a
+// program that tests itself.
+static void UartLoop(Uart u, bool on) {
+    atomic {
+        u.CONF0.LOOPBACK = on;
+        UartSync(u);
+    }
+}
+
+// Whether there is room for a byte to send.
+static bool UartCanSend(Uart u) {
+    return u.STATUS.TXFIFO_CNT < UartQueue - 2;
+}
+
+// A byte to send: it waits for room in the queue, not for the byte to go.
+static void UartSend(Uart u, byte b) {
+    while (u.STATUS.TXFIFO_CNT >= UartQueue - 2) { }
+    u.FIFO = b;
+}
+
+static void UartSendAll(Uart u, in byte[] bytes) {
+    for (int i = 0; i < bytes.Length; i++) UartSend(u, bytes[i]);
+}
+
+// Waits until everything given to it has gone out, the last stop bit too.
+static void UartFlush(Uart u) {
+    while (u.STATUS.TXFIFO_CNT != 0) { }
+    while (u.FSM_STATUS.ST_UTX_OUT != 0) { }
+}
+
+// A byte that has arrived, the oldest first; false when there is none.
+static bool UartTake(Uart u, out byte b) {
+    if (u.STATUS.RXFIFO_CNT == 0) {
+        b = 0;
+        return false;
+    }
+    b = (byte)u.FIFO;
+    return true;
+}
+
+// What has gone wrong since the last call (UartOverrun and the others,
+// added up; 0 is nothing). A handler takes every byte, then calls this:
+// it is what takes the UART's request back, and the chip asks again at
+// once while a byte waits, so taken back first it would come twice. After
+// an overrun the queue of what arrived is emptied, as ESP-IDF does: the
+// chip's count of it is no longer right.
+static uint UartErrors(Uart u) {
+    uint raised = u.INT_RAW;
+    u.INT_CLR = raised & 0x19D;
+    uint wrong = 0;
+    if ((raised & 1 << 4) != 0) {
+        wrong |= UartOverrun;
+        UartEmpty(u, true, false);
+    }
+    if ((raised & 1 << 3) != 0) wrong |= UartFraming;
+    if ((raised & 1 << 2) != 0) wrong |= UartParity;
+    if ((raised & 1 << 7) != 0) wrong |= UartBreak;
+    return wrong;
+}
+
+// From now on bytes that arrive ask for the UART's interrupt, on the
+// processor's line UartIrq(u) (IrqUart0 to IrqUart4). The handler calls
+// UartTake until there is nothing, then UartErrors.
+static void UartListen(Uart u) {
+    int n = UartNumber(u);
+    InterruptRoute(SourceUart0 + n, IrqUart0 + n);
+    atomic {
+        u.INT_CLR = 0x101;
+        u.INT_ENA |= 0x101;
+    }
+    InterruptOn(IrqUart0 + n);
+}
+
+static void UartUnlisten(Uart u) {
+    atomic {
+        u.INT_ENA &= ~(uint)0x101;
+    }
+}

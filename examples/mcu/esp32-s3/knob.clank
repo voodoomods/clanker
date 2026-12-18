@@ -1,0 +1,37 @@
+// A knob: a potentiometer's position, read by the analog converter and
+// drawn as a bar on the console, and as the LED's brightness.
+//
+//     clanker build examples/mcu/esp32-s3/knob.clank --chip esp32s3 --elf knob.elf
+//
+// A potentiometer has three legs: the outer two to 3.3 V and GND, the
+// middle one (the wiper) to GPIO 4. Turning it moves the wiper's voltage
+// from 0 to 3.3 V.
+//
+// AdcRead gives 0 to 4,095. The converter brings the voltage down before
+// it measures it, by one of four ranges (AdcRange): as it starts, the
+// widest, about 3.1 V at 4,095. GPIO 1 to 10 are its inputs.
+//
+// The LED is the board's (GPIO 38; 48 on board revision 1.0).
+
+const int Knob = 4;
+const int Led = 38;
+
+static byte[3] colours;
+
+void Main() {
+    AdcOn();
+    AdcPin(Knob);
+    StripOn(0, Led);
+    uint last = 9999;
+    while (true) {
+        uint now = AdcRead(Knob);
+        StripSet(ref colours, 0, 0, (byte)(now / 64), 0);
+        StripShow(colours);
+        if (now / 64 != last / 64) {                // a change worth showing
+            for (uint i = 0; i < now / 128; i++) Print("#");
+            Print($" {now}\n");
+            last = now;
+        }
+        DelayMs(50);
+    }
+}

@@ -1,0 +1,274 @@
+// The STM32H7's first DMA: its eight streams move bytes by themselves,
+// between two places in memory or between memory and a device, while the
+// program does something else.
+//
+// A channel is a stream, 0 to 7; a program gives each to one use at a
+// time. One start moves 65,535 bytes at most. The data cache is on, so
+// what a stream reads is first written out of the cache, and what it
+// fills is forgotten by the cache: an array a stream fills while the
+// program runs is a [Dma] one. The registers, their bits, the request
+// numbers and the order are ST's (stm32h743xx.h, stm32h7xx_hal_dma.c,
+// stm32h7xx_hal_spi.c).
+
+namespace Chip;
+
+const int DmaChannels = 8;
+const uint DmaMost = 65535;
+
+// The interrupts DmaTell asks for, one a channel.
+const int IrqDma0 = 11;
+const int IrqDma1 = 12;
+const int IrqDma2 = 13;
+const int IrqDma3 = 14;
+const int IrqDma4 = 15;
+const int IrqDma5 = 16;
+const int IrqDma6 = 17;
+const int IrqDma7 = 47;
+
+registers DmaStream {
+    uint CR at 0x00 {
+        bool EN at 0;           // moving: the chip takes it back at the end
+        bool TCIE at 4;         // its interrupt at the end
+        uint DIR at 7:6;        // 0 device to memory, 1 memory to device, 2 memory to memory
+        bool CIRC at 8;         // at the end it starts again from the first
+        bool PINC at 9;         // the address in PAR moves on
+        bool MINC at 10;        // the address in M0AR moves on
+        uint PSIZE at 12:11;    // what moves at a time on PAR's side: 0 a byte, 2 four of them
+        uint MSIZE at 14:13;    // and on M0AR's
+        uint PL at 17:16;       // which stream goes first
+    }
+    uint NDTR at 0x04;          // how many are left
+    uint PAR at 0x08;           // the device's register; the source, memory to memory
+    uint M0AR at 0x0C;
+    uint FCR at 0x14;
+}
+
+registers DMA1 at 0x40020000 {
+    uint LISR at 0x00;          // streams 0 to 3: six flags each
+    uint HISR at 0x04;          // streams 4 to 7
+    uint LIFCR at 0x08;         // written 1, a flag is taken back
+    uint HIFCR at 0x0C;
+    DmaStream[8] S at 0x10;
+}
+
+registers DMAMUX1 at 0x40020800 {
+    uint[16] CCR at 0x00;       // which device's request paces each stream
+}
+
+// How many bytes each stream is filling, for the cache to forget again at
+// the end: the processor may have read some of them, ahead of itself,
+// before the stream wrote them.
+//
+// It has a line of the cache to itself ([Dma]). DmaGo writes it between
+// the cache forgetting the bytes a stream will fill and the stream's
+// start; next to an array that is not a [Dma] one, that write brought the
+// array's line back into the cache as it was before the move, and the
+// cache put it over what the stream had moved there.
+[Dma] static uint[8] dmaFills;
+
+static void DmaOn() {
+    atomic {
+        RCC.AHB1ENR.DMA1EN = true;
+        uint settle = RCC.AHB1ENR;
+    }
+}
+
+// Where a stream's six flags are in its register: bit 2 a device's bus
+// error, bit 3 a transfer error, bit 5 the end.
+static int DmaShift(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    return (channel & 1) * 6 + (channel & 2) * 8;
+}
+
+static uint DmaFlags(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    uint all = channel < 4 ? DMA1.LISR : DMA1.HISR;
+    return (all >> DmaShift(channel)) & 0x3F;
+}
+
+static void DmaTakeBack(int channel, uint flags)
+    requires 0 <= channel && channel < DmaChannels
+{
+    if (channel < 4) DMA1.LIFCR = flags << DmaShift(channel);
+    else DMA1.HIFCR = flags << DmaShift(channel);
+}
+
+// Starts a stream. direction is 0 for a device's register to memory, 1 for
+// memory to a device's register, 2 for memory to memory, where `device` is
+// the source and moves on too. size is 0 for a byte at a time, 2 for four,
+// and count is in those.
+static void DmaGo(int channel, uint request, uint direction, uint device, uint memory, uint count, uint size)
+    requires 0 <= channel && channel < DmaChannels
+{
+    bool tells = DMA1.S[channel].CR.TCIE;
+    DMA1.S[channel].CR = 0;
+    while (DMA1.S[channel].CR.EN) { }
+    DMAMUX1.CCR[channel] = request;
+    DmaTakeBack(channel, 0x3F);
+    DMA1.S[channel].NDTR = count;
+    DMA1.S[channel].PAR = device;
+    DMA1.S[channel].M0AR = memory;
+    dmaFills[channel] = direction == 1 ? 0 : size == 2 ? count * 4 : count;
+    DMA1.S[channel].CR.Write(TCIE: tells, DIR: direction, PINC: direction == 2, MINC: true, PSIZE: size,
+                             MSIZE: size, PL: 2);
+    DMA1.S[channel].CR.EN = true;
+}
+
+// Starts moving count bytes from one address to another, and returns
+// while they move: four at a time where both addresses and the count are
+// multiples of 4, which is four times as fast.
+static void DmaMove(int channel, uint from, uint to, uint count)
+    requires 0 <= channel && channel < DmaChannels
+{
+    if (count == 0) return;
+    CacheStore(from, count);
+    CacheForget(to, count);
+    DeviceMemory();
+    if (((from | to | count) & 3) == 0) DmaGo(channel, 0, 2, from, to, count / 4, 2);
+    else DmaGo(channel, 0, 2, from, to, count, 0);
+}
+
+// Starts copying the first array into the second, as many bytes as the
+// shorter has and DmaMost at most, and returns while they move.
+static void DmaCopyStart(int channel, in byte[] from, ref byte[] to)
+    requires 0 <= channel && channel < DmaChannels
+{
+    uint n = (uint)(from.Length < to.Length ? from.Length : to.Length);
+    DmaMove(channel, from.Address, to.Address, n < DmaMost ? n : DmaMost);
+}
+
+// What the stream filled is the cache's to read afresh.
+static void DmaFilled(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    uint count = dmaFills[channel];
+    if (count == 0) return;
+    dmaFills[channel] = 0;
+    CacheForget(DMA1.S[channel].M0AR, count);
+    DeviceMemory();
+}
+
+// Whether a channel is still moving. What it filled is read after this
+// said no.
+static bool DmaBusy(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    DeviceMemory();
+    if (DMA1.S[channel].CR.EN) return true;
+    DmaFilled(channel);
+    return false;
+}
+
+// Whether the channel's last move stopped on an error.
+static bool DmaWrong(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    return (DmaFlags(channel) & 0x0C) != 0;
+}
+
+// Copies the first array into the second, as many bytes as the shorter
+// has, and waits for the last. False if the chip reported an error.
+static bool DmaCopy(int channel, in byte[] from, ref byte[] to)
+    requires 0 <= channel && channel < DmaChannels
+{
+    uint n = (uint)(from.Length < to.Length ? from.Length : to.Length);
+    uint at = 0;
+    while (at < n) {
+        uint part = n - at < DmaMost ? n - at : DmaMost;
+        DmaMove(channel, from.Address + at, to.Address + at, part);
+        while (DmaBusy(channel)) { }
+        if (DmaWrong(channel)) return false;
+        at += part;
+    }
+    return true;
+}
+
+static int DmaIrq(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    return channel < 7 ? IrqDma0 + channel : IrqDma7;
+}
+
+// The channel's interrupt (IrqDma0 to IrqDma7) at the end of each move, or
+// not. Its handler calls DmaTold.
+static void DmaTell(int channel, bool on)
+    requires 0 <= channel && channel < DmaChannels
+{
+    if (on) DmaTakeBack(channel, 0x20);     // an end from before is not one to tell of
+    DMA1.S[channel].CR.TCIE = on;
+    if (on) InterruptOn(DmaIrq(channel));
+    else InterruptOff(DmaIrq(channel));
+}
+
+static void DmaTold(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    DmaTakeBack(channel, 0x20);
+}
+
+static uint SpiRequest(Spi s) {
+    return s == SPI1 ? (uint)37 : s == SPI2 ? (uint)39 : 61;
+}
+
+// Starts sending the first array while the second fills with what comes
+// in, as many bytes as the shorter has and DmaMost at most, each through
+// a channel of its own, and returns while they move. SpiDmaEnd follows
+// when SpiDmaBusy says no.
+static void SpiDmaStart(Spi s, int sendChannel, int takeChannel, in byte[] send, ref byte[] take)
+    requires 0 <= sendChannel && sendChannel < DmaChannels
+    requires 0 <= takeChannel && takeChannel < DmaChannels
+{
+    uint n = (uint)(send.Length < take.Length ? send.Length : take.Length);
+    if (n > DmaMost) n = DmaMost;
+    if (n == 0) return;
+    s.CR1.SPE = false;
+    CacheStore(send.Address, n);
+    CacheForget(take.Address, n);
+    DeviceMemory();
+    DmaGo(takeChannel, SpiRequest(s), 0, s.RXDR.Address, take.Address, n, 0);
+    s.CFG1.RXDMAEN = true;
+    DmaGo(sendChannel, SpiRequest(s) + 1, 1, s.TXDR.Address, send.Address, n, 0);
+    s.CR2 = n;
+    s.CFG1.TXDMAEN = true;
+    s.IFCR = 0xFF8;
+    s.CR1.SPE = true;
+    s.CR1.CSTART = true;
+}
+
+static bool SpiDmaBusy(Spi s, int sendChannel, int takeChannel)
+    requires 0 <= sendChannel && sendChannel < DmaChannels
+    requires 0 <= takeChannel && takeChannel < DmaChannels
+{
+    DeviceMemory();
+    if (!s.CFG1.TXDMAEN) return false;
+    if (DMA1.S[takeChannel].CR.EN || !s.SR.EOT) return true;
+    DmaFilled(takeChannel);
+    return false;
+}
+
+// Gives the SPI back to SpiByte and the others.
+static void SpiDmaEnd(Spi s, int sendChannel, int takeChannel)
+    requires 0 <= sendChannel && sendChannel < DmaChannels
+    requires 0 <= takeChannel && takeChannel < DmaChannels
+{
+    s.CR1.SPE = false;
+    s.IFCR = 0xFF8;
+    s.CFG1.Update(RXDMAEN: false, TXDMAEN: false);
+    s.CR2 = 0;
+    SpiStart(s);
+}
+
+// Sends the first array while filling the second with what comes in,
+// through two channels, and waits for the last byte. False if the chip
+// reported an error.
+static bool SpiSwapDma(Spi s, int sendChannel, int takeChannel, in byte[] send, ref byte[] take)
+    requires 0 <= sendChannel && sendChannel < DmaChannels
+    requires 0 <= takeChannel && takeChannel < DmaChannels
+{
+    SpiDmaStart(s, sendChannel, takeChannel, send, ref take);
+    while (SpiDmaBusy(s, sendChannel, takeChannel)) { }
+    SpiDmaEnd(s, sendChannel, takeChannel);
+    return !DmaWrong(sendChannel) && !DmaWrong(takeChannel);
+}

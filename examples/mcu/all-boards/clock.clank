@@ -1,0 +1,35 @@
+// A clock: the alarm interrupts once a second, and Main prints how long
+// the board has been on, as hours, minutes and seconds.
+//
+//     clanker build examples/mcu/all-boards/clock.clank --chip esp32s3 --elf clock.elf
+//     clanker build examples/mcu/all-boards/clock.clank --chip stm32h7 --elf clock.elf
+//     clanker build examples/mcu/all-boards/clock.clank --chip rp2350 --elf clock.elf
+//
+// check: run h7 "00:00:03"; run s3 "00:00:02"; seconds 40
+//
+// The alarm is the chip's timer that rings once at a time (AlarmIn,
+// AlarmAt) or every so often (AlarmEvery). OnAlarm is its handler:
+// [Interrupt(IrqAlarm)] puts it in the chip's table of interrupts, on
+// whichever chip. The handler only counts, and Main prints between
+// interrupts. `seconds` is shared by the two; the compiler sees that by
+// itself, so there is nothing to mark on it.
+
+static uint seconds;
+
+[Interrupt(IrqAlarm)]
+void OnAlarm() {
+    if (AlarmRang()) seconds++;
+}
+
+void Main() {
+    AlarmEvery(1000000);                // in microseconds: once a second
+    uint shown = 0;
+    while (true) {
+        atomic {
+            while (seconds == shown) Wait();    // asleep until the alarm has rung
+        }
+        shown = seconds;
+        // :D2 is two digits at least: 7 as 07.
+        Print($"{shown / 3600:D2}:{shown / 60 % 60:D2}:{shown % 60:D2}\n");
+    }
+}

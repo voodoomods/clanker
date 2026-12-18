@@ -1,0 +1,139 @@
+// Time on the ESP32-S3: microseconds, waits, and an alarm.
+//
+// The chip's system timer counts sixteen times a microsecond, from the
+// crystal, in 52 bits, from the moment the chip starts: a little before
+// Boot, by the time its ROM takes to load the program. The alarm is the
+// first of its three.
+//
+// The registers and their offsets are ESP-IDF 6.1's (soc/systimer_reg.h).
+
+namespace Chip;
+
+registers SYSTIMER at 0x60023000 {
+    uint CONF at 0x00 {
+        bool TARGET0_WORK_EN at 24;     // the first alarm compares
+    }
+    uint UNIT0_OP at 0x04 {
+        bool VALUE_VALID at 29;         // the copy asked for is there
+        bool UPDATE at 30;              // write 1: copy the count to UNIT0_VALUE
+    }
+    uint TARGET0_HI at 0x1C;            // the count the first alarm is for
+    uint TARGET0_LO at 0x20;
+    uint TARGET0_CONF at 0x34;          // 0: once, against the first counter
+    uint UNIT0_VALUE_HI at 0x40;
+    uint UNIT0_VALUE_LO at 0x44;
+    uint COMP0_LOAD at 0x50;            // write 1: the alarm takes TARGET0
+    uint INT_ENA at 0x64;               // one bit an alarm: it interrupts
+    uint INT_CLR at 0x6C;               // write 1: its request is taken back
+    uint INT_ST at 0x70;                // it is interrupting
+}
+
+const uint TicksPerMicro = 16;
+
+// The count, sixteen to a microsecond. The chip copies it on request, and
+// a handler that asked in between would change the copy: so interrupts
+// are off for the few cycles from asking to reading.
+static ulong TimerCount() {
+    atomic {
+        SYSTIMER.UNIT0_OP.Write(UPDATE: true);
+        while (!SYSTIMER.UNIT0_OP.VALUE_VALID) { }
+        uint low = SYSTIMER.UNIT0_VALUE_LO;
+        uint high = SYSTIMER.UNIT0_VALUE_HI;
+        return (ulong)high << 32 | low;
+    }
+}
+
+// Microseconds since the chip started, 64 bits of them.
+static ulong Uptime() {
+    return TimerCount() >> 4;
+}
+
+// Microseconds since the chip started, 32 bits of them: they start again
+// from 0 every 71 minutes 35 seconds, and the difference of two readings
+// is right for spans up to that.
+static uint Micros() {
+    return (uint)(TimerCount() >> 4);
+}
+
+// A wait of at least so many microseconds, and less than one more: the
+// program does nothing else meanwhile, but its interrupts are taken.
+static void Delay(uint us) {
+    uint t0 = Micros();
+    while (Micros() - t0 <= us) { }
+}
+
+// The same in milliseconds.
+static void DelayMs(uint ms) {
+    while (ms > 4000000) {
+        Delay(4000000000);
+        ms -= 4000000;
+    }
+    Delay(ms * 1000);
+}
+
+// ---- the alarm ----
+static uint alarmEvery;     // microseconds from one time to the next; 0 for an alarm that comes once
+static ulong alarmAt;       // the count it is set for
+
+// The chip asks when the count is `at` or past it, so a moment that has
+// already gone by asks at once.
+static void AlarmAt(ulong at) {
+    SYSTIMER.TARGET0_HI = (uint)(at >> 32);
+    SYSTIMER.TARGET0_LO = (uint)at;
+    SYSTIMER.COMP0_LOAD = 1;
+}
+
+static void AlarmStart(uint us, uint every) {
+    InterruptRoute(SourceAlarm, IrqAlarm);
+    atomic {
+        alarmEvery = every;
+        alarmAt = TimerCount() + (ulong)us * TicksPerMicro;
+        SYSTIMER.CONF.TARGET0_WORK_EN = false;
+        SYSTIMER.INT_CLR = 1;
+        SYSTIMER.TARGET0_CONF = 0;
+        AlarmAt(alarmAt);
+        SYSTIMER.CONF.TARGET0_WORK_EN = true;
+        SYSTIMER.INT_ENA |= 1;
+    }
+    InterruptOn(IrqAlarm);
+}
+
+// The interrupt IrqAlarm, once, so many microseconds from now: never
+// sooner, and less than a sixteenth of one later. The handler calls
+// AlarmRang.
+static void AlarmIn(uint us) {
+    AlarmStart(us, 0);
+}
+
+// The interrupt IrqAlarm every so many microseconds, the first that long
+// from now. Each time is counted from the one before, not from when its
+// handler ran: the times don't drift.
+static void AlarmEvery(uint us) {
+    AlarmStart(us, us);
+}
+
+static void AlarmOff() {
+    atomic {
+        SYSTIMER.INT_ENA &= ~(uint)1;
+        SYSTIMER.CONF.TARGET0_WORK_EN = false;
+        SYSTIMER.INT_CLR = 1;
+    }
+}
+
+// For the handler: whether the alarm is what asked. It takes the request
+// back and sets the next time of a repeating alarm; one that comes once
+// stops comparing, or the chip would ask again as soon as the request is
+// gone.
+static bool AlarmRang() {
+    if ((SYSTIMER.INT_ST & 1) == 0) return false;
+    atomic {
+        if (alarmEvery != 0) {
+            alarmAt += (ulong)alarmEvery * TicksPerMicro;
+            AlarmAt(alarmAt);
+        } else {
+            SYSTIMER.CONF.TARGET0_WORK_EN = false;
+        }
+        SYSTIMER.INT_CLR = 1;
+    }
+    return true;
+}

@@ -1,0 +1,289 @@
+// Numbers of k 32-bit words, the lowest word first, and arithmetic modulo
+// an odd number m in Montgomery's form (a number a is kept as a * R mod m,
+// R = 2^(32k)): what checking an RSA or an ECDSA signature is made of
+// (clanker/lib/crypto/rsa.clank, clanker/lib/crypto/ecdsa.clank).
+//
+// A signature, a public key and a message are public: nothing here is
+// secret, and the time taken may depend on the numbers (a subtraction made
+// or not, a loop that stops early). Don't use it with a private key.
+//
+// Every number is an array and a count of words, k, at most its length;
+// a function that needs room for its work is given it (t, of k + 2 words).
+// An output is never one of the inputs: clanker refuses a call that would
+// give the same array twice where one is changed.
+
+namespace Big;
+
+// a[0 .. k] from s[at .. at + count], high byte first: the number's low 4k
+// bytes (higher words zero when count is less; bytes past 4k left out).
+static void FromBe(ref uint[] a, int k, in byte[] s, int at, int count)
+    requires 0 <= k && k <= a.Length
+    requires 0 <= count
+    requires 0 <= at && at <= s.Length && count <= s.Length && at + count <= s.Length
+{
+    for (int i = 0; i < k; i++) a[i] = 0;
+    // from the low end: p goes down from the last byte, w and shift up
+    int p = at + count;
+    int w = 0;
+    int shift = 0;
+    while (p > at && w < k) {
+        p--;
+        a[w] |= (uint)s[p] << shift;
+        shift += 8;
+        if (shift == 32) {
+            shift = 0;
+            w++;
+        }
+    }
+}
+
+// a[0 .. k] into s[at .. at + count], high byte first: its count low bytes.
+static void ToBe(ref byte[] s, int at, int count, in uint[] a, int k)
+    requires 0 <= k && k <= a.Length
+    requires 0 <= count
+    requires 0 <= at && at <= s.Length && count <= s.Length && at + count <= s.Length
+{
+    int p = at + count;
+    int w = 0;
+    int shift = 0;
+    while (p > at) {
+        p--;
+        uint v = 0;
+        if (w >= 0 && w < k) v = a[w] >> shift;
+        s[p] = (byte)v;
+        shift += 8;
+        if (shift == 32) {
+            shift = 0;
+            w++;
+        }
+    }
+}
+
+static void Copy(ref uint[] r, in uint[] a, int k)
+    requires 0 <= k && k <= r.Length && k <= a.Length
+{
+    for (int i = 0; i < k; i++) r[i] = a[i];
+}
+
+static void Zero(ref uint[] r, int k)
+    requires 0 <= k && k <= r.Length
+{
+    for (int i = 0; i < k; i++) r[i] = 0;
+}
+
+static bool IsZero(in uint[] a, int k)
+    requires 0 <= k && k <= a.Length
+{
+    uint any = 0;
+    for (int i = 0; i < k; i++) any |= a[i];
+    return any == 0;
+}
+
+// -1, 0 or 1 as a is below, equal to or above b.
+static int Cmp(in uint[] a, in uint[] b, int k)
+    requires 0 <= k && k <= a.Length && k <= b.Length
+{
+    for (int i = k - 1; i >= 0; i--) {
+        if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+    }
+    return 0;
+}
+
+// The number of bits of a, without its leading zeros.
+static int Bits(in uint[] a, int k)
+    requires 0 <= k && k <= a.Length
+{
+    for (int i = k - 1; i >= 0; i--) {
+        uint w = a[i];
+        if (w != 0) {
+            int n = 32 * i;
+            while (w != 0) {
+                n++;
+                w >>= 1;
+            }
+            return n;
+        }
+    }
+    return 0;
+}
+
+// Bit i of a (0 past its end).
+static int Bit(in uint[] a, int k, int i)
+    requires 0 <= k && k <= a.Length
+{
+    int w = i >> 5;
+    if (w < 0 || w >= k) return 0;
+    return (int)((a[w] >> (i & 31)) & 1);
+}
+
+// r = a + b, and the carry out of the top word.
+static uint Add(ref uint[] r, in uint[] a, in uint[] b, int k)
+    requires 0 <= k && k <= r.Length && k <= a.Length && k <= b.Length
+{
+    ulong c = 0;
+    for (int i = 0; i < k; i++) {
+        c += (ulong)a[i] + b[i];
+        r[i] = (uint)c;
+        c >>= 32;
+    }
+    return (uint)c;
+}
+
+// r = a - b, and 1 if that borrowed past the top word.
+static uint Sub(ref uint[] r, in uint[] a, in uint[] b, int k)
+    requires 0 <= k && k <= r.Length && k <= a.Length && k <= b.Length
+{
+    long c = 0;
+    for (int i = 0; i < k; i++) {
+        c += (long)a[i] - (long)b[i];
+        r[i] = (uint)c;
+        c >>= 32;
+    }
+    return c < 0 ? 1u : 0u;
+}
+
+// a -= b in place, and 1 if that borrowed.
+static uint SubIn(ref uint[] a, in uint[] b, int k)
+    requires 0 <= k && k <= a.Length && k <= b.Length
+{
+    long c = 0;
+    for (int i = 0; i < k; i++) {
+        c += (long)a[i] - (long)b[i];
+        a[i] = (uint)c;
+        c >>= 32;
+    }
+    return c < 0 ? 1u : 0u;
+}
+
+// a += b in place, and the carry.
+static uint AddIn(ref uint[] a, in uint[] b, int k)
+    requires 0 <= k && k <= a.Length && k <= b.Length
+{
+    ulong c = 0;
+    for (int i = 0; i < k; i++) {
+        c += (ulong)a[i] + b[i];
+        a[i] = (uint)c;
+        c >>= 32;
+    }
+    return (uint)c;
+}
+
+// r = a + b mod m, for a and b below m.
+//
+// [Small] on this and ModSub: a curve's point formulas add and subtract
+// sixteen times in a doubling, and a build for speed copied the three
+// loops into each place. As calls, the H7's ECDSA code is 22 KB smaller
+// at -O2 and a P-256 check 5% faster (bench/sig, 2026-12-13); a build for
+// size made them calls already.
+[Small] static void ModAdd(ref uint[] r, in uint[] a, in uint[] b, in uint[] m, int k)
+    requires 0 <= k && k <= r.Length && k <= a.Length && k <= b.Length && k <= m.Length
+{
+    uint carry = Add(ref r, a, b, k);
+    if (carry != 0 || Cmp(r, m, k) >= 0) SubIn(ref r, m, k);
+}
+
+// r = a - b mod m, for a and b below m.
+[Small] static void ModSub(ref uint[] r, in uint[] a, in uint[] b, in uint[] m, int k)
+    requires 0 <= k && k <= r.Length && k <= a.Length && k <= b.Length && k <= m.Length
+{
+    if (Sub(ref r, a, b, k) != 0) AddIn(ref r, m, k);
+}
+
+// -1/m mod 2^32, for m's lowest word m0 (odd): Montgomery's multiplier.
+static uint Inv0(uint m0) {
+    uint x = m0;                    // right in the low 3 bits: m0 * m0 = 1 mod 8
+    for (int i = 0; i < 4; i++) x *= 2 - m0 * x;    // 6, 12, 24, 48 bits
+    return 0 - x;
+}
+
+// r = a * b / R mod m (Montgomery's product), for a and b below m; q0 =
+// Inv0(m[0]); t has room for k + 2 words. Word by word, a row of a * b[i]
+// added and m * (the multiple that clears the lowest word) added, the sum
+// moved down a word (Koc's CIOS).
+static void MontMul(ref uint[] r, in uint[] a, in uint[] b, in uint[] m, uint q0, int k, ref uint[] t)
+    requires 1 <= k && k <= r.Length && k <= a.Length && k <= b.Length && k <= m.Length
+    requires k <= t.Length - 2
+{
+    for (int j = 0; j < k + 2; j++) t[j] = 0;
+    // One pass over t for each word of b: t = (t + a b[i] + q m) / 2^32,
+    // q chosen so the low word is 0. Two carries, each under 2^32.
+    for (int i = 0; i < k; i++) {
+        uint bi = b[i];
+        ulong c = (ulong)a[0] * bi + t[0];
+        uint q = (uint)c * q0;
+        ulong d = ((ulong)q * m[0] + (uint)c) >> 32;
+        c >>= 32;
+        for (int j = 1; j < k; j++) {
+            c = (ulong)a[j] * bi + t[j] + c;
+            d = (ulong)q * m[j] + (uint)c + d;
+            t[j - 1] = (uint)d;
+            c >>= 32;
+            d >>= 32;
+        }
+        d += (ulong)t[k] + c;
+        t[k - 1] = (uint)d;
+        t[k] = (uint)(d >> 32);
+    }
+    // t is below 2m: m off once if it is m or more.
+    bool over = t[k] != 0;
+    if (!over) {
+        over = true;
+        for (int i = k - 1; i >= 0; i--) {
+            if (t[i] != m[i]) {
+                over = t[i] > m[i];
+                break;
+            }
+        }
+    }
+    if (over) {
+        long c = 0;
+        for (int i = 0; i < k; i++) {
+            c += (long)t[i] - (long)m[i];
+            r[i] = (uint)c;
+            c >>= 32;
+        }
+    } else {
+        for (int i = 0; i < k; i++) r[i] = t[i];
+    }
+}
+
+// r = R * R mod m: what turns a number into Montgomery's form
+// (MontMul(x, R2) = x * R mod m). m odd, its top word not zero. Made from
+// 2^(b-1) (b, m's bits) doubled up to R * 2^s, s = 32k / 2^j, then squared
+// j times in Montgomery's form: each square of R * 2^e is R * 2^(2e). A
+// doubling costs about k word steps and a square about k^2, so j is 3 at
+// most: 4k doublings and 3 squares, where squaring all the way (j = 12 for
+// a 4096-bit m) costs about a quarter of an RSA check more. u has room for
+// k words, t for k + 2.
+static void R2(ref uint[] r, in uint[] m, uint q0, int k, ref uint[] u, ref uint[] t)
+    requires 1 <= k && k <= r.Length && k <= m.Length && k <= u.Length
+    requires k <= t.Length - 2
+{
+    int b = Bits(m, k);
+    int s = 32 * k;
+    int j = 0;
+    while ((s & 1) == 0 && j < 3) {
+        s >>= 1;
+        j++;
+    }
+    for (int i = 0; i < k; i++) r[i] = 0;
+    if (b < 1) return;
+    int top = b - 1;
+    int w = top >> 5;
+    if (w < k) r[w] = 1u << (top & 31);
+    // doubled from 2^(b-1) to 2^(32k + s)
+    for (int d = 0; d < 32 * k + s - top; d++) {
+        uint carry = 0;
+        for (int i = 0; i < k; i++) {
+            uint v = r[i];
+            r[i] = (v << 1) | carry;
+            carry = v >> 31;
+        }
+        bool over = carry != 0 || Cmp(r, m, k) >= 0;
+        if (over) SubIn(ref r, m, k);
+    }
+    for (int i = 0; i < j; i++) {
+        MontMul(ref u, r, r, m, q0, k, ref t);
+        Copy(ref r, u, k);
+    }
+}

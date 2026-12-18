@@ -1,0 +1,313 @@
+// The ESP32's two I2Cs, as the side that gives the clock.
+//
+// Seven-bit addresses, on any two pins. The chip holds 32 bytes each way,
+// so a longer call goes in pieces with the clock held between them. A
+// call gives up, and says false, when nobody answers the address, when a
+// byte is refused, or when the wires have been stuck for a tenth of a
+// second: it never waits for ever. The registers, their bits, the timing's
+// sums and the order are ESP-IDF 6.1's (soc/i2c_reg.h, i2c_struct.h,
+// hal/i2c_ll.h, i2c_hal.c, esp_driver_i2c/i2c_master.c). It works as the
+// ESP32-S3's does, with other numbers for the steps, the bus's 80 MHz as
+// its clock, bytes to send written at a second address as ESP-IDF does,
+// and no way to make it give up a call but a reset of the whole I2C.
+
+namespace Chip;
+
+const uint I2cPatience = 100000;    // microseconds a call waits for the wires
+
+// What the chip is told to do, one word a step: the step in bits 13 to
+// 11, and for bytes how many, in the low eight.
+const uint I2cStartStep = 0 << 11;
+const uint I2cWriteStep = 1 << 11 | 1 << 8;     // each byte has to be acknowledged
+const uint I2cReadStep = 2 << 11;               // acknowledging each
+const uint I2cLastReadStep = 2 << 11 | 1 << 10; // not acknowledging: the device is to stop
+const uint I2cStopStep = 3 << 11;
+const uint I2cPauseStep = 4 << 11;              // the clock held low until more steps come
+
+// The glitches shorter than this many bus cycles that the I2C does not
+// see on its wires: ESP-IDF's default.
+const uint I2cFilter = 7;
+
+registers I2c {
+    uint SCL_LOW_PERIOD at 0x00;
+    uint CTR at 0x04 {
+        bool SDA_FORCE_OUT at 0;    // the data pin only pulls low
+        bool SCL_FORCE_OUT at 1;    // and the clock's
+        bool MS_MODE at 4;          // gives the clock
+        bool TRANS_START at 5;      // do the steps
+    }
+    uint SR at 0x08 {
+        bool BUS_BUSY at 4;
+        uint RXFIFO_CNT at 13:8;    // bytes that came in
+    }
+    uint TO at 0x0C;                // bus cycles with no change of the wires that are too many
+    uint FIFO_CONF at 0x18 {
+        bool RX_FIFO_RST at 12;
+        bool TX_FIFO_RST at 13;
+    }
+    uint DATA at 0x1C;              // read: a byte that came in
+    uint INT_RAW at 0x20;           // bit 3 paused, 5 lost the wires, 7 stopped, 8 timed out, 10 not acknowledged
+    uint INT_CLR at 0x24;
+    uint INT_ENA at 0x28;
+    uint SDA_HOLD at 0x30;
+    uint SDA_SAMPLE at 0x34;
+    uint SCL_HIGH_PERIOD at 0x38;
+    uint SCL_START_HOLD at 0x40;
+    uint SCL_RSTART_SETUP at 0x44;
+    uint SCL_STOP_HOLD at 0x48;
+    uint SCL_STOP_SETUP at 0x4C;
+    uint SCL_FILTER_CFG at 0x50 {
+        uint THRES at 2:0;
+        bool EN at 3;
+    }
+    uint SDA_FILTER_CFG at 0x54 {
+        uint THRES at 2:0;
+        bool EN at 3;
+    }
+    uint[16] COMD at 0x58;          // the steps
+}
+
+I2c I2C0 at 0x3FF53000;
+I2c I2C1 at 0x3FF67000;
+
+// Where bytes to send are written.
+registers I2cAhb {
+    uint DATA at 0x1C;
+}
+
+I2cAhb I2C0_AHB at 0x60013000;
+I2cAhb I2C1_AHB at 0x60027000;
+
+static uint[2] i2cAsked;            // the clock each was asked for, for a reset after a call that failed
+
+static I2cAhb I2cSendAt(I2c i) {
+    return i == I2C0 ? I2C0_AHB : I2C1_AHB;
+}
+
+static void I2cEmpties(I2c i) {
+    i.FIFO_CONF.Update(RX_FIFO_RST: true, TX_FIFO_RST: true);
+    i.FIFO_CONF.Update(RX_FIFO_RST: false, TX_FIFO_RST: false);
+}
+
+// The I2C reset and set up for that clock.
+static void I2cSetUp(I2c i, uint hz) {
+    atomic {
+        if (i == I2C0) {
+            DPORT.PERIP_CLK_EN.I2C0_CLK_EN = true;
+            DPORT.PERIP_RST_EN.I2C0_RST = true;
+            DPORT.PERIP_RST_EN.I2C0_RST = false;
+        } else {
+            DPORT.PERIP_CLK_EN.I2C1_CLK_EN = true;
+            DPORT.PERIP_RST_EN.I2C1_RST = true;
+            DPORT.PERIP_RST_EN.I2C1_RST = false;
+        }
+    }
+    i.CTR.Write(MS_MODE: true, SDA_FORCE_OUT: true, SCL_FORCE_OUT: true);
+    I2cEmpties(i);
+    i.SCL_FILTER_CFG.Write(THRES: I2cFilter, EN: true);
+    i.SDA_FILTER_CFG.Write(THRES: I2cFilter, EN: true);
+    uint half = BusHz / hz / 2;
+    i.SCL_LOW_PERIOD = half - 1;
+    i.SCL_HIGH_PERIOD = half - (I2cFilter + 6);     // the filter's delay is added to the high time
+    i.SDA_HOLD = half / 2;
+    i.SDA_SAMPLE = half / 2;
+    i.SCL_RSTART_SETUP = half;
+    i.SCL_STOP_SETUP = half;
+    i.SCL_START_HOLD = half;
+    i.SCL_STOP_HOLD = half;
+    i.TO = half * 20;               // ten bits' time
+    i.INT_ENA = 0;
+    i.INT_CLR = 0x1FFF;
+}
+
+// On, at a clock of about hz: 100,000 and 400,000 are the usual two. The
+// wires' own rise time adds to every bit.
+static void I2cOn(I2c i, uint hz)
+    requires hz > BusHz / 2 / 0x3FFF && hz <= BusHz / 2 / 16      // the low and high times' 14 bits
+{
+    i2cAsked[i == I2C0 ? 0 : 1] = hz;
+    I2cSetUp(i, hz);
+}
+
+static void I2cOff(I2c i) {
+    atomic {
+        if (i == I2C0) DPORT.PERIP_CLK_EN.I2C0_CLK_EN = false;
+        else DPORT.PERIP_CLK_EN.I2C1_CLK_EN = false;
+    }
+}
+
+// The clock it is set for.
+static uint I2cHz(I2c i) {
+    return BusHz / (i.SCL_LOW_PERIOD + 1 + i.SCL_HIGH_PERIOD + I2cFilter + 6);
+}
+
+static void I2cPin(int pin, uint signal)
+    requires 0 <= pin && pin < Pins
+    requires signal < Signals
+{
+    PinHigh(pin);
+    PinOpenDrain(pin, true);
+    PinPull(pin, Pull.Up);
+    PinTo(pin, 2);
+    GPIO.FUNC_OUT_SEL_CFG[pin].Write(OUT_SEL: signal);
+    if (pin < 32) GPIO.ENABLE_W1TS = (uint)1 << pin;
+    else GPIO.ENABLE1_W1TS = (uint)1 << (pin - 32);
+    PinFeeds(pin, signal);
+}
+
+// The two pins: any two. Both only pull low, and are pulled up inside the
+// chip: that is enough for a short wire at 100,000; a longer one or a
+// faster clock wants resistors of a few kilohms to the supply.
+static void I2cPins(I2c i, int clock, int data)
+    requires 0 <= clock && clock < Pins
+    requires 0 <= data && data < Pins
+{
+    uint first = i == I2C0 ? (uint)29 : 95;     // the clock's signal; the data's follows
+    I2cPin(clock, first);
+    I2cPin(data, first + 1);
+}
+
+// After a call that failed: the wires are let go and the I2C is as new.
+// A byte not acknowledged is followed by a stop, as ESP-IDF does it; any
+// other failure, or a stop that does not come, by a reset of the I2C.
+static bool I2cFails(I2c i) {
+    if ((i.INT_RAW & 1 << 10) != 0 && (i.INT_RAW & 1 << 7) == 0) {
+        i.INT_CLR = 0x1FFF;
+        i.COMD[0] = I2cStopStep;
+        i.CTR.TRANS_START = true;
+        uint t0 = Micros();
+        while ((i.INT_RAW & 1 << 7) == 0 && Micros() - t0 < 10000) { }
+    }
+    if ((i.INT_RAW & 1 << 7) == 0) I2cSetUp(i, i2cAsked[i == I2C0 ? 0 : 1]);
+    I2cEmpties(i);
+    i.INT_CLR = 0x1FFF;
+    return false;
+}
+
+// Does the steps written; true when they ended in a stop or a pause.
+static bool I2cRuns(I2c i) {
+    i.INT_CLR = 0x1FFF;
+    i.CTR.TRANS_START = true;
+    uint t0 = Micros();
+    while (true) {
+        uint raw = i.INT_RAW;
+        if ((raw & (1 << 5 | 1 << 8 | 1 << 10)) != 0) return false;
+        if ((raw & (1 << 3 | 1 << 7)) != 0) return true;
+        if (Micros() - t0 > I2cPatience) return false;
+    }
+    return false;
+}
+
+// Where the pauses and the stops are among the steps. A stop at the same
+// step as the pause of the run before it went wrong on the ESP32
+// (measured, 2026-12-14, in every order of steps tried): the steps of that
+// run were not done, and bytes went out until the call gave up. So a
+// write pauses at the third step and a read at the fourth, and no stop
+// that follows one of them is there.
+
+// The address and the bytes, 32 at a time; with no stop the clock is left
+// held low for what follows.
+static bool I2cSends(I2c i, int address, in byte[] bytes, bool stop) {
+    I2cEmpties(i);
+    I2cAhb to = I2cSendAt(i);
+    to.DATA = (uint)address << 1;
+    int at = 0;
+    bool first = true;
+    while (true) {
+        int room = first ? 31 : 32;
+        int part = bytes.Length - at < room ? bytes.Length - at : room;
+        // A last piece that pauses has two bytes at least: two steps.
+        if (!stop && bytes.Length - at - part == 1) part--;
+        for (int k = 0; k < part; k++) to.DATA = bytes[at + k];
+        at += part;
+        bool last = at == bytes.Length;
+        if (first) {
+            i.COMD[0] = I2cStartStep;
+            i.COMD[1] = I2cWriteStep | (uint)(part + 1);
+            i.COMD[2] = last && stop ? I2cStopStep : I2cPauseStep;
+        } else if (last && stop) {
+            i.COMD[0] = I2cWriteStep | (uint)part;
+            i.COMD[1] = I2cStopStep;
+        } else {
+            i.COMD[0] = I2cWriteStep | (uint)(part - 1);
+            i.COMD[1] = I2cWriteStep | 1;
+            i.COMD[2] = I2cPauseStep;
+        }
+        if (!I2cRuns(i)) return I2cFails(i);
+        if (last) return true;
+        first = false;
+    }
+    return true;
+}
+
+// Reads into the array: after a write that paused, or alone.
+static bool I2cTakes(I2c i, int address, ref byte[] into) {
+    I2cSendAt(i).DATA = (uint)address << 1 | 1;
+    i.COMD[0] = I2cStartStep;
+    i.COMD[1] = I2cWriteStep | 1;
+    bool first = true;
+    int at = 0;
+    while (true) {
+        int part = into.Length - at < 32 ? into.Length - at : 32;
+        bool last = at + part == into.Length;
+        int c = first ? 2 : 0;
+        if (!last) {
+            if (!first) {
+                i.COMD[0] = I2cReadStep | (uint)(part - 2);
+                i.COMD[1] = I2cReadStep | 1;
+                c = 2;
+            }
+            i.COMD[c] = I2cReadStep | (uint)(first ? part : 1);
+            i.COMD[3] = I2cPauseStep;
+        } else {
+            if (part > 1) {
+                i.COMD[c] = I2cReadStep | (uint)(part - 1);
+                c++;
+            }
+            if (part > 0) {
+                i.COMD[c] = I2cLastReadStep | 1;
+                c++;
+            }
+            i.COMD[c] = I2cStopStep;
+        }
+        if (!I2cRuns(i)) return I2cFails(i);
+        if (i.SR.RXFIFO_CNT < (uint)part) return I2cFails(i);
+        for (int k = 0; k < part; k++) into[at + k] = (byte)i.DATA;
+        at += part;
+        if (last) return true;
+        first = false;
+    }
+    return true;
+}
+
+// Sends the bytes to the device at that address. False: nobody answered,
+// or a byte was refused, or the wires are stuck.
+static bool I2cWrite(I2c i, int address, in byte[] bytes) {
+    return I2cSends(i, address, bytes, true);
+}
+
+// Fills the array from the device at that address.
+static bool I2cRead(I2c i, int address, ref byte[] into) {
+    I2cEmpties(i);
+    return I2cTakes(i, address, ref into);
+}
+
+// Sends the first array and then fills the second, with no stop between:
+// how a device is asked for one of its registers.
+static bool I2cWriteRead(I2c i, int address, in byte[] send, ref byte[] take) {
+    if (take.Length == 0) return I2cSends(i, address, send, true);     // (a read of nothing would stop at the third step)
+    if (!I2cSends(i, address, send, false)) return false;
+    return I2cTakes(i, address, ref take);
+}
+
+// Whether a device answers the address: the address alone, as a write of
+// no bytes.
+static bool I2cThere(I2c i, int address) {
+    I2cEmpties(i);
+    I2cSendAt(i).DATA = (uint)address << 1;
+    i.COMD[0] = I2cStartStep;
+    i.COMD[1] = I2cWriteStep | 1;
+    i.COMD[2] = I2cStopStep;
+    if (!I2cRuns(i)) return I2cFails(i);
+    return true;
+}

@@ -1,0 +1,16 @@
+; The functions of kernel32.dll a clanker program for Windows calls: lld-link
+; makes the import library lld-link links against from this list.
+LIBRARY kernel32.dll
+EXPORTS
+    GetStdHandle
+    GetConsoleMode
+    WriteFile
+    ReadFile
+    WriteConsoleW
+    ReadConsoleW
+    GetLastError
+    ExitProcess
+    QueryPerformanceCounter
+    QueryPerformanceFrequency
+    Sleep
+    GetCommandLineW

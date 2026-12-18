@@ -1,0 +1,697 @@
+// X.509 certificates (RFC 5280, as the web uses them) and the check of a
+// server's chain: the DER read where it lies, with no heap and no copies;
+// the chain from the server's certificate to one of the roots the program
+// carries, each signature checked; the dates against the time (SNTP's);
+// the CA rules (basic constraints, path lengths, key usage, extended key
+// usage); and the server's name against its certificate's DNS names, a
+// wildcard allowed as the whole first label.
+//
+//     const byte[] Roots = File("roots.der");    // DER certificates back to back
+//     X509.Result r = X509.Verify(msg, at, count, n, Roots, Roots.Length, host, 0, hostCount, now);
+//
+// d holds the server's certificates, the i-th at at[i], count[i] bytes long,
+// its own first (as TLS 1.3's Certificate message has them); now is seconds
+// since 1970, UTC. Algorithms: ECDSA on P-256 and P-384 with SHA-256, -384
+// or -512; RSA keys of 2048 to 4096 bits with PKCS#1 v1.5 or PSS (RFC
+// 4055's parameters), SHA-256, -384 or -512; Ed25519. Their encodings are
+// compared whole with x509.bin's, and names byte for
+// byte, as rustls's webpki does. A root is a name and a key: its own dates
+// and constraints aren't checked. Not done: name constraints (a
+// certificate that has them critical is refused), revocation, IP addresses
+// as the server's name. Everything here is public: its time doesn't matter.
+
+namespace X509;
+
+const byte[] Known = File("x509.bin");  // 0-9 signatures, 10-13 keys, 14 serverAuth
+const int MaxChain = 8;                 // certificates the server may send
+const int MaxDepth = 6;                 // CAs between the server's certificate and a root
+
+const int KeyP256 = 0;
+const int KeyP384 = 1;
+const int KeyRsa = 2;
+const int KeyEd25519 = 3;
+
+enum Result : byte {
+    Ok,
+    BadEncoding,        // not DER, or not a certificate as RFC 5280 has it
+    UnknownAlgorithm,   // a signature or key this doesn't check
+    BadKey,             // an RSA key under 2048 bits or over 4096, or its exponent wrong
+    BadSignature,       // its issuer's name, but not its issuer's signature
+    Expired,
+    NotYetValid,
+    UnknownIssuer,      // no root and no other certificate sent has its issuer's name
+    NotCa,              // its issuer isn't a CA, or its key isn't for signing certificates
+    PathTooLong,        // more CAs below one than its path length allows, or than MaxDepth
+    WrongName,          // the server's certificate isn't for this name
+    UnknownCritical,    // an extension this doesn't know, marked critical
+    BadUsage,           // a key usage or extended key usage that doesn't allow this, or a CA as the server
+    TooMany             // more certificates than MaxChain
+}
+
+// Where a certificate's parts lie in its bytes, and what it says.
+struct Cert {
+    public int tbsAt;       // the signed part, its whole element
+    public int tbsEnd;
+    public int sigAlg;      // its signature's algorithm: an index in Known, 0 to 9; -1 in a root, unknown
+    public int sigAt;       // the signature (the BIT STRING's bytes)
+    public int sigEnd;
+    public int issuerAt;    // the issuer's Name, its whole element
+    public int issuerEnd;
+    public int subjectAt;
+    public int subjectEnd;
+    public long notBefore;  // seconds since 1970
+    public long notAfter;
+    public int keyKind;     // KeyP256 ...
+    public int keyAt;       // P-256 and P-384: 04 x y; Ed25519: its 32 bytes; RSA: n, no leading zero
+    public int keyEnd;
+    public uint e;          // RSA's exponent
+    public bool ca;
+    public int pathLen;     // -1: none
+    public int usage;       // key usage's first byte (digitalSignature 0x80, keyCertSign 0x04); -1: none
+    public bool hasEku;
+    public int ekuAt;       // extended key usage: the SEQUENCE's contents
+    public int ekuEnd;
+    public bool hasSan;
+    public int sanAt;       // subject alternative names: the SEQUENCE's contents
+    public int sanEnd;
+}
+
+// ---- DER
+
+// The element at d[at ..], which must end by d[end]: its tag (one byte)
+// and its contents, d[bodyAt .. bodyEnd]. False if it isn't DER: a tag of
+// more than one byte, or a length longer than it needs to be or than what
+// is left.
+static bool Element(in byte[] d, int at, int end, out int tag, out int bodyAt, out int bodyEnd) {
+    tag = 0;
+    bodyAt = 0;
+    bodyEnd = 0;
+    if (at < 0 || at >= d.Length || end > d.Length) return false;
+    int second = at + 1;
+    if (second >= end) return false;
+    tag = d[at];
+    if ((tag & 0x1F) == 0x1F) return false;
+    int len = d[second];
+    int p = second + 1;
+    if (len >= 0x80) {
+        int n = len - 0x80;
+        if (n < 1 || n > 3) return false;
+        len = 0;
+        for (int i = 0; i < n; i++) {
+            if (p >= end) return false;
+            len = (len << 8) | d[p];
+            p++;
+        }
+        if (len < 0x80) return false;                   // the short form would do
+        if (n >= 2 && len < 0x100) return false;
+        if (n == 3 && len < 0x10000) return false;
+    }
+    if (len > end - p) return false;
+    bodyAt = p;
+    bodyEnd = p + len;
+    return true;
+}
+
+// The same, false if its tag isn't want.
+static bool Expect(in byte[] d, int at, int end, int want, out int bodyAt, out int bodyEnd) {
+    int tag;
+    if (!Element(d, at, end, out tag, out bodyAt, out bodyEnd)) return false;
+    return tag == want;
+}
+
+// Whether a[aAt .. aEnd] and b[bAt .. bEnd] are the same bytes.
+static bool Same(in byte[] a, int aAt, int aEnd, in byte[] b, int bAt, int bEnd) {
+    if (aAt < 0 || bAt < 0 || aEnd > a.Length || bEnd > b.Length) return false;
+    int n = aEnd - aAt;
+    if (n < 0 || n != bEnd - bAt) return false;
+    for (int i = 0; i < n; i++) {
+        int p = aAt + i;
+        int q = bAt + i;
+        if (p < 0 || q < 0 || p >= a.Length || q >= b.Length) return false;
+        if (a[p] != b[q]) return false;
+    }
+    return true;
+}
+
+// The index of the encoding in Known that d[at .. end] is, of those from
+// first to last, or -1.
+static int Find(in byte[] d, int at, int end, int first, int last) {
+    int p = 0;
+    for (int i = 0; i <= last; i++) {
+        if (p >= Known.Length) return -1;
+        int n = Known[p];
+        p++;
+        if (i >= first && Same(d, at, end, Known, p, p + n)) return i;
+        p += n;
+    }
+    return -1;
+}
+
+// ---- Times
+
+// The number in the decimal digits d[at .. at + n], or -1.
+static int Digits(in byte[] d, int at, int n) {
+    int v = 0;
+    for (int i = 0; i < n; i++) {
+        int p = at + i;
+        if (p < 0 || p >= d.Length) return -1;
+        int c = d[p];
+        if (c < 48 || c > 57) return -1;
+        v = v * 10 + c - 48;
+    }
+    return v;
+}
+
+static int MonthDays(int year, int month) {
+    if (month == 2) return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28;
+    if (month == 4 || month == 6 || month == 9 || month == 11) return 30;
+    return 31;
+}
+
+// Days from 1 January 1970 to a date (Howard Hinnant's way).
+static long Days(int year, int month, int day) {
+    int y = month <= 2 ? year - 1 : year;
+    int era = (y >= 0 ? y : y - 399) / 400;
+    int yoe = y - era * 400;
+    int mp = month > 2 ? month - 3 : month + 9;
+    int doy = (153 * mp + 2) / 5 + day - 1;
+    int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return (long)era * 146097 + doe - 719468;
+}
+
+// The time at d[at ..], by d[end]: UTCTime (YYMMDDHHMMSSZ, the years 1950
+// to 2049) or GeneralizedTime (YYYYMMDDHHMMSSZ), as RFC 5280 has them; its
+// seconds since 1970, and where the next element starts.
+static bool Time(in byte[] d, int at, int end, out long seconds, out int next) {
+    seconds = 0;
+    next = 0;
+    int tag;
+    int b;
+    int e;
+    if (!Element(d, at, end, out tag, out b, out e)) return false;
+    next = e;
+    int year;
+    int p = b;
+    if (tag == 0x17) {
+        if (e - b != 13) return false;
+        year = Digits(d, p, 2);
+        if (year < 0) return false;
+        year += year < 50 ? 2000 : 1900;
+        p += 2;
+    } else if (tag == 0x18) {
+        if (e - b != 15) return false;
+        year = Digits(d, p, 4);
+        if (year < 0) return false;
+        p += 4;
+    } else {
+        return false;
+    }
+    int month = Digits(d, p, 2);
+    int day = Digits(d, p + 2, 2);
+    int hour = Digits(d, p + 4, 2);
+    int minute = Digits(d, p + 6, 2);
+    int second = Digits(d, p + 8, 2);
+    int z = p + 10;
+    if (z < 0 || z >= d.Length || d[z] != 90) return false;         // 'Z'
+    if (month < 1 || month > 12 || day < 1 || day > MonthDays(year, month)) return false;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) return false;
+    seconds = Days(year, month, day) * 86400 + hour * 3600 + minute * 60 + second;
+    return true;
+}
+
+// ---- A certificate
+
+// Its key, the SubjectPublicKeyInfo at d[at ..] by d[end]; next is where
+// the element after it starts.
+static Result Key(in byte[] d, int at, int end, ref Cert c, out int next) {
+    next = 0;
+    int b;
+    int e;
+    if (!Expect(d, at, end, 0x30, out b, out e)) return Result.BadEncoding;
+    next = e;
+    int ab;
+    int ae;
+    if (!Expect(d, b, e, 0x30, out ab, out ae)) return Result.BadEncoding;
+    int kind = Find(d, ab, ae, 10, 13);
+    if (kind < 0) return Result.UnknownAlgorithm;
+    c.keyKind = kind - 10;
+    int kb;
+    int ke;
+    if (!Expect(d, ae, e, 0x03, out kb, out ke) || ke != e) return Result.BadEncoding;
+    if (kb < 0 || kb >= ke || kb >= d.Length || d[kb] != 0) return Result.BadEncoding;     // no unused bits
+    kb++;
+    int len = ke - kb;
+    if (c.keyKind == KeyP256) {
+        if (len != 65) return Result.BadEncoding;
+    } else if (c.keyKind == KeyP384) {
+        if (len != 97) return Result.BadEncoding;
+    } else if (c.keyKind == KeyEd25519) {
+        if (len != 32) return Result.BadEncoding;
+    } else {
+        // RSAPublicKey: SEQUENCE { n INTEGER, e INTEGER }
+        int rb;
+        int re;
+        if (!Expect(d, kb, ke, 0x30, out rb, out re) || re != ke) return Result.BadEncoding;
+        int nb;
+        int ne;
+        if (!Expect(d, rb, re, 0x02, out nb, out ne)) return Result.BadEncoding;
+        if (nb < 0 || nb >= ne || ne > d.Length) return Result.BadEncoding;
+        if (d[nb] >= 0x80) return Result.BadEncoding;                     // negative
+        if (d[nb] == 0) {
+            nb++;
+            if (nb >= ne || d[nb] < 0x80) return Result.BadEncoding;      // a zero it doesn't need
+        }
+        int bytes = ne - nb;
+        if (bytes < 256 || bytes > 512) return Result.BadKey;
+        int eb;
+        int ee;
+        if (!Expect(d, ne, re, 0x02, out eb, out ee) || ee != re) return Result.BadEncoding;
+        if (eb < 0 || eb >= ee || ee > d.Length || d[eb] >= 0x80) return Result.BadEncoding;
+        if (d[eb] == 0) {
+            eb++;
+            if (eb >= ee || d[eb] < 0x80) return Result.BadEncoding;
+        }
+        if (ee - eb > 4) return Result.BadKey;
+        uint v = 0;
+        for (int p = eb; p < ee; p++) v = (v << 8) | d[p];
+        if (v < 3 || (v & 1) == 0) return Result.BadKey;
+        c.e = v;
+        kb = nb;
+        ke = ne;
+    }
+    c.keyAt = kb;
+    c.keyEnd = ke;
+    return Result.Ok;
+}
+
+// basicConstraints: SEQUENCE { cA BOOLEAN DEFAULT FALSE, pathLenConstraint INTEGER OPTIONAL }
+static Result Basic(in byte[] d, int at, int end, ref Cert c) {
+    int b;
+    int e;
+    if (!Expect(d, at, end, 0x30, out b, out e) || e != end) return Result.BadEncoding;
+    int p = b;
+    if (p < e) {
+        int tag;
+        int vb;
+        int ve;
+        if (!Element(d, p, e, out tag, out vb, out ve)) return Result.BadEncoding;
+        if (tag == 0x01) {
+            // DER leaves FALSE out, as the default
+            if (ve - vb != 1 || vb < 0 || vb >= d.Length || d[vb] != 0xFF) return Result.BadEncoding;
+            c.ca = true;
+            p = ve;
+        }
+    }
+    if (p < e) {
+        int vb;
+        int ve;
+        if (!Expect(d, p, e, 0x02, out vb, out ve) || ve != e) return Result.BadEncoding;
+        if (ve - vb != 1 || vb < 0 || vb >= d.Length || d[vb] >= 0x80) return Result.BadEncoding;
+        c.pathLen = d[vb];
+    }
+    return Result.Ok;
+}
+
+// keyUsage: a BIT STRING; its first byte kept.
+static Result Usage(in byte[] d, int at, int end, ref Cert c) {
+    int b;
+    int e;
+    if (!Expect(d, at, end, 0x03, out b, out e) || e != end) return Result.BadEncoding;
+    if (b < 0 || b >= d.Length) return Result.BadEncoding;
+    int first = b + 1;
+    if (first >= e || first >= d.Length) return Result.BadEncoding;
+    if (d[b] > 7) return Result.BadEncoding;
+    c.usage = d[first];
+    return Result.Ok;
+}
+
+// The extensions, the [3] element's contents d[at .. end].
+static Result Extensions(in byte[] d, int at, int end, ref Cert c) {
+    int b;
+    int e;
+    if (!Expect(d, at, end, 0x30, out b, out e) || e != end || b == e) return Result.BadEncoding;
+    int seen = 0;
+    int p = b;
+    while (p < e) {
+        int xb;
+        int xe;
+        if (!Expect(d, p, e, 0x30, out xb, out xe)) return Result.BadEncoding;
+        p = xe;
+        int ob;
+        int oe;
+        if (!Expect(d, xb, xe, 0x06, out ob, out oe)) return Result.BadEncoding;
+        bool critical = false;
+        int tag;
+        int vb;
+        int ve;
+        if (!Element(d, oe, xe, out tag, out vb, out ve)) return Result.BadEncoding;
+        if (tag == 0x01) {
+            if (ve - vb != 1 || vb < 0 || vb >= d.Length || d[vb] != 0xFF) return Result.BadEncoding;
+            critical = true;
+            if (!Element(d, ve, xe, out tag, out vb, out ve)) return Result.BadEncoding;
+        }
+        if (tag != 0x04 || ve != xe) return Result.BadEncoding;
+        // id-ce: 2.5.29.x, 55 1D x
+        int which = -1;
+        if (oe - ob == 3 && ob >= 0 && ob < d.Length) {
+            int second = ob + 1;
+            int third = ob + 2;
+            if (third < d.Length && d[ob] == 0x55 && d[second] == 0x1D) which = d[third];
+        }
+        int bit = 0;
+        Result r = Result.Ok;
+        if (which == 19) {
+            bit = 1;
+            r = Basic(d, vb, ve, ref c);
+        } else if (which == 15) {
+            bit = 2;
+            r = Usage(d, vb, ve, ref c);
+        } else if (which == 17 || which == 37) {
+            bit = which == 17 ? 4 : 8;
+            int sb;
+            int se;
+            if (!Expect(d, vb, ve, 0x30, out sb, out se) || se != ve || sb == se) return Result.BadEncoding;
+            if (which == 17) {
+                c.hasSan = true;
+                c.sanAt = sb;
+                c.sanEnd = se;
+            } else {
+                c.hasEku = true;
+                c.ekuAt = sb;
+                c.ekuEnd = se;
+            }
+        } else if (critical) {
+            return Result.UnknownCritical;
+        }
+        if (r != Result.Ok) return r;
+        if ((seen & bit) != 0) return Result.BadEncoding;      // twice
+        seen |= bit;
+    }
+    return Result.Ok;
+}
+
+// Reads the certificate that is exactly d[at .. end] into c. A root's
+// (anchor) own signature isn't checked, so its algorithm may be one this
+// doesn't know (some of Mozilla's roots sign themselves with SHA-1).
+static Result Parse(in byte[] d, int at, int end, ref Cert c, bool anchor) {
+    c.ca = false;
+    c.pathLen = -1;
+    c.usage = -1;
+    c.hasEku = false;
+    c.hasSan = false;
+    c.e = 0;
+    int b;
+    int e;
+    if (!Expect(d, at, end, 0x30, out b, out e) || e != end) return Result.BadEncoding;
+    int tb;
+    int te;
+    if (!Expect(d, b, e, 0x30, out tb, out te)) return Result.BadEncoding;
+    c.tbsAt = b;
+    c.tbsEnd = te;
+    // signatureAlgorithm, then signatureValue: a BIT STRING with no unused bits
+    int ab;
+    int ae;
+    if (!Expect(d, te, e, 0x30, out ab, out ae)) return Result.BadEncoding;
+    c.sigAlg = Find(d, ab, ae, 0, 9);
+    if (c.sigAlg < 0 && !anchor) return Result.UnknownAlgorithm;
+    int sb;
+    int se;
+    if (!Expect(d, ae, e, 0x03, out sb, out se) || se != e) return Result.BadEncoding;
+    if (sb < 0 || sb >= se || sb >= d.Length || d[sb] != 0) return Result.BadEncoding;
+    c.sigAt = sb + 1;
+    c.sigEnd = se;
+
+    // the signed part: version (3 only), serial, signature, issuer, validity,
+    // subject, key, then optional unique IDs and the extensions
+    int ib;
+    int ie;
+    if (!Expect(d, tb, te, 0xA0, out ib, out ie)) return Result.BadEncoding;
+    int vb;
+    int ve;
+    if (!Expect(d, ib, ie, 0x02, out vb, out ve) || ve != ie) return Result.BadEncoding;
+    if (ve - vb != 1 || vb < 0 || vb >= d.Length || d[vb] != 2) return Result.BadEncoding;
+    int p = ie;
+    if (!Expect(d, p, te, 0x02, out ib, out ie)) return Result.BadEncoding;
+    if (ie - ib < 1 || ie - ib > 21) return Result.BadEncoding;
+    p = ie;
+    if (!Expect(d, p, te, 0x30, out ib, out ie)) return Result.BadEncoding;
+    if (!Same(d, ib, ie, d, ab, ae)) return Result.BadEncoding;        // the same as the outer one
+    p = ie;
+    if (!Expect(d, p, te, 0x30, out ib, out ie)) return Result.BadEncoding;
+    c.issuerAt = p;
+    c.issuerEnd = ie;
+    p = ie;
+    if (!Expect(d, p, te, 0x30, out ib, out ie)) return Result.BadEncoding;
+    long from;
+    long to;
+    int n1;
+    int n2;
+    if (!Time(d, ib, ie, out from, out n1) || !Time(d, n1, ie, out to, out n2) || n2 != ie) return Result.BadEncoding;
+    c.notBefore = from;
+    c.notAfter = to;
+    p = ie;
+    if (!Expect(d, p, te, 0x30, out ib, out ie)) return Result.BadEncoding;
+    c.subjectAt = p;
+    c.subjectEnd = ie;
+    p = ie;
+    int next;
+    Result r = Key(d, p, te, ref c, out next);
+    if (r != Result.Ok) return r;
+    p = next;
+    int last = 0;
+    while (p < te) {
+        int tag;
+        if (!Element(d, p, te, out tag, out ib, out ie)) return Result.BadEncoding;
+        if (tag <= last) return Result.BadEncoding;                     // in order, each once
+        last = tag;
+        if (tag == 0xA3) {
+            r = Extensions(d, ib, ie, ref c);
+            if (r != Result.Ok) return r;
+        } else if (tag != 0x81 && tag != 0x82) {
+            return Result.BadEncoding;
+        }
+        p = ie;
+    }
+    return Result.Ok;
+}
+
+// ---- The checks
+
+// Whether child's signature (child in d) is the key's of parent (in pd).
+static bool Signed(in byte[] d, in Cert child, in byte[] pd, in Cert parent) {
+    int ta = child.tbsAt;
+    int tc = child.tbsEnd - ta;
+    int sa = child.sigAt;
+    int sc = child.sigEnd - sa;
+    int ka = parent.keyAt;
+    int kc = parent.keyEnd - ka;
+    if (ta < 0 || tc < 0 || ta > d.Length || tc > d.Length || ta + tc > d.Length) return false;
+    if (sa < 0 || sc < 0 || sa > d.Length || sc > d.Length || sa + sc > d.Length) return false;
+    if (ka < 0 || kc < 0 || ka > pd.Length || kc > pd.Length || ka + kc > pd.Length) return false;
+    return SignedWith(child.sigAlg, d, ta, tc, d, sa, sc, pd, ka, kc, parent.keyKind, parent.e);
+}
+
+// Whether s[sa .. sa + sc] is the signature of m[ma .. ma + mc] by the key
+// k[ka .. ka + kc] (of kind KeyP256 ..., RSA's exponent e) with the
+// algorithm Known[alg] (0 to 9). For a certificate's signature, and TLS's
+// CertificateVerify.
+static bool SignedWith(int alg, in byte[] m, int ma, int mc, in byte[] s, int sa, int sc, in byte[] k, int ka, int kc,
+                       int kind, uint e)
+    requires 0 <= ma && ma <= m.Length && 0 <= mc && mc <= m.Length && ma + mc <= m.Length
+    requires 0 <= sa && sa <= s.Length && 0 <= sc && sc <= s.Length && sa + sc <= s.Length
+    requires 0 <= ka && ka <= k.Length && 0 <= kc && kc <= k.Length && ka + kc <= k.Length
+{
+    if (alg < 0 || alg > 9) return false;
+    if (alg == 9) {
+        if (kind != KeyEd25519 || kc != 32 || sc != 64) return false;
+        byte[32] key;
+        byte[64] sig;
+        for (int i = 0; i < 32; i++) key[i] = k[ka + i];
+        for (int i = 0; i < 64; i++) sig[i] = s[sa + i];
+        return Ed25519.VerifyPart(key, m, ma, mc, sig);
+    }
+    int bits = 256 + 128 * (alg % 3);           // 0, 3, 6: SHA-256; 1, 4, 7: -384; 2, 5, 8: -512
+    Rsa.Hash h;
+    h.Begin(bits);
+    h.Add(m, ma, mc);
+    byte[64] digest;
+    h.Finish(ref digest);
+    if (alg <= 2) {
+        if (kind != KeyP256 && kind != KeyP384) return false;
+        int size = kind == KeyP256 ? 32 : 48;
+        byte[96] rs;
+        if (!Ecdsa.FromDer(ref rs, 0, s, sa, sc, size)) return false;
+        return Ecdsa.Verify(kind == KeyP256 ? Ecdsa.P256 : Ecdsa.P384, k, ka, kc, digest, 0, bits / 8, rs, 0);
+    }
+    if (kind != KeyRsa) return false;
+    if (alg <= 5) return Rsa.VerifyPkcs1(k, ka, kc, e, s, sa, sc, bits, digest);
+    return Rsa.VerifyPss(k, ka, kc, e, s, sa, sc, bits, digest, bits / 8);
+}
+
+static Result Dates(in Cert c, long now) {
+    if (now < c.notBefore) return Result.NotYetValid;
+    if (now > c.notAfter) return Result.Expired;
+    return Result.Ok;
+}
+
+// Whether c's extended key usage, if it has one, allows a TLS server:
+// serverAuth (anyExtendedKeyUsage isn't taken, as OpenSSL and webpki
+// don't take it).
+static bool ForServers(in byte[] d, in Cert c) {
+    if (!c.hasEku) return true;
+    int p = c.ekuAt;
+    while (p < c.ekuEnd) {
+        int b;
+        int e;
+        if (!Expect(d, p, c.ekuEnd, 0x06, out b, out e)) return false;
+        if (Find(d, p, e, 14, 14) >= 0) return true;
+        p = e;
+    }
+    return false;
+}
+
+static int Lower(int ch) {
+    return ch >= 65 && ch <= 90 ? ch + 32 : ch;
+}
+
+// Whether the DNS name d[at .. end] (from a certificate) is the name
+// host[hostAt .. hostAt + hostCount]: ASCII letters in either case; "*."
+// as its start stands for one whole label, and then at least two labels
+// must follow it ("*.example.com", not "*.com").
+static bool DnsMatch(in byte[] d, int at, int end, in byte[] host, int hostAt, int hostCount)
+    requires 0 <= hostAt && hostAt <= host.Length && 0 <= hostCount && hostCount <= host.Length
+    requires hostAt + hostCount <= host.Length
+{
+    if (at < 0 || end > d.Length || at >= end) return false;
+    int h = hostAt;
+    int hEnd = hostAt + hostCount;
+    int p = at;
+    int second = at + 1;
+    if (d[at] == 42 && second < end && d[second] == 46) {               // "*."
+        int dots = 0;
+        for (int i = second + 1; i < end; i++) {
+            if (d[i] == 46) dots++;
+            if (d[i] == 42) return false;
+        }
+        if (dots < 1) return false;
+        // the host's first label: one character at least, then its dot
+        int q = h;
+        while (q < hEnd && host[q] != 46) q++;
+        if (q == h || q >= hEnd) return false;
+        h = q;
+        p = second;
+    }
+    if (end - p != hEnd - h) return false;
+    while (p < end && h < hEnd) {
+        int c = d[p];
+        if (c == 42) return false;
+        if (Lower(c) != Lower(host[h])) return false;
+        p++;
+        h++;
+    }
+    return p == end && h == hEnd;
+}
+
+// Whether one of c's DNS names is host's.
+static bool NameMatches(in byte[] d, in Cert c, in byte[] host, int hostAt, int hostCount)
+    requires 0 <= hostAt && hostAt <= host.Length && 0 <= hostCount && hostCount <= host.Length
+    requires hostAt + hostCount <= host.Length
+{
+    if (!c.hasSan || hostCount < 1) return false;
+    int p = c.sanAt;
+    while (p < c.sanEnd) {
+        int tag;
+        int b;
+        int e;
+        if (!Element(d, p, c.sanEnd, out tag, out b, out e)) return false;
+        if (tag == 0x82 && DnsMatch(d, b, e, host, hostAt, hostCount)) return true;
+        p = e;
+    }
+    return false;
+}
+
+// The i-th certificate of the server's into c.
+static Result ParseAt(in byte[] d, in int[] at, in int[] count, int i, ref Cert c) {
+    if (i < 0 || i >= at.Length || i >= count.Length) return Result.BadEncoding;
+    int a = at[i];
+    int k = count[i];
+    if (a < 0 || k < 0 || a > d.Length || k > d.Length || a + k > d.Length) return Result.BadEncoding;
+    return Parse(d, a, a + k, ref c, false);
+}
+
+// Whether c may sign the certificates below it: below of them CAs.
+static Result MaySign(in byte[] d, in Cert c, int below, long now) {
+    if (!c.ca) return Result.NotCa;
+    if (c.usage >= 0 && (c.usage & 0x04) == 0) return Result.NotCa;
+    if (c.pathLen >= 0 && below > c.pathLen) return Result.PathTooLong;
+    if (!ForServers(d, c)) return Result.BadUsage;
+    return Dates(c, now);
+}
+
+// The server's chain, d's certificates (the i-th at at[i], count[i] bytes
+// long, its own first), n of them, against roots[0 .. rootsCount] (DER
+// certificates back to back), for the server's name host[hostAt .. hostAt + hostCount] at now
+// (seconds since 1970, UTC). From the server's certificate each step finds
+// its issuer by name among the roots, then among the others sent (each
+// used once), and checks its signature; a root ends the chain. When no
+// issuer fits, the result is why the last one with the right name didn't,
+// or why one sent couldn't be read.
+static Result Verify(in byte[] d, in int[] at, in int[] count, int n, in byte[] roots, int rootsCount,
+                     in byte[] host, int hostAt, int hostCount, long now)
+    requires 0 <= hostAt && hostAt <= host.Length && 0 <= hostCount && hostCount <= host.Length
+    requires hostAt + hostCount <= host.Length
+    requires 0 <= rootsCount && rootsCount <= roots.Length
+{
+    if (n < 1) return Result.BadEncoding;
+    if (n > MaxChain) return Result.TooMany;
+    Cert cur;
+    Result r = ParseAt(d, at, count, 0, ref cur);
+    if (r != Result.Ok) return r;
+    if (cur.ca) return Result.BadUsage;
+    if (cur.usage >= 0 && (cur.usage & 0x80) == 0) return Result.BadUsage;
+    if (!ForServers(d, cur)) return Result.BadUsage;
+    r = Dates(cur, now);
+    if (r != Result.Ok) return r;
+    if (!NameMatches(d, cur, host, hostAt, hostCount)) return Result.WrongName;
+    int used = 1;
+    for (int depth = 0; depth <= MaxDepth; depth++) {
+        Result why = Result.UnknownIssuer;
+        int p = 0;
+        while (p < rootsCount) {
+            int tag;
+            int b;
+            int e;
+            if (!Element(roots, p, rootsCount, out tag, out b, out e)) return Result.BadEncoding;
+            Cert root;
+            if (Parse(roots, p, e, ref root, true) == Result.Ok
+                && Same(d, cur.issuerAt, cur.issuerEnd, roots, root.subjectAt, root.subjectEnd)) {
+                if (Signed(d, cur, roots, root)) return Result.Ok;
+                why = Result.BadSignature;
+            }
+            p = e;
+        }
+        if (depth == MaxDepth) return Result.PathTooLong;
+        bool found = false;
+        for (int i = 1; i < n && !found; i++) {
+            if (((used >> i) & 1) != 0) continue;
+            Cert cand;
+            Result read = ParseAt(d, at, count, i, ref cand);
+            if (read != Result.Ok) {
+                if (why == Result.UnknownIssuer) why = read;        // perhaps the issuer, unread
+                continue;
+            }
+            if (!Same(d, cur.issuerAt, cur.issuerEnd, d, cand.subjectAt, cand.subjectEnd)) continue;
+            Result x = MaySign(d, cand, depth, now);
+            if (x == Result.Ok && !Signed(d, cur, d, cand)) x = Result.BadSignature;
+            if (x != Result.Ok) {
+                why = x;
+                continue;
+            }
+            cur = cand;
+            used |= 1 << i;
+            found = true;
+        }
+        if (!found) return why;
+    }
+    return Result.PathTooLong;
+}

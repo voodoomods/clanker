@@ -1,0 +1,1360 @@
+// The widgets, and the window's functions a program calls (namespace Gui).
+//
+// Sizes a program gives are in points (1/96 inch); the library makes them
+// pixels at the window's scale. Colours are 0xRRGGBB.
+
+using GuiIn;
+using Gui;
+
+namespace Gui {
+
+// The keys Pressed() takes. Letters and digits are their capitals' and
+// digits' codes; Shift does not change them (the character typed comes to
+// a text box on its own).
+enum Key {
+    None = 0, Backspace = 8, Tab = 9, Enter = 13, Escape = 27, Space = 32,
+    D0 = 48, D1 = 49, D2 = 50, D3 = 51, D4 = 52, D5 = 53, D6 = 54, D7 = 55, D8 = 56, D9 = 57,
+    A = 65, B = 66, C = 67, D = 68, E = 69, F = 70, G = 71, H = 72, I = 73, J = 74, K = 75, L = 76, M = 77,
+    N = 78, O = 79, P = 80, Q = 81, R = 82, S = 83, T = 84, U = 85, V = 86, W = 87, X = 88, Y = 89, Z = 90,
+    Delete = 127, Left = 256, Right = 257, Up = 258, Down = 259, Home = 260, End = 261, PageUp = 262,
+    PageDown = 263, Insert = 264, F1 = 270, F2 = 271, F3 = 272, F4 = 273, F5 = 274, F6 = 275, F7 = 276,
+    F8 = 277, F9 = 278, F10 = 279, F11 = 280, F12 = 281
+}
+
+// What Transport() says was pressed.
+const int Previous = 1;
+const int Play = 2;
+const int Pause = 3;
+const int Stop = 4;
+const int Next = 5;
+
+// ---- the window ----
+
+// A window with the system's frame, w x h points: false when there is no display.
+static bool Open(string title, int w, int h) {
+    if (!Win.Open(title, w, h)) return false;
+    hidden = false;
+    skinned = false;
+    Opened(Win.Width(), Win.Height(), Win.Scale());
+    return true;
+}
+
+// A window with no system frame: the library draws its title bar, its
+// buttons and its edges in the skin, and its shape (Shape, ShapeFree).
+static bool OpenSkinned(string title, int w, int h) {
+    if (!Win.OpenSkinned(title, w, h)) return false;
+    hidden = false;
+    skinned = true;
+    Opened(Win.Width(), Win.Height(), Win.Scale());
+    skinTitle.Set(title);
+    return true;
+}
+
+// A window off the screen, w x h pixels at scale 1, for tests: events come
+// from the Send functions, and Frame() is false when they have all been
+// taken and nothing more is owed (the window stays open: send more).
+static bool OpenHidden(int w, int h) {
+    hidden = true;
+    skinned = false;
+    Opened(Clamp(w, 0, MaxSide), Clamp(h, 0, MaxSide), 256);
+    return true;
+}
+
+// The same with the library's own frame, as OpenSkinned draws it.
+static bool OpenHiddenSkinned(int w, int h) {
+    OpenHidden(w, h);
+    skinned = true;
+    return true;
+}
+
+// Waits until there is something to do and begins a pass: false when the
+// window has been closed (or, off the screen, when nothing is left to do).
+static bool Frame() {
+    if (!gOpened) return false;
+    if (inPass) EndPass();
+    while (true) {
+        if (closed) {
+            if (gOpened && !hidden) Win.End();
+            gOpened = false;
+            return false;
+        }
+        if (TakeEvent()) {
+            BeginPass(false);
+            again = true;
+            return true;
+        }
+        if (closed) continue;
+        ulong now = Clock();
+        // animating, a pass comes every 16 ms and a time asked for waits for
+        // it; one is due from half a millisecond early on, as the wait is in
+        // whole milliseconds (never 0 of them: that would be a spin)
+        bool due = animate ? now + 500uL >= lastPass + 16000uL : wakeAt != 0 && now >= wakeAt;
+        if (soon && !again && !pumped && !hidden) {
+            // Wake(0): the system's waiting events are taken first (a wait
+            // of no time), and each is a pass of its own, as ever
+            pumped = true;
+            Win.Wait(0);
+            continue;
+        }
+        if (again || due || soon) {
+            soon = false;
+            pumped = false;
+            if (wakeAt != 0 && now >= wakeAt) wakeAt = 0;
+            bool anim = animate;
+            evKind = 0;
+            lastPass = now;
+            BeginPass(true);
+            if (anim) {
+                // kept until the program stops asking
+            }
+            return true;
+        }
+        if (hidden) return false;
+        int ms = -1;
+        if (animate) ms = (int)((lastPass + 16500uL - now) / 1000uL);
+        else if (wakeAt != 0) ms = (int)((wakeAt - now + 999uL) / 1000uL);
+        Win.Wait(ms);
+    }
+}
+
+// Closes the window: the next Frame() is false.
+static void Close() {
+    closed = true;
+}
+
+// Another pass at the display's pace (60 a second) after this one; without
+// it a window nothing happens to costs no CPU. Off the screen it is ignored.
+static void Animate() {
+    animate = true;
+}
+
+static bool bare;
+
+// The height of a skinned window's title bar, in pixels; 0 when there is none.
+static int TitleBarH() { return skinned && !bare ? Pt(look.titleH) : 0; }
+
+static void Title(string t) {
+    skinTitle.Set(t);
+    if (gOpened && !hidden) Win.Title(t);
+}
+
+// The window's size in points.
+static int Width() { return scale > 0 ? sw * 256 / scale : sw; }
+static int Height() { return scale > 0 ? sh * 256 / scale : sh; }
+
+// The window's scale in 1/256: 256 at 96 dpi, 384 at 150%.
+static int Scale() { return scale; }
+
+// A skinned window's corners: rounded by r points (0: square).
+static void Shape(int r) {
+    r = Clamp(r, 0, 200);
+    if (r != shapeRadius) {
+        shapeRadius = r;
+        reshaped = true;
+        again = true;
+    }
+}
+
+// A skinned window with no title bar (Bare(true)): the program draws the
+// whole of it, a press on it that no widget takes moves the window, and the
+// program gives its own way to close it (Close) and to minimize it (Minimize).
+static void Bare(bool on) {
+    if (on != bare) {
+        bare = on;
+        needAll = true;
+        again = true;
+    }
+}
+
+// The window to the task bar (nothing off the screen).
+static void Minimize() {
+    if (gOpened && !hidden) Win.Minimize();
+}
+
+// A skinned window that is only what the program draws on it (Panel, and
+// the widgets): clear everywhere else, and the pointer passes through there
+// where the system can.
+static void ShapeFree() {
+    if (shapeRadius != -1) {
+        shapeRadius = -1;
+        reshaped = true;
+        again = true;
+    }
+}
+
+// The widgets after this are usable (true) or greyed and dead (false), until
+// the next call or the next pass.
+static void Enabled(bool on) {
+    enabled = on;
+}
+
+// Whether key k was pressed in this pass and no widget took it.
+static bool Pressed(Key k) {
+    int v = (int)k;
+    if (evKind != Win.EvKeyDown || evUsed || evKey != v) return false;
+    if (focusText && v != (int)Key.Escape && (v < 256 || v == (int)Key.Delete) && v != (int)Key.Tab
+        && v != (int)Key.Enter) return false;
+    evUsed = true;
+    return true;
+}
+
+// Whether Shift, Ctrl or Alt was held at this pass's event.
+static bool ShiftHeld() { return (mods & Win.ModShift) != 0; }
+static bool CtrlHeld() { return (mods & Win.ModCtrl) != 0; }
+
+// ---- the off-screen window's events, for tests: pixels of the window ----
+
+static void SendMove(int x, int y) { Win.Push(Win.EvMove, x, y, 0, 0, mods, 0); }
+static void SendDown(int x, int y) { Win.Push(Win.EvDown, x, y, 1, 0, mods, 0); }
+static void SendUp(int x, int y) { Win.Push(Win.EvUp, x, y, 1, 0, mods, 0); }
+static void SendClick(int x, int y) {
+    SendMove(x, y);
+    SendDown(x, y);
+    SendUp(x, y);
+}
+static void SendWheel(int notches) { Win.Push(Win.EvWheel, 0, notches * 120, 0, 0, mods, 0); }
+static void SendKey(Key k, bool shift, bool ctrl) {
+    int m = (shift ? Win.ModShift : 0) | (ctrl ? Win.ModCtrl : 0);
+    Win.Push(Win.EvKeyDown, 0, 0, 0, (int)k, m, 0);
+    Win.Push(Win.EvKeyUp, 0, 0, 0, (int)k, m, 0);
+}
+static void SendChar(int code) { Win.Push(Win.EvChar, 0, 0, 0, 0, 0, code); }
+static void SendText(in byte[] s) {
+    int i = 0;
+    while (i < s.Length) {
+        int used = 1;
+        int c = Win.Decode(s, i, s.Length, out used);
+        SendChar(c);
+        i += used;
+    }
+}
+static void SendSize(int w, int h) { Win.Push(Win.EvSize, Clamp(w, 0, MaxSide), Clamp(h, 0, MaxSide), 0, 0, 0, 0); }
+static void SendScale(int s) { Win.Push(Win.EvScale, 0, 0, 0, 0, 0, s); }
+// A pass in ms milliseconds even if nothing happens (a clock, a time-out):
+// Frame() waits no longer than that. The earliest of several is kept.
+// Wake(0): another pass as soon as the events waiting have been taken (each
+// still a pass of its own), with no sleep before it: a program that asks
+// for it in every pass runs as fast as its passes go (text arriving a
+// piece at a time), and the window still answers.
+static void Wake(int ms) {
+    if (ms <= 0) soon = true;
+    else WakeIn(ms);
+}
+
+// In a hidden window, ms milliseconds go by (its clock moves only so): what
+// moves or waits for a time (a marquee, falling peaks) moves on.
+// Everything is drawn again at the next pass (tests compare it with what
+// was drawn piece by piece; a program has no need of it).
+static void RedrawAll() {
+    needAll = true;
+    again = true;
+}
+
+static void SendTime(int ms) {
+    if (hidden) fakeNow += (ulong)Clamp(ms, 0, 86400000) * 1000uL;
+}
+static void SendClose() { Win.Push(Win.EvClose, 0, 0, 0, 0, 0, 0); }
+
+// The window's pixel (x, y), 0xRRGGBB; 0 outside it.
+static uint PixelAt(int x, int y) {
+    if (x < 0 || y < 0 || x >= sw || y >= sh) return 0;
+    return mem[y * sw + x] & 0xFFFFFFu;
+}
+
+// A hash of all the window's pixels.
+static ulong PixelHash() {
+    ulong h = 0xCBF29CE484222325uL;
+    for (int i = 0; i < sw * sh && i < MaxPixels; i++) h = (h ^ (ulong)(mem[i] & 0xFFFFFFu)) * 0x100000001B3uL;
+    return h;
+}
+
+// How many pixels the last pass gave the system to show (only what changed).
+static long ShownPixels() { return shownPixels; }
+
+// The window's pixels to standard output as a PPM picture.
+static void PrintPicture() {
+    byte[32] head;
+    int n = 0;
+    Text.Add(ref head, ref n, $"P6\n{sw} {sh}\n255\n");
+    if (n > 0) Write(head, 0, n);
+    for (int y = 0; y < sh; y++) {
+        int k = 0;
+        for (int x = 0; x < sw; x++) {
+            uint c = mem[y * sw + x];
+            row[k] = (byte)((c >> 16) & 255);
+            row[k + 1] = (byte)((c >> 8) & 255);
+            row[k + 2] = (byte)(c & 255);
+            k += 3;
+        }
+        Write(row, 0, k);
+    }
+}
+
+// ---- layout ----
+
+// The next n widgets side by side, sharing the width.
+static void Row(int n) {
+    EndRow();
+    n = Clamp(n, 1, 64);
+    rowLeft = n;
+    rowN = n;
+    rowX = colX;
+    rowH = 0;
+    rowShare = (colW - (n - 1) * Gap()) / n;
+    if (rowShare < 0) rowShare = 0;
+}
+
+// The next widget in the row this many points wide; the others share what is left.
+static void Column(int w) {
+    if (rowLeft <= 0) return;
+    rowFixed = Clamp(Pt(w), 0, colW);
+    if (rowLeft > 1) {
+        int left = colX + colW - rowX - rowFixed - Gap();
+        rowShare = Max(0, (left - (rowLeft - 2) * Gap()) / (rowLeft - 1));
+    }
+}
+
+// The next widget at (x, y), w x h points from the window's content (below a skinned title bar).
+static void At(int x, int y, int w, int h) {
+    atSet = true;
+    int top = TitleBarH();
+    atX = Pt(x);
+    atY = top + Pt(y);
+    atW = Max(0, Pt(w));
+    atH = Max(0, Pt(h));
+}
+
+// Empty room of h points.
+static void Space(int h) {
+    EndRow();
+    curY += Max(0, Pt(h));
+}
+
+// A line across, cut into the face.
+static void Separator() {
+    EndRow();
+    Place(-1, Pt(6));
+    int y = py0 + ph / 2;
+    if (look.classic) {
+        Box(px0, y - 1, pw, 1, 0xFF808080u, 255);
+        Box(px0, y, pw, 1, 0xFFFFFFFFu, 255);
+        return;
+    }
+    Box(px0, y - 1, pw, Max(1, Pt(1)), look.lo, look.loA);
+    Box(px0, y - 1 + Max(1, Pt(1)), pw, Max(1, Pt(1)), look.hi, look.hiA / 2);
+}
+
+// A key of the program's for the widgets until PopId: rows of a list built
+// from data keep their identity by it (see gui.clank, Identity).
+static void PushId(int key) {
+    uint id = IdNum(key);
+    if (idDepth < 16) idStack[idDepth] = id;
+    idDepth++;
+}
+
+static void PopId() {
+    if (idDepth > 0) idDepth--;
+}
+
+// A plate of the skin's metal at (x, y), w x h points, for a window laid out by At().
+static void Panel(int x, int y, int w, int h) {
+    int top = TitleBarH();
+    ItemStart(Pt(x), top + Pt(y), Pt(w), Pt(h));
+    Plate(Pt(x), top + Pt(y), Pt(w), Pt(h));
+}
+
+// ---- text ----
+
+static void Label(in byte[] text) {
+    LabelN(text, text.Length);
+}
+
+static void LabelInt(int v) {
+    int n = 0;
+    Text.Add(ref number, ref n, $"{v}");
+    LabelN(number, Clamp(n, 0, number.Length));
+}
+
+static void Heading(in byte[] text) {
+    int p = look.textSize + 5;
+    Place((TextWidth(Bold, Size64(p), text, 0, text.Length) + 255) / 256 + Pt(2), Pt(p + 14));
+    if (!paint) return;
+    ClipTo(px0, py0, pw, ph);
+    int y = Baseline(py0, ph, p);
+    if (look.etchA > 0) TextDraw(Bold, 1, Size64(p), px0 * 256, y + Max(1, Pt(1)), text, 0, text.Length, look.etch, look.etchA);
+    TextDraw(Bold, 1, Size64(p), px0 * 256, y, text, 0, text.Length, look.text, 255);
+    SetClip();
+}
+
+// ---- buttons ----
+
+static bool Button(in byte[] text) {
+    uint id = IdOf(text);
+    int p = look.textSize;
+    Place(Max(TextW(text, p) + Pt(32), Pt(84)), Pt(look.controlH));
+    int st = Use(id, px0, py0, pw, ph, true);
+    if (paint) {
+        int s = StateOfUse(st);
+        int r = Min(Pt(look.radius), ph / 2);
+        ButtonFace(px0, py0, pw, ph, r, s, false);
+        int tw = TextW(text, p);
+        int dy = s == StDown ? Max(1, Pt(1)) : 0;
+        ClipTo(px0, py0, pw, ph);
+        uint c = s == StOff ? Lerp(look.buttonText, look.button, 80) : look.buttonText;
+        Words(Sans, 0, p, px0 + (pw - tw) / 2 + dy, Baseline(py0, ph, p) + dy, text, c, s != StOff);
+        SetClip();
+        if ((st & Focused) != 0) FocusRing(px0, py0, pw, ph, r);
+    }
+    return (st & Click) != 0;
+}
+
+static bool Check(in byte[] text, ref bool on) {
+    uint id = IdOf(text);
+    int p = look.textSize;
+    int box = Pt(18);
+    Place(box + Pt(8) + TextW(text, p), Pt(look.controlH) * 3 / 4 > box ? Pt(24) : box);
+    if (rowLeft >= 0 && ph < box) ph = box;
+    int st = Use(id, px0, py0, pw, ph, true);
+    bool changed = false;
+    if ((st & Click) != 0) {
+        on = !on;
+        changed = true;
+    }
+    if (paint) {
+        int by = py0 + (ph - box) / 2;
+        Well(px0, by, box, box, Pt(Min(look.radius, 4)), look.dark);
+        if ((st & Hover) != 0 && (st & Disabled) == 0) {
+            Rounded(px0, by, box, box, Pt(Min(look.radius, 4)));
+            ShapeLine(0, Max(1, Pt(1)) * 256, look.dark ? look.lit : look.accent, 110);
+        }
+        if (on) {
+            uint c = look.dark ? look.lit : look.classic ? 0xFF000000u : look.accentLow;
+            if (look.dark) {
+                Rounded(px0 + box / 4, by + box / 4, box / 2, box / 2, box / 4);
+                ShapeGlow(Pt(5), c, 110);
+            }
+            Solid(c);
+            int t = Max(2 * 256 * Pt(1), box * 256 / 7);
+            PathStart();
+            StrokePath(px0 * 256 + box * 256 * 24 / 100, by * 256 + box * 256 * 52 / 100,
+                       px0 * 256 + box * 256 * 42 / 100, by * 256 + box * 256 * 70 / 100, t, true);
+            StrokePath(px0 * 256 + box * 256 * 42 / 100, by * 256 + box * 256 * 70 / 100,
+                       px0 * 256 + box * 256 * 76 / 100, by * 256 + box * 256 * 30 / 100, t, true);
+            FillPath();
+        }
+        ClipTo(px0, py0, pw, ph);
+        Words(Sans, 0, p, px0 + box + Pt(8), Baseline(py0, ph, p), text, (st & Disabled) != 0 ? look.textDim : look.text, true);
+        SetClip();
+        if ((st & Focused) != 0) FocusRing(px0, by, box, box, Pt(Min(look.radius, 4)));
+    }
+    return changed;
+}
+
+// One of a set: chosen when value is mine. True when it was chosen now.
+static bool Radio(in byte[] text, ref int value, int mine) {
+    uint id = IdOf(text);
+    int p = look.textSize;
+    int box = Pt(18);
+    Place(box + Pt(8) + TextW(text, p), Pt(24));
+    int st = Use(id, px0, py0, pw, ph, true);
+    bool changed = false;
+    if ((st & Click) != 0 && value != mine) {
+        value = mine;
+        changed = true;
+    }
+    if (paint) {
+        int by = py0 + (ph - box) / 2;
+        Well(px0, by, box, box, box / 2, look.dark);
+        if ((st & Hover) != 0 && (st & Disabled) == 0) {
+            Rounded(px0, by, box, box, box / 2);
+            ShapeLine(0, Max(1, Pt(1)) * 256, look.dark ? look.lit : look.accent, 110);
+        }
+        if (value == mine) {
+            uint c = look.dark ? look.lit : look.classic ? 0xFF000000u : look.accentLow;
+            CircleSub(px0 * 256 + box * 128, by * 256 + box * 128, box * 256 * 22 / 100);
+            if (look.dark) ShapeGlow(Pt(5), c, 130);
+            Solid(c);
+            ShapeFill(0);
+        }
+        ClipTo(px0, py0, pw, ph);
+        Words(Sans, 0, p, px0 + box + Pt(8), Baseline(py0, ph, p), text, (st & Disabled) != 0 ? look.textDim : look.text, true);
+        SetClip();
+        if ((st & Focused) != 0) FocusRing(px0, by, box, box, box / 2);
+    }
+    return changed;
+}
+
+// ---- sliders and knobs ----
+
+static int Step(int lo, int hi) {
+    long r = (long)hi - (long)lo;
+    long s = r / 100L;
+    return s < 1 ? 1 : (int)Min64Signed(s, 0x3FFFFFFFL);
+}
+
+// The keys a slider or a knob takes: the new value.
+static int KeyValue(uint id, int v, int lo, int hi, bool vertical) {
+    int k = KeyFor(id);
+    if (k == 0) return v;
+    long s = Step(lo, hi);
+    long n = v;
+    if (k == Win.KRight || k == Win.KUp) n += s;
+    else if (k == Win.KLeft || k == Win.KDown) n -= s;
+    else if (k == Win.KPageUp) n += s * 10;
+    else if (k == Win.KPageDown) n -= s * 10;
+    else if (k == Win.KHome) n = vertical ? hi : lo;
+    else if (k == Win.KEnd) n = vertical ? lo : hi;
+    else return v;
+    Took();
+    return (int)Clamp64s(n, lo, hi);
+}
+
+static bool Slider(in byte[] text, ref int value, int lo, int hi) {
+    if (hi < lo) { int t = lo; lo = hi; hi = t; }
+    uint id = IdOf(text);
+    int p = look.textSize;
+    Place(-1, Pt(look.controlH));
+    int lw = text.Length > 0 ? Max(TextW(text, p), Pt(look.labelW)) + Pt(12) : 0;
+    int vw = text.Length > 0 && text[0] != 0 ? Pt(44) : 0;
+    int gx = px0 + lw + Pt(9);
+    int gw = Max(0, pw - lw - vw - Pt(18));
+    int old = value;
+    int v = (int)Clamp64s(value, lo, hi);
+    int st = Use(id, gx - Pt(9), py0, gw + Pt(18), ph, true);
+    if ((st & Held) != 0 && (evKind == Win.EvDown || evKind == Win.EvMove) && gw > 0) {
+        long t = (long)(evX - gx) * ((long)hi - (long)lo);
+        v = (int)Clamp64s((long)lo + Div64Round(t, gw), lo, hi);
+        again = true;
+    }
+    v = KeyValue(id, v, lo, hi, false);
+    if ((st & Hover) != 0 && evKind == Win.EvWheel && !evUsed) {
+        v = (int)Clamp64s((long)v + (long)Step(lo, hi) * (evY > 0 ? 1 : -1), lo, hi);
+        evUsed = true;
+        again = true;
+    }
+    value = v;
+    if (paint) {
+        ClipTo(px0, py0, pw, ph);
+        if (lw > 0) Words(Sans, 0, p, px0, Baseline(py0, ph, p), text, enabled ? look.text : look.textDim, true);
+        SetClip();
+        Groove(gx, py0, gw, ph, v, lo, hi, false, st);
+        int n = 0;
+        if (vw > 0) Text.Add(ref number, ref n, $"{v}");
+        if (n > 0) {
+            int tw = (TextWidth(Sans, Size64(p), number, 0, n) + 255) / 256;
+            TextDraw(Sans, 0, Size64(p), (px0 + pw - tw) * 256, Baseline(py0, ph, p), number, 0, n, look.textDim, 255);
+        }
+    }
+    return value != old;
+}
+
+// A vertical slider: an equalizer's band. Its text goes under it.
+static bool SliderV(in byte[] text, ref int value, int lo, int hi) {
+    if (hi < lo) { int t = lo; lo = hi; hi = t; }
+    uint id = IdOf(text);
+    int p = look.textSize - 2;
+    Place(Pt(30), Pt(140));
+    int th = text.Length > 0 ? Pt(p + 8) : 0;
+    int gy = py0 + Pt(9);
+    int gh = Max(0, ph - th - Pt(18));
+    int old = value;
+    int v = (int)Clamp64s(value, lo, hi);
+    int st = Use(id, px0, py0, pw, gh + Pt(18), true);
+    if ((st & Held) != 0 && (evKind == Win.EvDown || evKind == Win.EvMove) && gh > 0) {
+        long t = (long)(gy + gh - evY) * ((long)hi - (long)lo);
+        v = (int)Clamp64s((long)lo + Div64Round(t, gh), lo, hi);
+        again = true;
+    }
+    v = KeyValue(id, v, lo, hi, true);
+    if ((st & Hover) != 0 && evKind == Win.EvWheel && !evUsed) {
+        v = (int)Clamp64s((long)v + (long)Step(lo, hi) * (evY > 0 ? 1 : -1), lo, hi);
+        evUsed = true;
+        again = true;
+    }
+    value = v;
+    if (paint) {
+        Groove(px0, gy, pw, gh, v, lo, hi, true, st);
+        if (th > 0) {
+            int tw = TextW(text, p);
+            ClipTo(px0 - Pt(8), py0, pw + Pt(16), ph);
+            Words(Sans, 0, p, px0 + (pw - tw) / 2, py0 + ph - Pt(4), text, look.textDim, true);
+            SetClip();
+        }
+    }
+    return value != old;
+}
+
+// A knob: dragged up and down, turned by the wheel and the arrow keys.
+static bool Knob(in byte[] text, ref int value, int lo, int hi) {
+    if (hi < lo) { int t = lo; lo = hi; hi = t; }
+    uint id = IdOf(text);
+    int p = look.textSize - 2;
+    int d = Pt(44);
+    int th = text.Length > 0 ? Pt(p + 8) : 0;
+    Place(Max(d + Pt(16), TextW(text, p)), d + Pt(14) + th);
+    int old = value;
+    int v = (int)Clamp64s(value, lo, hi);
+    int cx = px0 + pw / 2;
+    int cy = py0 + Pt(7) + d / 2;
+    int st = Use(id, cx - d / 2 - Pt(7), py0, d + Pt(14), d + Pt(14), true);
+    int s = StateOf(id);
+    if ((st & Down) != 0) {
+        stA[s] = v;
+        stB[s] = evY;
+    }
+    if ((st & Held) != 0 && evKind == Win.EvMove) {
+        long t = (long)(stB[s] - evY) * ((long)hi - (long)lo);
+        v = (int)Clamp64s((long)stA[s] + Div64Round(t, Pt(160)), lo, hi);
+        again = true;
+    }
+    v = KeyValue(id, v, lo, hi, true);
+    if ((st & Hover) != 0 && evKind == Win.EvWheel && !evUsed) {
+        v = (int)Clamp64s((long)v + (long)Step(lo, hi) * (evY > 0 ? 1 : -1), lo, hi);
+        evUsed = true;
+        again = true;
+    }
+    value = v;
+    if (paint) {
+        int frac = hi > lo ? (int)(((long)v - (long)lo) * 1000L / ((long)hi - (long)lo)) : 0;
+        KnobFace(cx, cy, d, frac, StateOfUse(st));
+        if ((st & Focused) != 0) FocusRing(cx - d / 2, cy - d / 2, d, d, d / 2);
+        if (th > 0) {
+            int tw = TextW(text, p);
+            ClipTo(px0 - Pt(8), py0, pw + Pt(16), ph);
+            Words(Sans, 0, p, cx - tw / 2, py0 + ph - Pt(4), text, look.textDim, true);
+            SetClip();
+        }
+    }
+    return value != old;
+}
+
+// ---- lamps and displays ----
+
+// A lamp, lit or not, in colour c, with its text beside it.
+static void Led(in byte[] text, bool on, uint c) {
+    int p = look.textSize;
+    int d = Pt(12);
+    Place(d + Pt(8) + TextW(text, p), Pt(22));
+    if (!paint) return;
+    Lamp(px0 + d / 2, py0 + ph / 2, d, c | 0xFF000000u, on);
+    ClipTo(px0, py0, pw, ph);
+    Words(Sans, 0, p, px0 + d + Pt(8), Baseline(py0, ph, p), text, look.text, true);
+    SetClip();
+}
+
+// Digits on a segment display: 0 to 9, - and space, : and . between them,
+// and the letters A b C d E F H L o P r t U. At least `cells` places.
+static void Digits(in byte[] text, int cells) {
+    cells = Clamp(cells, 1, 64);
+    tight = true;
+    Place(cells * Pt(23) + Pt(20), Pt(44));
+    int marks = 0;
+    for (int i = 0; i < text.Length && text[i] != 0; i++) {
+        if (text[i] == ':' || text[i] == '.') marks++;
+    }
+    marks = Min(marks, 64);
+    int cw = Max(1, (pw - Pt(16)) * 100 / (cells * 100 + marks * 40));
+    int h = Min(ph - Pt(16), cw * 100 / 56);
+    if (h < 4) h = Max(1, ph - 4);
+    if (!paint) return;
+    Well(px0, py0, pw, ph, Pt(Min(look.radius, 6)), true);
+    ClipTo(px0 + 2, py0 + 2, pw - 4, ph - 4);
+    SegmentText(text, px0 + (pw - (cells * 100 + marks * 40) * cw / 100) / 2, py0 + (ph - h) / 2, cw, h, cells);
+    SetClip();
+}
+
+// Text on a dot-matrix display; when it is longer than the display it
+// scrolls along (the library wakes the window for it, a step each 80 ms).
+static void Marquee(in byte[] text) {
+    uint id = IdOf("marquee");
+    int rows = 8;
+    tight = true;
+    Place(-1, rows * Max(2, Pt(3)) + Pt(12));
+    int pitch = Max(2, (ph - Pt(10)) / rows);
+    int s = StateOf(id);
+    if (!paint) return;
+    Well(px0, py0, pw, ph, Pt(Min(look.radius, 6)), true);
+    DotText(text, px0 + Pt(7), py0 + (ph - rows * pitch) / 2 + 1, pw - Pt(14), rows, pitch, s);
+}
+
+// Bars of a spectrum: n levels from 0 to 1000, with peaks that fall.
+static void Spectrum(in int[] levels, int n) {
+    uint id = IdOf("spectrum");
+    n = Clamp(n, 0, Min(32, levels.Length));
+    tight = true;
+    Place(-1, Pt(96));
+    int s = StateOf(id);
+    if (!paint && n == 0) return;
+    if (paint) Well(px0, py0, pw, ph, Pt(Min(look.radius, 6)), true);
+    Bars(levels, n, px0 + Pt(6), py0 + Pt(5), pw - Pt(12), ph - Pt(10), s);
+}
+
+// A trace across glass: n samples from -1000 to 1000.
+static void Scope(in int[] samples, int n) {
+    tight = true;
+    Place(-1, Pt(80));
+    if (!paint) return;
+    Well(px0, py0, pw, ph, Pt(Min(look.radius, 6)), true);
+    Trace(samples, Clamp(n, 0, samples.Length), px0 + Pt(6), py0 + Pt(6), pw - Pt(12), ph - Pt(12));
+}
+
+// A level meter: from 0 to 1000, in lit segments.
+static void Meter(in byte[] text, int level) {
+    uint id = IdOf(text);
+    int p = look.textSize - 2;
+    Place(-1, Pt(18));
+    int s = StateOf(id);
+    level = Clamp(level, 0, 1000);
+    // the peak: held a second, then falling
+    ulong now = Clock();
+    if (level >= stA[s]) {
+        stA[s] = level;
+        stB[s] = (int)(now / 1000uL);
+    } else if ((int)(now / 1000uL) - stB[s] > 1000) {
+        stA[s] = Max(level, stA[s] - 12);
+        WakeIn(30);
+    } else {
+        WakeIn(1000);
+    }
+    if (!paint) return;
+    int lw = text.Length > 0 ? TextW(text, p) + Pt(8) : 0;
+    if (lw > 0) {
+        ClipTo(px0, py0, lw, ph);
+        Words(Sans, 0, p, px0, Baseline(py0, ph, p), text, look.textDim, true);
+        SetClip();
+    }
+    Well(px0 + lw, py0, pw - lw, ph, Pt(3), true);
+    MeterBar(px0 + lw + Pt(4), py0 + Pt(4), pw - lw - Pt(8), ph - Pt(8), level, stA[s]);
+}
+
+// Previous, play, pause, stop and next: which was pressed (Previous ...
+// Next), or 0. playing lights the play button.
+static int Transport(bool playing) {
+    int h = Pt(34);
+    Place(-1, h);
+    int x = px0;
+    int y = py0;
+    int w = pw;
+    int bw = (w - 4 * Pt(4)) / 5;
+    int got = 0;
+    for (int i = 0; i < 5; i++) {
+        uint id = IdNum(0x7A00 + i);
+        int bx = x + i * (bw + Pt(4));
+        int st = Use(id, bx, y, bw, h, true);
+        if ((st & Click) != 0) got = i + 1;
+        if (paint) {
+            int s = StateOfUse(st);
+            bool on = (i == 1 && playing) || (i == 2 && !playing && false);
+            ButtonFace(bx, y, bw, h, Min(Pt(look.radius), h / 2), s, on);
+            Symbol(i, bx + bw / 2 + (s == StDown ? Max(1, Pt(1)) : 0), y + h / 2 + (s == StDown ? Max(1, Pt(1)) : 0),
+                   h * 2 / 5, on ? look.accentText : look.buttonText);
+            if ((st & Focused) != 0) FocusRing(bx, y, bw, h, Min(Pt(look.radius), h / 2));
+        }
+    }
+    return got;
+}
+
+// ---- progress, text boxes, lists, tabs ----
+
+static void Progress(int value, int most) {
+    Place(-1, Pt(18));
+    if (!paint) return;
+    int frac = most > 0 ? (int)Clamp64s((long)value * 1000L / (long)most, 0, 1000) : 0;
+    Well(px0, py0, pw, ph, Pt(Min(look.radius, 4)), true);
+    MeterBar(px0 + Pt(4), py0 + Pt(4), pw - Pt(8), ph - Pt(8), frac, -1);
+}
+
+// One line of text to type: true when its text changed. Enter sets f.enter.
+static bool TextBox(in byte[] text, ref Field f) {
+    uint id = IdOf(text);
+    int p = look.textSize;
+    Place(-1, Pt(look.controlH));
+    Sane(ref f);
+    f.enter = false;
+    int lw = text.Length > 0 ? Max(TextW(text, p), Pt(look.labelW)) + Pt(12) : 0;
+    int bx = px0 + lw;
+    int bw = Max(0, pw - lw);
+    int pad = Pt(8);
+    int st = Use(id, bx, py0, bw, ph, true);
+    bool changed = false;
+    if ((st & Focused) != 0) {
+        focusText = true;
+        textId = id;
+        if (KeyFor(id) == Win.KTab) {
+            // Tab leaves the box: the end of the pass moves the focus
+        } else if (evKind == Win.EvChar || evKind == Win.EvKeyDown) {
+            changed = EditField(ref f);
+        }
+    }
+    if ((st & Down) != 0) {
+        int at = ByteAt(f, evX - bx - pad + f.scroll, p);
+        if (doubled) {
+            f.anchor = PrevWord(f, Min(f.length, at + 1));
+            f.caret = NextWord(f, at);
+            while (f.caret > f.anchor && f.caret > 0 && f.text[f.caret - 1] == ' ') f.caret--;
+        } else {
+            f.caret = at;
+            if (!ShiftHeld()) f.anchor = at;
+        }
+    } else if ((st & Held) != 0 && evKind == Win.EvMove) {
+        f.caret = ByteAt(f, evX - bx - pad + f.scroll, p);
+        again = true;
+    }
+    if ((st & Hover) != 0 && gOpened && !hidden) Win.Cursor(Win.CursorText);
+    // keep the caret in view
+    int sz = Size64(p);
+    int cxp = (TextWidth(Sans, sz, f.text, 0, f.caret) + 255) / 256;
+    int inner = Max(1, bw - 2 * pad);
+    if (cxp - f.scroll > inner) f.scroll = cxp - inner;
+    if (cxp - f.scroll < 0) f.scroll = cxp;
+    int full = (TextWidth(Sans, sz, f.text, 0, f.length) + 255) / 256;
+    if (f.scroll > 0 && full - f.scroll < inner) f.scroll = Max(0, full - inner);
+    if (paint) {
+        if (lw > 0) {
+            ClipTo(px0, py0, lw, ph);
+            Words(Sans, 0, p, px0, Baseline(py0, ph, p), text, enabled ? look.text : look.textDim, true);
+            SetClip();
+        }
+        Well(bx, py0, bw, ph, Pt(Min(look.radius, 5)), false);
+        ClipTo(bx + Pt(3), py0 + Pt(2), bw - Pt(6), ph - Pt(4));
+        int tx = bx + pad - f.scroll;
+        int base = Baseline(py0, ph, p);
+        if (f.caret != f.anchor) {
+            int a = (TextWidth(Sans, sz, f.text, 0, Min(f.caret, f.anchor)) + 128) / 256;
+            int b = (TextWidth(Sans, sz, f.text, 0, Max(f.caret, f.anchor)) + 128) / 256;
+            Box(tx + a, py0 + Pt(6), b - a, ph - Pt(12), look.accent, (st & Focused) != 0 ? 120 : 60);
+        }
+        TextDraw(Sans, 0, sz, tx * 256, base, f.text, 0, f.length, (st & Disabled) != 0 ? Lerp(look.fieldText, look.field, 120) : look.fieldText, 255);
+        if ((st & Focused) != 0) {
+            int t = Max(1, Pt(2) * 3 / 4);
+            Box(tx + cxp, py0 + Pt(6), t, ph - Pt(12), look.classic ? 0xFF000000u : look.focus, 255);
+        }
+        SetClip();
+        if ((st & Focused) != 0 && !look.classic) {
+            Rounded(bx, py0, bw, ph, Pt(Min(look.radius, 5)));
+            ShapeLine(0, Max(1, Pt(1)) * 256 * 3 / 2, look.focus, 200);
+            ShapeGlow(Pt(3), look.focus, 50);
+        }
+    }
+    return changed;
+}
+
+// A list of lines (items: lines apart by '\n'), `rows` of them in view,
+// one chosen: true when the choice changed. It scrolls by the wheel, the
+// bar, and the keys.
+static bool List(in byte[] items, ref int chosen, int rows) {
+    uint id = IdOf("list");
+    rows = Clamp(rows, 1, 100);
+    int p = look.textSize;
+    int rh = Pt(p + 11);
+    Place(-1, rows * rh + Pt(8));
+    int n = Lines(items);
+    int s = StateOf(id);
+    int old = chosen;
+    int st = Use(id, px0, py0, pw, ph, true);
+    int top = py0 + Pt(4);
+    int most = Max(0, n * rh - rows * rh);
+    int off = Clamp(stA[s], 0, most);
+    if ((st & Down) != 0) {
+        int i = (evY - top + off) / Max(1, rh);
+        if (evY >= top && i >= 0 && i < n) chosen = i;
+    }
+    int k = KeyFor(id);
+    if (k != 0 && n > 0) {
+        int c = Clamp(chosen, -1, n - 1);
+        if (k == Win.KDown) c++;
+        else if (k == Win.KUp) c--;
+        else if (k == Win.KPageDown) c += rows;
+        else if (k == Win.KPageUp) c -= rows;
+        else if (k == Win.KHome) c = 0;
+        else if (k == Win.KEnd) c = n - 1;
+        else k = 0;
+        if (k != 0) {
+            chosen = Clamp(c, 0, n - 1);
+            Took();
+            // keep it in view
+            if (chosen * rh < off) off = chosen * rh;
+            if ((chosen + 1) * rh > off + rows * rh) off = (chosen + 1) * rh - rows * rh;
+        }
+    }
+    if ((st & Hover) != 0 && evKind == Win.EvWheel && !evUsed) {
+        off = Clamp(off - evY * rh / 40, 0, most);
+        evUsed = true;
+        again = true;
+    }
+    stA[s] = Clamp(off, 0, most);
+    if (paint) {
+        Well(px0, py0, pw, ph, Pt(Min(look.radius, 5)), false);
+        int bar = most > 0 ? Pt(10) : 0;
+        ClipTo(px0 + Pt(3), py0 + Pt(3), pw - Pt(6) - bar, ph - Pt(6));
+        int at = 0;
+        for (int i = 0; i < n; i++) {
+            int end = LineEnd(items, at);
+            int y = top + i * rh - stA[s];
+            if (y + rh > py0 && y < py0 + ph) {
+                if (i == chosen) {
+                    // the chosen row, focused or not, in the accent's upper half
+                    Gradient(0, y, look.accent, 0, y + rh, Lerp(look.accent, look.accentLow, 128));
+                    FillRect(px0 + Pt(3), y, pw - Pt(6) - bar, rh);
+                } else if (i % 2 == 1) {
+                    Box(px0, y, pw, rh, look.fieldText, 10);
+                }
+                TextDraw(Sans, 0, Size64(p), (px0 + Pt(10)) * 256, Baseline(y, rh, p), items, at, end - at,
+                         i == chosen ? look.accentText : look.fieldText, 255);
+            }
+            at = end + 1;
+        }
+        SetClip();
+        if (bar > 0) {
+            int th = Max(Pt(16), (ph - Pt(8)) * rows / Max(1, n));
+            int ty = py0 + Pt(4) + (int)((long)(ph - Pt(8) - th) * (long)stA[s] / (long)Max(1, most));
+            Rounded(px0 + pw - bar - Pt(2), ty, bar - Pt(2), th, (bar - Pt(2)) / 2);
+            Gradient(px0 + pw - bar, 0, look.button, px0 + pw, 0, look.buttonLow);
+            ShapeFill(0);
+        }
+        if ((st & Focused) != 0 && focusShown) FocusRing(px0, py0, pw, ph, Pt(Min(look.radius, 5)));
+    }
+    return chosen != old;
+}
+
+// Tabs, named by lines of names ('\n' between): the chosen one lit.
+static bool Tabs(in byte[] names, ref int chosen) {
+    uint id = IdOf(names);
+    int n = Clamp(Lines(names), 1, 16);
+    int p = look.textSize;
+    EndRow();
+    Place(-1, Pt(look.controlH));
+    int old = chosen;
+    int at = 0;
+    int w = (pw - (n - 1) * Pt(2)) / n;
+    for (int i = 0; i < n; i++) {
+        int end = LineEnd(names, at);
+        uint tid = Mixed(id + (uint)i * 0x9E3779B1u);
+        int x = px0 + i * (w + Pt(2));
+        int st = Use(tid, x, py0, w, ph, true);
+        if ((st & Click) != 0) chosen = i;
+        int k = KeyFor(tid);
+        if (k == Win.KLeft || k == Win.KRight) {
+            chosen = Clamp(i + (k == Win.KRight ? 1 : -1), 0, n - 1);
+            Took();
+        }
+        if (paint) {
+            bool on = chosen == i;
+            int r = Min(Pt(look.radius), ph / 2);
+            ButtonFace(x, py0, w, ph, r, StateOfUse(st), on);
+            int tw = (TextWidth(Sans, Size64(p), names, at, end - at) + 255) / 256;
+            ClipTo(x, py0, w, ph);
+            TextDraw(Sans, 0, Size64(p), (x + (w - tw) / 2) * 256, Baseline(py0, ph, p), names, at, end - at,
+                     on && !look.classic ? look.accentText : look.buttonText, 255);
+            SetClip();
+            if ((st & Focused) != 0) FocusRing(x, py0, w, ph, r);
+        }
+        at = end + 1;
+    }
+    if (chosen != old) {
+        // the focus follows the keys to the chosen tab
+        if (focus != 0) focus = Mixed(id + (uint)Clamp(chosen, 0, n - 1) * 0x9E3779B1u);
+        again = true;
+    }
+    return chosen != old;
+}
+
+// ---- containers ----
+
+// A titled plate: what follows, up to EndGroup(), is on it.
+static void Group(in byte[] title) {
+    uint id = IdOf(title);
+    EndRow();
+    int s = StateOf(id);
+    int x = colX;
+    int y = curY;
+    int w = colW;
+    int h = Max(stB[s], Pt(40));
+    if (Nest(1, id)) {
+        int d = depth - 1;
+        cTop[d] = y;
+        cState[d] = s;
+        cX0[d] = x;
+        cW[d] = w;
+        ItemStart(x, y, w, h);
+        Plate(x, y, w, h);
+        int pad = Pt(14);
+        int p = look.textSize - 1;
+        int head = title.Length > 0 ? Pt(p + 12) : 0;
+        if (paint && head > 0) {
+            ClipTo(x, y, w, head + pad);
+            int tx = x + pad + (look.screws ? Pt(8) : 0);
+            if (look.etchA > 0) TextDraw(Bold, 1, Size64(p), tx * 256, y + pad / 2 + Pt(p) + Max(1, Pt(1)), title, 0,
+                                         title.Length, look.etch, look.etchA);
+            TextDraw(Bold, 1, Size64(p), tx * 256, y + pad / 2 + Pt(p), title, 0, title.Length, look.textDim, 255);
+            SetClip();
+        }
+        colX = x + pad;
+        colW = Max(0, w - 2 * pad);
+        curY = y + pad + head;
+    }
+}
+
+static void EndGroup() {
+    EndRow();
+    int d = depth - 1;
+    int bottom = curY - Gap() + Pt(14);
+    if (d >= 0 && d < MaxDepth && cKind[d] == 1) {
+        int s = cState[d];
+        int h = bottom - cTop[d];
+        if (s >= 0 && s < MaxStates && stB[s] != h) {
+            stB[s] = h;
+            again = true;
+        }
+        int top = cTop[d];
+        if (Unnest(1)) curY = top + h + Gap();
+    } else {
+        Unnest(1);
+    }
+}
+
+// A scroll area h points high: what follows, up to EndScroll(), scrolls in it.
+static void Scroll(int h) {
+    ScrollWith(h, false);
+}
+
+// A scroll area that keeps to its end while what is in it grows (a
+// conversation): it follows the end only while it is at the end. Scrolled
+// up (by the wheel or its bar) it stays where it was put; back at the end,
+// it follows again.
+static void ScrollFollow(int h) {
+    ScrollWith(h, true);
+}
+
+// The scroll area this is called in goes to its end now (and a ScrollFollow
+// follows it from there); called outside one, the next scroll area does.
+static void ScrollToEnd() {
+    for (int d = Min(depth, MaxDepth) - 1; d >= 0; d--) {
+        if (cKind[d] == 2) {
+            int s = cState[d];
+            if (s >= 0 && s < MaxStates) stC[s] = 2;
+            again = true;
+            return;
+        }
+    }
+    toEndNext = true;
+    again = true;
+}
+
+static void EndScroll() {
+    EndRow();
+    int d = depth - 1;
+    if (d >= 0 && d < MaxDepth && cKind[d] == 2) {
+        int s = cState[d];
+        bool follow = cFollow[d];
+        int x = cX0[d];
+        int y = cTop[d];
+        int w = cW[d];
+        int h = cH[d];
+        int content = curY + stA[s] - Gap() + Pt(8) - y;
+        int most = Max(0, content - h);
+        uint id = cId[d];
+        Unnest(2);
+        // the wheel over the area
+        bool over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
+        int off = stA[s];
+        bool moved = false;             // by the wheel or the bar, in this pass
+        if (over && evKind == Win.EvWheel && !evUsed) {
+            off -= evY * Pt(40) / 120;
+            evUsed = true;
+            again = true;
+            moved = true;
+        }
+        // the bar, dragged
+        int bar = Pt(12);
+        int th = most > 0 ? Max(Pt(20), h * h / Max(1, content)) : h;
+        uint bid = Mixed(id + 77u);
+        int ty = y + (most > 0 ? (int)((long)(h - th) * (long)Clamp(off, 0, most) / (long)most) : 0);
+        int st = most > 0 ? Use(bid, x + w - bar - 2, ty, bar, th, false) : 0;
+        if ((st & Down) != 0) stB[s] = evY - ty;
+        if ((st & Held) != 0 && evKind == Win.EvMove && h > th) {
+            off = (int)((long)(evY - stB[s] - y) * (long)most / (long)(h - th));
+            again = true;
+            moved = true;
+        }
+        // stC: 0 at its end (a follower follows it), 1 left by the wheel or the bar, 2 to go to the end
+        if (stC[s] == 2) {
+            off = most;
+            stC[s] = 0;
+        } else if (follow) {
+            if (moved) {
+                stC[s] = off >= most ? 0 : 1;
+            } else if (stC[s] == 0 || off >= most) {
+                off = most;
+                stC[s] = 0;
+            }
+        }
+        off = Clamp(off, 0, most);
+        if (off != stA[s]) {
+            stA[s] = off;
+            again = true;
+        }
+        ItemStart(x + w - bar - 2, y, bar + 2, h);
+        if (paint && most > 0) {
+            Rounded(x + w - bar - Pt(1), ty + Pt(2), bar - Pt(4), th - Pt(4), (bar - Pt(4)) / 2);
+            Gradient(x + w - bar, 0, look.button, x + w, 0, look.buttonLow);
+            ShapeFill(0);
+            ShapeBevel(Pt(1) * 256, look.hi, look.hiA, look.lo, look.loA / 2);
+        }
+        curY = y + h + Gap();
+    } else {
+        Unnest(2);
+    }
+}
+
+// ---- images and the canvas ----
+
+// Pixels of the program's (0xRRGGBB, w a row, h rows), shown w x h points.
+static void Image(in uint[] pixels, int w, int h) {
+    w = Clamp(w, 0, MaxSide);
+    h = Clamp(h, 0, MaxSide);
+    if (w <= 0 || h <= 0 || h > pixels.Length / w) h = w > 0 ? Min(h, pixels.Length / w) : 0;
+    Place(Pt(w), Pt(h));
+    if (!paint) return;
+    Pictured(pixels, w, h, px0, py0, pw, ph);
+}
+
+static int canvasX, canvasY, canvasW, canvasH;
+static uint canvasId;
+
+// A rectangle w x h points the program draws in, with Line, Rect, RoundRect,
+// Circle, Text and Pixels in points from its corner; w 0: as wide as there is
+// room. Mouse... functions read the mouse in it.
+static void Canvas(int w, int h) {
+    uint id = IdOf("canvas");
+    Place(w <= 0 ? -1 : Pt(w), Pt(h));
+    canvasX = px0;
+    canvasY = py0;
+    canvasW = pw;
+    canvasH = ph;
+    canvasId = id;
+    canvasUse = Use(id, px0, py0, pw, ph, false);
+}
+
+static void Line(int x0, int y0, int x1, int y1, int width, uint c) {
+    if (!paint) return;
+    CanvasClip();
+    Solid(c | 0xFF000000u);
+    Stroke(CX(x0), CY(y0), CX(x1), CY(y1), Max(64, Pt256(width)), true);
+    SetClip();
+}
+
+static void Rect(int x, int y, int w, int h, uint c) {
+    if (!paint) return;
+    CanvasClip();
+    Solid(c | 0xFF000000u);
+    PathStart();
+    MoveTo(CX(x), CY(y));
+    LineTo(CX(Plus(x, w)), CY(y));
+    LineTo(CX(Plus(x, w)), CY(Plus(y, h)));
+    LineTo(CX(x), CY(Plus(y, h)));
+    FillPath();
+    SetClip();
+}
+
+static void RoundRect(int x, int y, int w, int h, int r, uint c) {
+    if (!paint) return;
+    CanvasClip();
+    Solid(c | 0xFF000000u);
+    PathStart();
+    RoundRectPath(CX(x), CY(y), Pt256(w), Pt256(h), Pt256(r));
+    FillPath();
+    SetClip();
+}
+
+static void Circle(int x, int y, int r, uint c) {
+    if (!paint) return;
+    CanvasClip();
+    Solid(c | 0xFF000000u);
+    PathStart();
+    CirclePath(CX(x), CY(y), Pt256(r), 1);
+    FillPath();
+    SetClip();
+}
+
+// Text with its top left corner at (x, y), p points high.
+static void TextAt(int x, int y, in byte[] s, int p, uint c) {
+    if (!paint) return;
+    CanvasClip();
+    p = Clamp(p, 1, 500);
+    int asc = Scaled(Sans, Ascent(Sans), Size64(p));
+    TextDraw(Sans, 0, Size64(p), CX(x), (CY(y) + asc) / 256, s, 0, s.Length, c | 0xFF000000u, 255);
+    SetClip();
+}
+
+static void Pixels(int x, int y, in uint[] pixels, int w, int h) {
+    if (!paint) return;
+    w = Clamp(w, 0, MaxSide);
+    h = Clamp(h, 0, MaxSide);
+    if (w > 0) h = Min(h, pixels.Length / w);
+    CanvasClip();
+    Pictured(pixels, w, h, CX(x) / 256, CY(y) / 256, Pt(w), Pt(h));
+    SetClip();
+}
+
+// The mouse in the canvas, in points from its corner.
+static int MouseX() { return scale > 0 ? (mouseX - canvasX) * 256 / scale : 0; }
+static int MouseY() { return scale > 0 ? (mouseY - canvasY) * 256 / scale : 0; }
+// Over the canvas, as it is shown.
+static bool MouseOver() { return (canvasUse & Hover) != 0; }
+// Pressed in the canvas and not yet let go.
+static bool MouseHeld() { return (canvasUse & Held) != 0; }
+// Pressed in the canvas in this pass.
+static bool MouseDown() { return (canvasUse & Down) != 0; }
+// Let go in this pass, after a press in the canvas.
+static bool MouseUp() { return (canvasUse & Click) != 0; }
+
+}
+
+namespace GuiIn {
+
+static byte[24] number;
+static byte[24576] row;                 // a row of a picture: 8192 pixels of 3 bytes
+static Field skinTitle;
+static int canvasUse;
+
+// Text of n bytes as a label.
+static void LabelN(in byte[] text, int n) {
+    n = Clamp(n, 0, text.Length);
+    int p = look.textSize;
+    int h = rowLeft > 0 ? Pt(look.controlH) : Pt(p + 9);
+    Place((TextWidth(Sans, Size64(p), text, 0, n) + 255) / 256, h);
+    if (!paint) return;
+    ClipTo(px0, py0, pw, ph);
+    int y = Baseline(py0, ph, p);
+    if (look.etchA > 0) TextDraw(Sans, 0, Size64(p), px0 * 256, y + Max(1, Pt(1)), text, 0, n, look.etch, look.etchA);
+    TextDraw(Sans, 0, Size64(p), px0 * 256, y, text, 0, n, enabled ? look.text : look.textDim, 255);
+    SetClip();
+}
+
+static ulong Min64(ulong a, ulong b) { return a < b ? a : b; }
+static long Min64Signed(long a, long b) { return a < b ? a : b; }
+
+static long Clamp64s(long v, int lo, int hi) {
+    if (v < (long)lo) return lo;
+    if (v > (long)hi) return hi;
+    return v;
+}
+
+static long Div64Round(long t, int d) {
+    if (d <= 0) return 0;
+    long dd = d;
+    return t >= 0 ? (t + dd / 2) / dd : -((-t + dd / 2) / dd);
+}
+
+static bool soon;                       // Wake(0): a pass as soon as the waiting events are taken
+static bool pumped;                     // ... and they have been
+static bool toEndNext;                  // ScrollToEnd outside a scroll area: the next one goes to its end
+static bool[16] cFollow;                // the container is a ScrollFollow
+
+// Scroll and ScrollFollow.
+static void ScrollWith(int h, bool follow) {
+    uint id = IdOf("scroll");
+    EndRow();
+    Place(-1, Max(Pt(20), Pt(h)));
+    int s = StateOf(id);
+    if (toEndNext) {
+        stC[s] = 2;
+        toEndNext = false;
+    }
+    if (Nest(2, id)) {
+        int d = depth - 1;
+        cFollow[d] = follow;
+        cTop[d] = py0;
+        cState[d] = s;
+        cX0[d] = px0;
+        cW[d] = pw;
+        cH[d] = ph;
+        Record(id, px0, py0, pw, ph, false);
+        if (paint) Well(px0, py0, pw, ph, Pt(Min(look.radius, 5)), false);
+        int bar = Pt(12);
+        colX = px0 + Pt(8);
+        colW = Max(0, pw - Pt(16) - bar);
+        curY = py0 + Pt(8) - stA[s];
+        layClipX0 = Max(layClipX0, px0 + 2);
+        layClipY0 = Max(layClipY0, py0 + 2);
+        layClipX1 = Min(layClipX1, px0 + pw - 2);
+        layClipY1 = Min(layClipY1, py0 + ph - 2);
+        SetClip();
+    }
+}
+
+static void WakeIn(int ms) {
+    ulong t = Clock() + (ulong)Clamp(ms, 1, 1000000) * 1000uL;
+    if (wakeAt == 0 || t < wakeAt) wakeAt = t;
+}
+
+static int Pt256(int v) {
+    long p = (long)v * (long)scale;
+    if (p > (long)Far) p = Far;
+    if (p < -(long)Far) p = -Far;
+    return (int)p;
+}
+
+static int CX(int x) { return Clamp(canvasX * 256 + Pt256(x), -Far, Far); }
+static int CY(int y) { return Clamp(canvasY * 256 + Pt256(y), -Far, Far); }
+
+static void CanvasClip() {
+    if (!itemCanvas) {
+        ItemStart(canvasX, canvasY, canvasW, canvasH);
+        itemCanvas = true;
+    }
+    SetClip();
+    ClipTo(canvasX, canvasY, canvasW, canvasH);
+}
+
+// How many lines in text ('\n' between them; an empty text has none).
+static int Lines(in byte[] s) {
+    if (s.Length == 0 || s[0] == 0) return 0;
+    int n = 1;
+    for (int i = 0; i < s.Length && s[i] != 0; i++) {
+        if (s[i] == '\n') n++;
+    }
+    return n;
+}
+
+// Where the line from `at` ends: its '\n', or the text's end.
+static int LineEnd(in byte[] s, int at) {
+    for (int i = Clamp(at, 0, s.Length); i < s.Length; i++) {
+        if (s[i] == '\n' || s[i] == 0) return i;
+    }
+    return s.Length;
+}
+
+// A program's pixels, w x h of them, drawn into (x, y, dw, dh) pixels, the
+// nearest pixel of theirs to each of ours.
+static void Pictured(in uint[] p, int w, int h, int x, int y, int dw, int dh) {
+    if (w <= 0 || h <= 0 || dw <= 0 || dh <= 0) return;
+    int x0 = Clamp(x, clipX0, clipX1);
+    int y0 = Clamp(y, clipY0, clipY1);
+    int x1 = Clamp(Plus(x, dw), clipX0, clipX1);
+    int y1 = Clamp(Plus(y, dh), clipY0, clipY1);
+    if (x0 >= x1 || y0 >= y1) return;
+    if (tBase == 0 && !inkOff) {
+        for (int k = 0; k < w * h && k < p.Length; k++) Ink((long)p[k]);
+    }
+    if (!Inked(10, w, h, ((long)x << 32) | (long)(uint)y, ((long)dw << 32) | (long)(uint)dh, 0) || !Cut()) return;
+    x0 = Max(x0, cutX0);
+    y0 = Max(y0, cutY0);
+    x1 = Min(x1, cutX1);
+    y1 = Min(y1, cutY1);
+    for (int j = y0; j < y1; j++) {
+        int sy = (int)((long)(j - y) * (long)h / (long)dh);
+        if (sy < 0 || sy >= h) continue;
+        int to = tBase + j * tStride;
+        for (int i = x0; i < x1; i++) {
+            if (tBase == 0 && (tiles[((j >> 4) << 9) | (i >> 4)] & 1) == 0) continue;
+            int sx = (int)((long)(i - x) * (long)w / (long)dw);
+            if (sx < 0 || sx >= w) continue;
+            int k = sy * w + sx;
+            if (k >= 0 && k < p.Length) mem[to + i] = p[k] | 0xFF000000u;
+        }
+    }
+}
+
+}

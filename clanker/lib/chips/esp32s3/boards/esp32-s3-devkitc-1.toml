@@ -1,0 +1,17 @@
+# Espressif's ESP32-S3-DevKitC-1: an ESP32-S3 module with a USB-to-serial
+# chip on the port marked UART, which is the console.
+name = "Espressif ESP32-S3-DevKitC-1"
+usb = ["1a86:55d3", "10c4:ea60"]
+tried = "on the bench: everything in tests/onchip and the benches. The LED's pin is the board's papers' (38 on revision 1.1, 48 on 1.0)."
+
+[settings]
+console = "uart"
+
+[pins]
+RgbLed = 38         # one WS2812 (StripOn); 48 on revision 1.0 of the board
+Button = 0          # BOOT
+Tx = 43
+Rx = 44
+
+[absent]
+Led = "Its light is one RGB LED that takes a strip's signal: `RgbLed` is its pin, for StripOn."

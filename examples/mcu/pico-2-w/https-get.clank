@@ -1,0 +1,142 @@
+// A web page fetched over TLS: the time asked of a time server, then an
+// HTTPS GET whose server's certificate chain is checked against a root
+// the program trusts.
+//
+//     clanker build examples/mcu/pico-2-w/https-get.clank ~/wifi/wifi.clank ~/wifi/roots.clank clanker/lib/parts/cyw43/cyw43.clank clanker/lib/parts/cyw43/link.clank clanker/lib/net/net.clank clanker/lib/net/udp.clank clanker/lib/net/dhcp.clank clanker/lib/net/dns.clank clanker/lib/net/tcp.clank clanker/lib/services/sntp.clank clanker/lib/services/http.clank clanker/lib/tls/stream_tls.clank clanker/lib/crypto/crypto.clank clanker/lib/crypto/chacha.clank clanker/lib/crypto/aes.clank clanker/lib/crypto/gcm.clank clanker/lib/tls/tls_keys.clank clanker/lib/crypto/ed25519.clank clanker/lib/crypto/x25519.clank clanker/lib/crypto/bignum.clank clanker/lib/crypto/rsa.clank clanker/lib/crypto/ecdsa.clank clanker/lib/crypto/x509.clank clanker/lib/tls/tls.clank clanker/lib/tls/tls_tcp.clank clanker/lib/crypto/random.clank --chip rp2350 --elf https-get.elf --uf2 https-get.uf2
+//
+// Nothing to wire. For the Pico 2 W only. The network's name and
+// passphrase come from ~/wifi/wifi.clank, as wifi-join.clank says, and the
+// joining is the same as there.
+//
+// TLS needs two things only the program can give. The roots: the
+// certificates it trusts, which the server's chain must go back to. Here
+// they come from a second file of your own, ~/wifi/roots.clank:
+//
+//     const byte[] Roots = File("roots.der");
+//
+// roots.der is the root certificate that Url's server's chain ends in, in
+// DER (a browser shows which root that is, and can save it); several may
+// be put back to back. And the time: a certificate is good only between
+// two dates. The program asks a time server first (time.clank does the
+// same), and gives the seconds to Tls.Check.
+//
+// The build line is long because TLS is in pieces, and a firmware gets
+// only what it names: the TLS 1.3 client (tls.clank), its key schedule,
+// the ciphers (ChaCha20-Poly1305, AES-128-GCM), the key exchange
+// (X25519), the signature checks (ECDSA, RSA, Ed25519) and X.509 for the
+// certificates; tls_tcp.clank puts TLS on a TCP socket, stream_tls.clank
+// lets the HTTP client choose TCP or TLS, and random.clank makes the
+// handshake's random bytes from the RP2350's random source.
+//
+// Http.Get with an https:// URL connects with TLS. When the server's
+// certificates have come, the handshake stops until the program calls
+// Tls.Check with its roots and the time; if the chain doesn't go back to
+// one of the roots, isn't for the URL's host or is out of date, the
+// connection ends there. This client speaks TLS 1.3 only, with X25519.
+
+const string TimeServer = "pool.ntp.org";
+const string Url = "https://example.com/";
+
+static byte[24] noise;
+static byte[2048] page;
+
+static uint Ms() {
+    return (uint)(Uptime() / 1000);
+}
+
+static bool Join() {
+    Wifi.BusOn();
+    int step = Wifi.Start();
+    if (step == 0) step = Wifi.Setup();
+    if (step == 0) step = Wifi.Up();
+    if (step != 0) {
+        Print($"the radio didn't start: step {step}\n");
+        return false;
+    }
+    if (!Wifi.Credentials(WifiFile)) {
+        Print("the WiFi file isn't two lines: a name of 1 to 32 bytes, a passphrase of 8 to 63\n");
+        return false;
+    }
+    Guard(16000);
+    int r = Wifi.Join(14000);
+    if (r != 0) Print($"not joined ({r}: 1 not found, 2 refused, 3 wrong passphrase, 4 no answer)\n");
+    return r == 0;
+}
+
+static bool Address() {
+    uint seed = Micros();
+    if (Entropy(ref noise, 0)) seed = (uint)noise[0] | (uint)noise[1] << 8 | (uint)noise[2] << 16 | (uint)noise[3] << 24;
+    Net.Start(Wifi.mac, seed);
+    Net.DhcpStart();
+    uint t0 = Ms();
+    while (!Net.DhcpBound() && Ms() - t0 < 12000) Link.Service(Ms());
+    if (!Net.DhcpBound()) Print("no address from DHCP\n");
+    return Net.DhcpBound();
+}
+
+static uint Find(in byte[] name) {
+    if (!Net.DnsAsk(name)) return 0;
+    uint ip = 0;
+    Net.Asked answer = Net.Asked.Waiting;
+    while (answer == Net.Asked.Waiting) {
+        Link.Service(Ms());
+        answer = Net.DnsAnswer(out ip);
+    }
+    return answer == Net.Asked.Found ? ip : 0;
+}
+
+// Seconds since 1970 from the time server, or 0.
+static uint Now() {
+    uint server = Find(TimeServer);
+    Guard(16000);
+    if (server == 0 || !Sntp.Start(server, 3600)) return 0;
+    uint t0 = Ms();
+    while (Ms() - t0 < 15000) {
+        Link.Service(Ms());
+        Sntp.Poll();
+        if (Sntp.Now(out uint seconds, out uint ms)) return seconds;
+    }
+    return 0;
+}
+
+static void Fetch() {
+    if (!Http.Get(Url)) {
+        Print("the request couldn't start\n");
+        return;
+    }
+    int kept = 0;
+    int dropped = 0;
+    while (true) {
+        Guard(16000);
+        Link.Service(Ms());
+        Sntp.Poll();
+        Http.Poll();
+        if (Tls.Checking()) {
+            Sntp.Now(out uint seconds, out uint ms);    // counted on from its answer
+            Tls.Check(Roots, Roots.Length, seconds);
+        }
+        if (kept < page.Length) kept += Http.Read(ref page, kept, page.Length - kept);
+        else dropped += Http.Read(ref page, 0, page.Length);
+        Http.Fetch state = Http.Fetched();
+        if (state == Http.Fetch.Done) break;
+        if (state == Http.Fetch.Failed) {
+            // The numbers are the enums' in http.clank, tls.clank and x509.clank.
+            Print($"{Url} failed: HTTP {(int)Http.Why()}, TLS {(int)Tls.Why()}, alert {Tls.Alert()}, ");
+            Print($"certificate {(int)Tls.CertificateWhy()}\n");
+            return;
+        }
+    }
+    Print($"{Url}: status {Http.Status()}, {kept + dropped} bytes through TLS, suite 0x{Tls.Suite():X4}\n");
+}
+
+void Main() {
+    Guard(16000);
+    if (!Join()) return;
+    Guard(16000);
+    if (Address()) {
+        Guard(16000);
+        if (Now() == 0) Print("no time from the time server: certificates can't be checked\n");
+        else Fetch();
+    }
+    Wifi.Leave();
+}

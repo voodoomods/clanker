@@ -1,0 +1,164 @@
+// DNS: the address a name has. Part of the library net.clank describes.
+//
+//     Net.DnsAsk("example.com");
+//     ... Net.Poll(ms) ...
+//     Asked a = Net.DnsAnswer(out uint ip);       // Waiting, then Found or Failed
+//
+// One name at a time. The server is the one DHCP was told, or the one
+// DnsServer names. A question is sent again after 1, 2 and 4 seconds, and
+// given up after 8 more.
+
+namespace Net;
+
+enum Asked : byte { Nothing, Waiting, Found, Failed }
+
+static byte dnsState;           // an Asked, as a number
+static uint dnsServer;
+static uint dnsPort;            // the port the question went from
+static uint dnsId;
+static uint dnsNext;
+static uint dnsTries;
+static uint dnsFound;
+static byte[256] dnsName;       // the name as the question carries it
+static int dnsNameCount;
+
+static void DnsServer(uint server) {
+    dnsServer = server;
+}
+
+// Asks for a name's address. False: it is not a name (an empty part, one
+// longer than 63, more than 253 in all), or there is no server to ask.
+static bool DnsAsk(in byte[] name) {
+    return DnsAskFirst(name, name.Length);
+}
+
+// The same for a name that is the first `length` bytes of an array.
+static bool DnsAskFirst(in byte[] name, int length)
+    requires 0 <= length && length <= name.Length
+{
+    if (dnsServer == 0 || length == 0 || length > 253) return false;
+    int end = PutName(ref dnsName, 0, name, length);
+    if (end < 0) return false;
+    dnsNameCount = end;
+    dnsState = 1;
+    dnsId = Random() & 0xFFFF;
+    dnsPort = UdpAnyPort();
+    dnsTries = 0;
+    dnsNext = now;
+    DnsSend();
+    return true;
+}
+
+// A name given as text ("www.example.com", a dot at its end allowed) as a
+// DNS message carries it: each part after its length, then a zero (3 www
+// 7 example 3 com 0), into o from `at`. Where it ends; -1 if it doesn't
+// fit, has an empty part or one longer than 63, or `at` is -1 already.
+static int PutName(ref byte[] o, int at, in byte[] name, int count)
+    requires 0 <= count && count <= name.Length
+{
+    int start = 0;
+    for (int i = 0; i <= count; i++) {
+        if (i == count || name[i] == 46) {
+            int n = i - start;
+            if (n == 0 && i == count && start != 0) break;         // a dot at the end
+            if (n < 1 || n > 63 || at < 0 || at > o.Length - 1 - n || start < 0 || start > name.Length - n) return -1;
+            o[at] = (byte)n;
+            Copy(ref o, at + 1, name, start, n);
+            at += n + 1;
+            start = i + 1;
+        }
+    }
+    if (at < 0 || at >= o.Length) return -1;
+    o[at] = 0;
+    return at + 1;
+}
+
+static Asked DnsAnswer(out uint ip) {
+    ip = dnsState == 2 ? dnsFound : 0;
+    return (Asked)dnsState;
+}
+
+static void DnsSend() {
+    if (address == 0 || !Route(dnsServer)) {
+        dnsNext = now + 100;    // no address, or the link address is asked for: soon again
+        return;
+    }
+    const int At = UdpDataAt;
+    Put16(ref tx, At, dnsId);
+    Put16(ref tx, At + 2, 0x0100);      // a question; the server is to ask on
+    Put16(ref tx, At + 4, 1);
+    Put16(ref tx, At + 6, 0);
+    Put16(ref tx, At + 8, 0);
+    Put16(ref tx, At + 10, 0);
+    int n = dnsNameCount;
+    if (n > 255) n = 255;
+    for (int k = 0; k < n; k++) tx[At + 12 + k] = dnsName[k];
+    Put16(ref tx, At + 12 + n, 1);      // an address,
+    Put16(ref tx, At + 14 + n, 1);      // of the internet
+    UdpOut(address, dnsPort, dnsServer, 53, 16 + n);
+    dnsNext = now + ((uint)1000 << (dnsTries < 3 ? dnsTries : 3));
+    dnsTries++;
+}
+
+// Past a name at `o`: its parts, or the two bytes that point at one
+// earlier in the message. -1: it runs off the end.
+static int DnsSkip(in byte[] frame, int o, int end)
+    requires 0 <= o && end <= frame.Length
+{
+    while (o < end) {
+        int n = frame[o];
+        if (n == 0) return o + 1;
+        if (n >= 192) return o + 2 <= end ? o + 2 : -1;
+        o += n + 1;
+    }
+    return -1;
+}
+
+static void DnsIn(in byte[] frame, int at, int count)
+    requires 0 <= at && at <= frame.Length
+    requires 0 <= count && count <= frame.Length
+    requires at + count <= frame.Length
+{
+    if (count < 12 || Get16(frame, at) != dnsId) return;
+    uint flags = Get16(frame, at + 2);
+    if ((flags & 0x8000) == 0) return;
+    if ((flags & 15) != 0) {
+        dnsState = 3;           // the server says there is no such name, or can't say
+        return;
+    }
+    int questions = (int)Get16(frame, at + 4);
+    int answers = (int)Get16(frame, at + 6);
+    int end = at + count;
+    int o = at + 12;
+    for (int q = 0; q < questions; q++) {
+        o = DnsSkip(frame, o, end);
+        if (o < 0 || o + 4 > end) return;
+        o += 4;
+    }
+    // The first address among the answers: other names for the name come before it.
+    for (int a = 0; a < answers; a++) {
+        o = DnsSkip(frame, o, end);
+        if (o < 0 || o + 10 > end) return;
+        uint type = Get16(frame, o);
+        uint class = Get16(frame, o + 2);
+        int n = (int)Get16(frame, o + 8);
+        o += 10;
+        if (o + n > end) return;
+        if (type == 1 && class == 1 && n == 4) {
+            dnsFound = Get32(frame, o);
+            dnsState = 2;
+            return;
+        }
+        o += n;
+    }
+    dnsState = 3;
+}
+
+static void DnsPoll() {
+    if (dnsState != 1 || !Due(dnsNext)) return;
+    if (dnsTries >= 4) {
+        dnsState = 3;
+        return;
+    }
+    DnsSend();
+}

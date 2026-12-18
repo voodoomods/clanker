@@ -1,0 +1,195 @@
+// The nRF52840's I2C, as the side that gives the clock (its TWIM): two,
+// I2C0 and I2C1. They are the same blocks as SPI0 and SPI1: a program has
+// one or the other of each.
+//
+// Seven-bit addresses, at 100,000, 250,000 or 400,000 bits a second. A
+// call gives up, and says false, when nobody answers the address, when a
+// byte is refused, or when the wires have been stuck for a tenth of a
+// second: it never waits for ever. Any two pins can be the clock and the
+// data.
+//
+// The I2C moves the bytes from and to memory by itself (EasyDMA), from
+// RAM only: bytes to send that are in flash (a text in quotes) are copied
+// to a buffer of 64 in RAM first, and a write of more than that from flash
+// is refused (false). The registers and their values are Nordic's product
+// specification for the chip (v1.7), section 6.31; what is done after an
+// error is the order of Nordic's own driver (nrfx_twim.c).
+namespace Chip;
+using Core;
+
+const uint I2cPatience = 100000;    // microseconds a call waits for the wires
+
+registers I2c {
+    uint STARTRX at 0x000;
+    uint STARTTX at 0x008;
+    uint STOP at 0x014;
+    uint RESUME at 0x020;
+    uint STOPPED at 0x104;          // events: 1 once it happened, written 0 to take it back
+    uint ERROR at 0x124;
+    uint SHORTS at 0x200 {
+        bool LASTTX_STARTRX at 7;   // the last byte sent: the reading starts, after a second start
+        bool LASTTX_STOP at 9;      // the last byte sent: a stop
+        bool LASTRX_STOP at 12;     // the last byte read: a stop
+    }
+    uint ERRORSRC at 0x4C4;         // bit 1: the address was not answered, bit 2: a byte was refused; a 1 written takes it back
+    uint ENABLE at 0x500;           // 6: on, 0: off
+    uint PSEL_SCL at 0x508;
+    uint PSEL_SDA at 0x50C;
+    uint FREQUENCY at 0x524;
+    uint RXD_PTR at 0x534;
+    uint RXD_MAXCNT at 0x538;
+    uint RXD_AMOUNT at 0x53C;       // bytes the last transfer read
+    uint TXD_PTR at 0x544;
+    uint TXD_MAXCNT at 0x548;
+    uint TXD_AMOUNT at 0x54C;       // bytes it sent
+    uint ADDRESS at 0x588;
+}
+I2c I2C0 at 0x40003000;
+I2c I2C1 at 0x40004000;
+
+static byte[64] i2cBounce;          // bytes from flash, on their way out
+
+// On, at the fastest of its three clocks that is not over hz (I2cHz says
+// which). The wires' own rise time adds to every bit, so the clock seen is
+// lower still.
+static void I2cOn(I2c i, uint hz)
+    requires hz >= 100000           // the slowest clock the chip has
+{
+    i.ENABLE = 0;
+    i.FREQUENCY = hz >= 400000 ? (uint)0x06400000 : hz >= 250000 ? (uint)0x04000000 : 0x01980000;
+    i.SHORTS = 0;
+    i.ENABLE = 6;
+}
+
+static void I2cOff(I2c i) {
+    i.ENABLE = 0;
+}
+
+// The clock it has.
+static uint I2cHz(I2c i) {
+    uint f = i.FREQUENCY;
+    return f == 0x06400000 ? (uint)400000 : f == 0x04000000 ? (uint)250000 : 100000;
+}
+
+// A line of the I2C: read, driven low and let go for high, and pulled up
+// inside the chip: that is enough for a short wire at 100,000; a longer
+// one or a faster clock wants resistors of a few kilohms to the supply.
+static void I2cLine(int pin) {
+    if (pin < 32) P0.CNF[pin].Update(DRIVES: false, UNREAD: false, PULL: 3, DRIVE: 6);
+    else P1.CNF[pin - 32].Update(DRIVES: false, UNREAD: false, PULL: 3, DRIVE: 6);
+}
+
+// The two pins, any of the chip's.
+static void I2cPins(I2c i, int clock, int data)
+    requires 0 <= clock && clock < Pins
+    requires 0 <= data && data < Pins
+{
+    i.ENABLE = 0;
+    I2cLine(clock);
+    I2cLine(data);
+    i.PSEL_SCL = (uint)clock;
+    i.PSEL_SDA = (uint)data;
+    i.ENABLE = 6;
+}
+
+// Starts what the shorts say with the task given (STARTTX or STARTRX), and
+// waits for its stop. False if anything went wrong; the wires are let go
+// either way.
+static bool I2cGo(I2c i, bool send) {
+    i.STOPPED = 0;
+    i.ERROR = 0;
+    i.ERRORSRC = 7;
+    DeviceMemory();
+    if (send) i.STARTTX = 1;
+    else i.STARTRX = 1;
+    uint t0 = Micros();
+    bool failed = false;
+    while (i.STOPPED == 0) {
+        if (i.ERROR != 0) {
+            // Not answered, or refused: the transfer ends with a stop.
+            i.ERROR = 0;
+            i.RESUME = 1;
+            i.STOP = 1;
+            failed = true;
+        }
+        if (Micros() - t0 > I2cPatience) {
+            // The wires are stuck (or held by a device): the I2C is
+            // started over, which lets them go.
+            i.ENABLE = 0;
+            i.ENABLE = 6;
+            return false;
+        }
+    }
+    i.STOPPED = 0;
+    DeviceMemory();
+    uint wrong = i.ERRORSRC;
+    i.ERRORSRC = wrong;
+    return !failed && wrong == 0;
+}
+
+// Where the bytes to send are for the I2C: where they are if in RAM, or
+// in the buffer. 0 if they are in flash and more than the buffer holds.
+static uint I2cFrom(in byte[] bytes) {
+    uint at = bytes.Address;
+    if (at >= 0x20000000 && at + (uint)bytes.Length <= 0x20040000) return at;
+    if (bytes.Length > i2cBounce.Length) return 0;
+    for (int k = 0; k < bytes.Length; k++) i2cBounce[k] = bytes[k];
+    return i2cBounce.Address;
+}
+
+// Sends the bytes to the device at that address. False: nobody answered,
+// or a byte was refused, or the wires are stuck. Nothing is sent for no
+// bytes: I2cThere is how to ask whether a device is there.
+static bool I2cWrite(I2c i, int address, in byte[] bytes)
+    requires 0 <= address && address < 128
+{
+    if (bytes.Length == 0) return true;
+    uint from = I2cFrom(bytes);
+    if (from == 0 || bytes.Length > 65535) return false;
+    i.ADDRESS = (uint)address;
+    i.TXD_PTR = from;
+    i.TXD_MAXCNT = (uint)bytes.Length;
+    i.SHORTS.Write(LASTTX_STOP: true);
+    return I2cGo(i, true) && i.TXD_AMOUNT == (uint)bytes.Length;
+}
+
+// Fills the array from the device at that address.
+static bool I2cRead(I2c i, int address, ref byte[] into)
+    requires 0 <= address && address < 128
+{
+    if (into.Length == 0) return true;
+    if (into.Length > 65535) return false;
+    i.ADDRESS = (uint)address;
+    i.RXD_PTR = into.Address;
+    i.RXD_MAXCNT = (uint)into.Length;
+    i.SHORTS.Write(LASTRX_STOP: true);
+    return I2cGo(i, false) && i.RXD_AMOUNT == (uint)into.Length;
+}
+
+// Sends the first array and then fills the second, with no stop between:
+// how a device is asked for one of its registers.
+static bool I2cWriteRead(I2c i, int address, in byte[] send, ref byte[] take)
+    requires 0 <= address && address < 128
+{
+    if (take.Length == 0) return I2cWrite(i, address, send);
+    if (send.Length == 0) return I2cRead(i, address, ref take);
+    uint from = I2cFrom(send);
+    if (from == 0 || send.Length > 65535 || take.Length > 65535) return false;
+    i.ADDRESS = (uint)address;
+    i.TXD_PTR = from;
+    i.TXD_MAXCNT = (uint)send.Length;
+    i.RXD_PTR = take.Address;
+    i.RXD_MAXCNT = (uint)take.Length;
+    i.SHORTS.Write(LASTTX_STARTRX: true, LASTRX_STOP: true);
+    return I2cGo(i, true) && i.TXD_AMOUNT == (uint)send.Length && i.RXD_AMOUNT == (uint)take.Length;
+}
+
+static byte[1] i2cOne;
+
+// Whether a device answers the address. One byte is read from it and
+// dropped, as the other chips do: a read is what every device answers.
+static bool I2cThere(I2c i, int address)
+    requires 0 <= address && address < 128
+{
+    return I2cRead(i, address, ref i2cOne);
+}

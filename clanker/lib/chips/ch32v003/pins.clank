@@ -1,0 +1,122 @@
+// The CH32V003's pins: PA1 and PA2, PC0 to PC7, PD0 to PD7 (which of them
+// a package brings out is the package's; the 8-pin one has six).
+//
+// A pin's number is its port's place times 16 plus its number in the port,
+// as on the STM32s and in ch32fun: PC0 is 32, PD0 48. The registers are
+// WCH's reference manual's; tried on the model in tools/ch32v003.py only.
+//
+// PD1 is the programming wire after reset and PD7 the reset pin, unless
+// the chip's option bytes say otherwise: a program that takes them over
+// can lock the programmer out.
+
+namespace Chip;
+
+const int PA1 = 1; const int PA2 = 2;
+const int PC0 = 32; const int PC1 = 33; const int PC2 = 34; const int PC3 = 35; const int PC4 = 36; const int PC5 = 37; const int PC6 = 38; const int PC7 = 39;
+const int PD0 = 48; const int PD1 = 49; const int PD2 = 50; const int PD3 = 51; const int PD4 = 52; const int PD5 = 53; const int PD6 = 54; const int PD7 = 55;
+
+// What holds an input that nothing drives.
+enum Pull : byte { None, Up, Down }
+
+// A port: eight pins.
+registers Port {
+    uint CFGLR at 0x00;         // four bits a pin: what it is (PinMode)
+    uint INDR at 0x08;          // what each pin reads
+    uint OUTDR at 0x0C;         // what each output drives; for an input with a pull, which way
+    uint BSHR at 0x10;          // write a 1: bit n makes pin n high, bit 16 + n low
+    uint BCR at 0x14;           // write a 1: bit n makes pin n low
+}
+
+registers GPIO at 0x40010800 {
+    Port[4] PORT at 0x000 every 0x400;      // A, (no B), C, D
+}
+
+// [Inline] on the functions below: a call that names its pin (PinHigh(Led),
+// PinOut(PB5)) is done in place, and what is left of the function there
+// is the one or two instructions that pin takes. A call with a pin worked
+// out as the program runs is a call to the one copy that works it out.
+const int Pins = 64;        // PA0 would be 0, PD15 63: the chip has the eighteen named above
+
+[Inline] static Port PortOf(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    return GPIO.PORT[pin >> 4];
+}
+
+// The port's clock on.
+[Inline] static void PortOn(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    atomic { RCC.APB2PCENR |= (uint)4 << (pin >> 4); }
+}
+
+// What a pin is, as the chip's four bits: 1 an output (at up to 10 MHz),
+// 4 an input nothing holds, 8 an input held up or down, 9 a device's
+// output, 0 analog.
+[Inline] static void PinMode(int pin, uint mode)
+    requires 0 <= pin && pin < Pins
+{
+    Port p = PortOf(pin);
+    int at = (pin & 7) * 4;
+    atomic {
+        p.CFGLR = p.CFGLR & ~((uint)15 << at) | mode << at;
+    }
+}
+
+// The pin drives what PinHigh, PinLow, PinSet and PinToggle say: low until
+// one of them says otherwise.
+[Inline] static void PinOut(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    PortOn(pin);
+    PinMode(pin, 1);
+}
+
+// The pin is read, and held up or down if nothing drives it.
+[Inline] static void PinIn(int pin, Pull pull)
+    requires 0 <= pin && pin < Pins
+{
+    PortOn(pin);
+    if (pull == Pull.None) {
+        PinMode(pin, 4);
+    } else {
+        PinMode(pin, 8);
+        PinSet(pin, pull == Pull.Up);
+    }
+}
+
+[Inline] static void PinHigh(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    PortOf(pin).BSHR = (uint)1 << (pin & 7);
+}
+
+[Inline] static void PinLow(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    PortOf(pin).BCR = (uint)1 << (pin & 7);
+}
+
+[Inline] static void PinSet(int pin, bool high)
+    requires 0 <= pin && pin < Pins
+{
+    PortOf(pin).BSHR = (high ? (uint)1 : (uint)0x10000) << (pin & 7);
+}
+
+// The other level. The write changes this pin alone, so a handler that
+// drives another pin of the port in between is not undone.
+[Inline] static void PinToggle(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    Port p = PortOf(pin);
+    uint bit = (uint)1 << (pin & 7);
+    uint now = p.OUTDR;
+    p.BSHR = (now & bit) << 16 | (~now & bit);
+}
+
+// What the pin reads: an output reads what it drives.
+[Inline] static bool PinRead(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    return (PortOf(pin).INDR >> (pin & 7) & 1) != 0;
+}

@@ -1,0 +1,547 @@
+// The internet protocols, for one network interface that carries Ethernet
+// frames (a WiFi chip's driver gives and takes those too): ARP, IPv4 and
+// ICMP here; UDP, DHCP and DNS in udp.clank, dhcp.clank and dns.clank; TCP
+// in tcp.clank.
+//
+// The library does no input or output and keeps no time of its own. A
+// driver gives it every frame that arrives and tells it the time, and has
+// two functions the library calls to send a frame: whole, or in two pieces
+// (TCP's headers, then its data where it lies in the socket), which the
+// driver sends as one frame, head[0 .. headCount] and then data[at .. at +
+// count]:
+//
+//     namespace Link;
+//     static void Send(in byte[] frame, int count) { ... }   // the driver's
+//     static void SendParts(in byte[] head, int headCount, in byte[] data, int at, int count) { ... }
+//
+//     Net.Start(myMac, seed);
+//     Net.Configure(Net.Ip(192, 168, 1, 50), Net.Ip(255, 255, 255, 0), Net.Ip(192, 168, 1, 1));
+//     ...
+//     Net.Arrived(frame, count);          // for each frame that came
+//     Net.Poll(milliseconds);             // often: every timer is in here
+//
+// Nothing here waits, allocates or calls back: a program asks (UdpReceive,
+// TcpReceive, DnsAnswer) and is told what there is. Addresses are a
+// `uint`, the first number highest: Ip(10, 0, 0, 1) is 0x0A000001. Times
+// are milliseconds in a `uint`, which wraps after 49 days and is compared
+// so that this does not matter.
+//
+// What it does not do: IPv6; packets in fragments (dropped, never sent);
+// IP options (skipped on the way in); a route other than "my network, or
+// the gateway".
+
+namespace Net;
+
+const int FrameMost = 1514;         // an Ethernet frame without its check sum
+const int IpAt = 14;                // where the IP header starts in a frame
+const int DataAt = 34;              // and what it carries, in a frame this library builds
+const int DataMost = 1480;          // what one packet can carry after its IP header
+const int ArpEntries = 8;
+
+const uint TypeIp = 0x0800;
+const uint TypeArp = 0x0806;
+const uint ProtoIcmp = 1;
+const uint ProtoTcp = 6;
+const uint ProtoUdp = 17;
+const uint Everyone = 0xFFFFFFFF;   // the address that means every host on the link
+
+static byte[6] mac;
+static uint address;                // 0: not known yet (DHCP asks)
+static uint mask;
+static uint gateway;
+static uint now;                    // the time Poll was last told
+static uint random;                 // what Random steps
+static uint ipCount;                // each packet sent has the next number
+
+static byte[1514] tx;               // the frame being built: one at a time
+
+// What was thrown away, by why: a program or a test can look.
+static uint badFrames;              // too short, a wrong check sum, a wrong length
+static uint fragments;              // packets in pieces
+static uint notForMe;
+
+static uint Ip(uint a, uint b, uint c, uint d) {
+    return a << 24 | b << 16 | c << 8 | d;
+}
+
+// macAddress: the interface's six bytes. seed: anything that differs from
+// one start to the next (a hardware random number, a counter kept in
+// flash): port numbers and TCP's first sequence numbers come from it.
+static void Start(in byte[] macAddress, uint seed)
+    requires macAddress.Length >= 6
+{
+    for (int i = 0; i < 6; i++) mac[i] = macAddress[i];
+    random = seed | 1;
+    address = 0;
+    mask = 0;
+    gateway = 0;
+    for (int i = 0; i < ArpEntries; i++) arp[i].state = 0;
+    UdpStart();
+    TcpStart();
+}
+
+static void Configure(uint myAddress, uint myMask, uint myGateway) {
+    address = myAddress;
+    mask = myMask;
+    gateway = myGateway;
+}
+
+static uint Random() {
+    random ^= random << 13;
+    random ^= random >> 17;
+    random ^= random << 5;
+    return random;
+}
+
+// ---- bytes ----
+
+static uint Get16(in byte[] b, int at)
+    requires 0 <= at && at <= b.Length - 2
+{
+    return (uint)b[at] << 8 | (uint)b[at + 1];
+}
+
+static uint Get32(in byte[] b, int at)
+    requires 0 <= at && at <= b.Length - 4
+{
+    return (uint)b[at] << 24 | (uint)b[at + 1] << 16 | (uint)b[at + 2] << 8 | (uint)b[at + 3];
+}
+
+static void Put16(ref byte[] b, int at, uint v)
+    requires 0 <= at && at <= b.Length - 2
+{
+    b[at] = (byte)(v >> 8);
+    b[at + 1] = (byte)v;
+}
+
+static void Put32(ref byte[] b, int at, uint v)
+    requires 0 <= at && at <= b.Length - 4
+{
+    b[at] = (byte)(v >> 24);
+    b[at + 1] = (byte)(v >> 16);
+    b[at + 2] = (byte)(v >> 8);
+    b[at + 3] = (byte)v;
+}
+
+// How long a text is that may end early with a zero byte (a name given in
+// a fixed array): up to the first zero, or all of it.
+static int TextLength(in byte[] t) {
+    for (int i = 0; i < t.Length; i++) {
+        if (t[i] == 0) return i;
+    }
+    return t.Length;
+}
+
+// A capital letter (ASCII) made small; any other byte as it is.
+static byte Small(byte c) {
+    return c >= 65 && c <= 90 ? (byte)(c + 32) : c;
+}
+
+// `count` bytes of `from` from `start` to `to` from `at`. The two can't be
+// one array, so LLVM makes the loop one call of the runtime's memcpy,
+// which moves a word at a time.
+static void Copy(ref byte[] to, int at, in byte[] from, int start, int count)
+    requires 0 <= at && at <= to.Length && 0 <= start && start <= from.Length
+    requires 0 <= count && count <= to.Length && count <= from.Length
+    requires at + count <= to.Length && start + count <= from.Length
+{
+    for (int k = 0; k < count; k++) to[at + k] = from[start + k];
+}
+
+// A ring (a socket's), whose bytes are numbered on for ever: byte
+// `place` is ring[place % ring.Length]. `count` bytes go in from
+// from[start ..], or out to to[at ..]: two runs where the ring wraps.
+static void IntoRing(ref byte[] ring, uint place, in byte[] from, int start, int count)
+    requires 0 < ring.Length
+    requires 0 <= start && start <= from.Length && 0 <= count && count <= from.Length
+    requires start + count <= from.Length && count <= ring.Length
+{
+    int at = (int)(place % (uint)ring.Length);
+    if (at < 0 || at >= ring.Length) at = 0;      // never: for the prover
+    if (at + count <= ring.Length) {
+        Copy(ref ring, at, from, start, count);
+    } else {
+        // It wraps (once in 4,096 bytes for TCP): these two are tested as they run.
+        int first = ring.Length - at;
+        Copy(ref ring, at, from, start, first);
+        Copy(ref ring, 0, from, start + first, count - first);
+    }
+}
+
+static void OutOfRing(ref byte[] to, int at, in byte[] ring, uint place, int count)
+    requires 0 < ring.Length
+    requires 0 <= at && at <= to.Length && 0 <= count && count <= to.Length
+    requires at + count <= to.Length && count <= ring.Length
+{
+    int from = (int)(place % (uint)ring.Length);
+    if (from < 0 || from >= ring.Length) from = 0;      // never: for the prover
+    if (from + count <= ring.Length) {
+        Copy(ref to, at, ring, from, count);
+    } else {
+        int first = ring.Length - from;
+        Copy(ref to, at, ring, from, first);
+        Copy(ref to, at + first, ring, 0, count - first);
+    }
+}
+
+// The runtime's (clanker/lib/rt/sum.ll): the check sum's sixteen-bit words of
+// `count` bytes from b[at], folded to sixteen bits. It reads four bytes at
+// a time where the address allows, which clanker doesn't see. The caller
+// checks the bytes are there.
+extern uint clanker_sum(in byte[] b, int at, int count);
+
+// The internet check sum's sum of `count` bytes from `at`, on top of
+// `sum`: sixteen bits at a time, the first byte the high one. Check ends
+// it.
+static uint Sum(in byte[] b, int at, int count, uint sum)
+    requires 0 <= at && at <= b.Length
+    requires 0 <= count && count <= b.Length
+    requires at + count <= b.Length
+{
+    return sum + clanker_sum(b, at, count);
+}
+
+static uint Check(uint sum) {
+    sum = (sum & 0xFFFF) + (sum >> 16);
+    sum = (sum & 0xFFFF) + (sum >> 16);
+    return ~sum & 0xFFFF;
+}
+
+// What TCP and UDP add to their sums: both addresses, the protocol and
+// the length.
+static uint PseudoSum(uint from, uint to, uint protocol, int count) {
+    return (from >> 16) + (from & 0xFFFF) + (to >> 16) + (to & 0xFFFF) + protocol + (uint)count;
+}
+
+// Whether a time has come, for times that wrap.
+static bool Due(uint when) {
+    return (int)(now - when) >= 0;
+}
+
+// ---- ARP: which link address has an IP address ----
+
+struct ArpEntry {
+    public uint ip;
+    public byte[6] mac;
+    public uint asked;          // when it was last asked for
+    public uint used;           // when a packet last went to it
+    public byte state;          // 0 free, 1 asked for, 2 known
+}
+
+static ArpEntry[8] arp;
+
+static int ArpFind(uint ip) {
+    for (int i = 0; i < ArpEntries; i++) {
+        if (arp[i].state != 0 && arp[i].ip == ip) return i;
+    }
+    return -1;
+}
+
+// A place for a new address: a free one, or the one unused for longest.
+static int ArpPlace() {
+    int oldest = 0;
+    for (int i = 0; i < ArpEntries; i++) {
+        if (arp[i].state == 0) return i;
+        if ((int)(arp[i].used - arp[oldest].used) < 0) oldest = i;
+    }
+    return oldest;
+}
+
+// frame[at ..] has the link address of `ip`. always: also when nobody
+// asked for it (what an answer or a packet to this host tells).
+static void ArpLearn(uint ip, in byte[] frame, int at, bool always)
+    requires 0 <= at && at <= frame.Length - 6
+{
+    if (ip == 0 || ip == Everyone) return;
+    int i = ArpFind(ip);
+    if (i < 0) {
+        if (!always) return;
+        i = ArpPlace();
+        arp[i].ip = ip;
+        arp[i].used = now;
+    }
+    for (int k = 0; k < 6; k++) arp[i].mac[k] = frame[at + k];
+    arp[i].state = 2;
+}
+
+// An ARP packet in tx: a question (1) or an answer (2) to `to`.
+static void ArpSend(uint operation, uint target, in byte[] to, int at)
+    requires 0 <= at && at <= to.Length - 6
+{
+    for (int k = 0; k < 6; k++) {
+        tx[k] = operation == 1 ? (byte)0xFF : to[at + k];
+        tx[6 + k] = mac[k];
+        tx[22 + k] = mac[k];
+        tx[32 + k] = operation == 1 ? (byte)0 : to[at + k];
+    }
+    Put16(ref tx, 12, TypeArp);
+    Put16(ref tx, 14, 1);           // Ethernet
+    Put16(ref tx, 16, TypeIp);
+    tx[18] = 6;
+    tx[19] = 4;
+    Put16(ref tx, 20, operation);
+    Put32(ref tx, 28, address);
+    Put32(ref tx, 38, target);
+    Link.Send(tx, 42);
+}
+
+static void ArpIn(in byte[] frame, int count)
+    requires 0 <= count && count <= frame.Length
+{
+    if (count < 42) {
+        badFrames++;
+        return;
+    }
+    if (Get16(frame, 14) != 1 || Get16(frame, 16) != TypeIp || frame[18] != 6 || frame[19] != 4) return;
+    uint operation = Get16(frame, 20);
+    uint sender = Get32(frame, 28);
+    uint target = Get32(frame, 38);
+    bool mine = address != 0 && target == address;
+    ArpLearn(sender, frame, 22, mine);
+    if (mine && operation == 1) ArpSend(2, sender, frame, 22);
+}
+
+// Puts the link address for a packet to `to` at the start of tx. False
+// when it is not known: it has then been asked for (once a second at
+// most), and the packet is the caller's to send again.
+static bool Route(uint to) {
+    if (to == Everyone || (address != 0 && (to & ~mask) == ~mask && (to & mask) == (address & mask))) {
+        for (int k = 0; k < 6; k++) tx[k] = 0xFF;
+        return true;
+    }
+    if (to >> 28 == 14) {           // 224.0.0.0 to 239.255.255.255: a group's address
+        tx[0] = 0x01;
+        tx[1] = 0x00;
+        tx[2] = 0x5E;
+        tx[3] = (byte)(to >> 16 & 0x7F);
+        tx[4] = (byte)(to >> 8);
+        tx[5] = (byte)to;
+        return true;
+    }
+    uint hop = (to & mask) == (address & mask) ? to : gateway;
+    if (hop == 0) return false;
+    int i = ArpFind(hop);
+    if (i >= 0 && arp[i].state == 2) {
+        for (int k = 0; k < 6; k++) tx[k] = arp[i].mac[k];
+        arp[i].used = now;
+        return true;
+    }
+    if (i < 0) {
+        i = ArpPlace();
+        arp[i].ip = hop;
+        arp[i].state = 1;
+        arp[i].used = now;
+        arp[i].asked = now - 1000;
+    }
+    if ((int)(now - arp[i].asked) >= 1000) {
+        arp[i].asked = now;
+        ArpSend(1, hop, mac, 0);
+    }
+    return false;
+}
+
+// An address that was asked for and never answered is forgotten after
+// three seconds, and one not used for a minute is asked for afresh.
+static void ArpPoll() {
+    for (int i = 0; i < ArpEntries; i++) {
+        if (arp[i].state == 1 && (int)(now - arp[i].used) >= 3000) arp[i].state = 0;
+        if (arp[i].state == 2 && (int)(now - arp[i].used) >= 60000) arp[i].state = 0;
+    }
+}
+
+// ---- IPv4 ----
+
+// Sends what is in tx from DataAt on, `count` bytes, as one packet. The
+// link address is there already (Route).
+static void IpSend(uint from, uint to, uint protocol, int count)
+    requires 0 <= count && count <= DataMost
+{
+    IpHead(from, to, protocol, count);
+    Link.Send(tx, DataAt + count);
+}
+
+// The same, as two pieces for the driver: `head` bytes of tx after the IP
+// header, then `count` bytes of data from data[at] (a TCP socket's ring:
+// the driver copies them once, where tx would have taken a copy first).
+static void IpSendParts(uint from, uint to, uint protocol, int head, in byte[] data, int at, int count)
+    requires 0 <= head && head <= 60 && 0 <= count && count <= 1460 && head + count <= DataMost
+    requires 0 <= at && at <= data.Length && count <= data.Length && at + count <= data.Length
+{
+    IpHead(from, to, protocol, head + count);
+    Link.SendParts(tx, DataAt + head, data, at, count);
+}
+
+// The link and IP headers in tx, for `count` bytes after them.
+static void IpHead(uint from, uint to, uint protocol, int count)
+    requires 0 <= count && count <= DataMost
+{
+    for (int k = 0; k < 6; k++) tx[6 + k] = mac[k];
+    Put16(ref tx, 12, TypeIp);
+    tx[14] = 0x45;
+    tx[15] = 0;
+    Put16(ref tx, 16, (uint)(20 + count));
+    ipCount++;
+    Put16(ref tx, 18, ipCount & 0xFFFF);
+    Put16(ref tx, 20, 0x4000);      // never in pieces
+    tx[22] = 64;
+    tx[23] = (byte)protocol;
+    Put16(ref tx, 24, 0);
+    Put32(ref tx, 26, from);
+    Put32(ref tx, 30, to);
+    Put16(ref tx, 24, Check(Sum(tx, IpAt, 20, 0)));
+}
+
+// Whether a packet to `to` is this host's to take.
+static bool ForMe(uint to) {
+    if (to == Everyone) return true;
+    if (address == 0) return false;
+    return to == address || ((to & ~mask) == ~mask && (to & mask) == (address & mask));
+}
+
+static void IpIn(in byte[] frame, int count)
+    requires 0 <= count && count <= frame.Length
+{
+    if (count < IpAt + 20) {
+        badFrames++;
+        return;
+    }
+    int head = (frame[IpAt] & 15) * 4;
+    int total = (int)Get16(frame, IpAt + 2);
+    if (frame[IpAt] >> 4 != 4 || head < 20 || total < head || IpAt + total > count ||
+            Check(Sum(frame, IpAt, head, 0)) != 0) {
+        badFrames++;
+        return;
+    }
+    if ((Get16(frame, IpAt + 6) & 0x3FFF) != 0) {
+        fragments++;
+        return;
+    }
+    uint protocol = frame[IpAt + 9];
+    uint from = Get32(frame, IpAt + 12);
+    uint to = Get32(frame, IpAt + 16);
+    int at = IpAt + head;
+    int length = total - head;
+    bool group = to >> 28 == 14;
+    // Until this host has an address it takes what DHCP's server sends it, whatever the address.
+    bool early = address == 0 && protocol == ProtoUdp;
+    if (!ForMe(to) && !group && !early) {
+        notForMe++;
+        return;
+    }
+    // Who sent it is worth knowing if it is on this network: the answer goes there.
+    if (address != 0 && to == address && (from & mask) == (address & mask)) ArpLearn(from, frame, 6, true);
+    if (protocol == ProtoUdp) UdpIn(frame, at, length, from, to);
+    else if (group) notForMe++;
+    else if (protocol == ProtoIcmp) IcmpIn(frame, at, length, from, to);
+    else if (protocol == ProtoTcp) TcpIn(frame, at, length, from, to);
+}
+
+// ---- ICMP: echo, and "nobody is there" ----
+
+static uint pingFrom;           // the last answer to a Ping: who,
+static uint pingNumber;         // its number,
+static uint pingAt;             // and when it came
+static bool pingCame;
+
+static void IcmpIn(in byte[] frame, int at, int count, uint from, uint to)
+    requires 0 <= at && at <= frame.Length
+    requires 0 <= count && count <= frame.Length
+    requires at + count <= frame.Length
+{
+    if (count < 8 || Check(Sum(frame, at, count, 0)) != 0) {
+        badFrames++;
+        return;
+    }
+    if (frame[at] == 8 && to == address) {
+        // An echo: the same bytes go back, as an answer.
+        if (count > DataMost || !Route(from)) return;
+        Copy(ref tx, DataAt, frame, at, count);
+        tx[DataAt] = 0;
+        Put16(ref tx, DataAt + 2, 0);
+        Put16(ref tx, DataAt + 2, Check(Sum(tx, DataAt, count, 0)));
+        IpSend(address, from, ProtoIcmp, count);
+    } else if (frame[at] == 0) {
+        pingFrom = from;
+        pingNumber = Get16(frame, at + 6);
+        pingAt = now;
+        pingCame = true;
+    }
+}
+
+// Sends an echo to `to` with a number of the caller's. False while the
+// link address is being asked for: try again.
+static bool Ping(uint to, uint number) {
+    if (address == 0 || !Route(to)) return false;
+    tx[DataAt] = 8;
+    tx[DataAt + 1] = 0;
+    Put16(ref tx, DataAt + 2, 0);
+    Put16(ref tx, DataAt + 4, 0x636B);
+    Put16(ref tx, DataAt + 6, number);
+    for (int k = 0; k < 32; k++) tx[DataAt + 8 + k] = (byte)(0x61 + k % 23);
+    Put16(ref tx, DataAt + 2, Check(Sum(tx, DataAt, 40, 0)));
+    IpSend(address, to, ProtoIcmp, 40);
+    return true;
+}
+
+// The answer to a Ping that came since this was last asked, if any.
+static bool Pinged(out uint from, out uint number) {
+    from = pingFrom;
+    number = pingNumber;
+    bool came = pingCame;
+    pingCame = false;
+    return came;
+}
+
+// Tells the sender of the packet at frame[IpAt] that nobody listens on
+// the port it was for.
+static void IcmpNobody(in byte[] frame, int count, uint from)
+    requires 0 <= count && count <= frame.Length
+{
+    if (count < DataAt) return;
+    int head = (frame[IpAt] & 15) * 4;
+    int quote = head + 8;
+    if (IpAt + quote > count || quote > 68 || !Route(from)) return;
+    tx[DataAt] = 3;
+    tx[DataAt + 1] = 3;
+    Put16(ref tx, DataAt + 2, 0);
+    Put32(ref tx, DataAt + 4, 0);
+    Copy(ref tx, DataAt + 8, frame, IpAt, quote);
+    Put16(ref tx, DataAt + 2, Check(Sum(tx, DataAt, 8 + quote, 0)));
+    IpSend(address, from, ProtoIcmp, 8 + quote);
+}
+
+// ---- what the driver calls ----
+
+// A frame that arrived: `count` bytes of it, without the check sum at its
+// end.
+static void Arrived(in byte[] frame, int count)
+    requires 0 <= count && count <= frame.Length
+{
+    if (count < IpAt) {
+        badFrames++;
+        return;
+    }
+    // For this interface, or for everyone or a group.
+    if ((frame[0] & 1) == 0) {
+        for (int k = 0; k < 6; k++) {
+            if (frame[k] != mac[k]) {
+                notForMe++;
+                return;
+            }
+        }
+    }
+    uint type = Get16(frame, 12);
+    if (type == TypeArp) ArpIn(frame, count);
+    else if (type == TypeIp) IpIn(frame, count);
+}
+
+// The time, in milliseconds from whenever the driver likes. Everything
+// that has to happen by itself happens in here: call it every few
+// milliseconds, and after frames have arrived.
+static void Poll(uint milliseconds) {
+    now = milliseconds;
+    ArpPoll();
+    DhcpPoll();
+    DnsPoll();
+    TcpPoll();
+}

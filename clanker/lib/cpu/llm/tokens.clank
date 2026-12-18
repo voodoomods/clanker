@@ -1,0 +1,1622 @@
+// Text to tokens and back, from what a GGUF file says about its tokenizer:
+// the same tokens as our first engine gives, which is in Python and not in a release (its tokens.py is named below).
+//
+// The model's file is read once, from front to back, and its arrays come in
+// whatever order the file has them. So the vocabulary is given a piece at a
+// time, and then made ready:
+//
+//     VocabClear();
+//     VocabToken(s, at, n);           each token's text, in the order of its id
+//     VocabType(i, type);             tokenizer.ggml.token_type, any order
+//     VocabScore(i, score);           tokenizer.ggml.scores
+//     VocabMerge(s, at, n);           tokenizer.ggml.merges, "a b", in rank order
+//     VocabModelName(s, at, n);       tokenizer.ggml.model: gpt2 or llama
+//     VocabPreName(s, at, n);         tokenizer.ggml.pre
+//     vocabBos = ...;                 and the other settings below
+//     if (!VocabReady()) ...          vocabWhy says what is wrong
+//
+//     int n = Encode(text, 0, text.Length, true, -1, ref ids);
+//     int k = Piece(ids[0], false, 0, ref bytes);
+//
+// Two kinds, as llama.cpp has them:
+//
+// - gpt2: byte-level BPE. The text is cut into words by the pre-tokenizer
+//   (one of six, each a list of llama.cpp's regular expressions, here as
+//   hand-written matchers that give exactly what Python's `re` gives), each
+//   word's bytes start as one token each, and pairs are joined by the
+//   merges' ranks: all the places of the best-ranked pair in one round, left
+//   to right, then the next best, as tokens.py does. A binary heap of the
+//   pairs keyed by (rank, place) finds them, so a word of n bytes takes
+//   n log n steps; a pair a round makes that ranks better than the round's
+//   own waits for the round's end, so the order is tokens.py's.
+// - llama: SentencePiece with scores. Spaces become U+2581, one is put in
+//   front, and neighbouring pieces are joined while the join is a token,
+//   the best score first and the leftmost on a tie; what is left over is
+//   spelled with byte tokens.
+//
+// Special tokens (control and user-defined ones, such as <|im_end|>) written
+// in the text become their own token when `special` is true, the longest
+// first; user-defined ones always do.
+//
+// Text is bytes: what is not well-formed UTF-8 is a character of one byte
+// that is in no class, and its byte comes back out of Piece unchanged.
+//
+// Limits: 262,144 tokens, 524,288 merges, 8 MiB of token text and 8 MiB of
+// merge text; VocabReady refuses more. The tables are the library's own,
+// about 90 MiB of memory at most (what is not used is never touched), and
+// one text is encoded at a time.
+//
+// Where the tokens can differ from tokens.py's:
+//
+// - A word (BPE) or a stretch between special tokens (SentencePiece) longer
+//   than 1 Mi bytes or characters is cut there, and each part tokenized
+//   alone.
+// - A merge whose two sides or whose result is not a token is left out
+//   (mergesDropped counts them; the models tried have none). tokens.py
+//   would join the two and spell what is no token with its characters.
+// - An id the file gives outside the vocabulary is taken as not given.
+
+namespace Llm;
+
+// Token types, tokenizer.ggml.token_type.
+const int TokNormal = 1;
+const int TokUnknown = 2;
+const int TokControl = 3;
+const int TokUserDefined = 4;
+const int TokUnused = 5;
+const int TokByte = 6;
+
+const int MostTokens = 262144;
+const int MostMerges = 524288;
+const int MostTokenText = 8 << 20;
+const int MostMergeText = 8 << 20;
+const int MostRun = 1 << 20;            // bytes of a word, or characters of a SentencePiece stretch
+const int TokenSlots = 1 << 20;         // the hash table of token texts: a power of 2, 4 times the tokens
+const int PairSlots = 1 << 20;          // the hash table of merges: a power of 2, twice the merges
+
+const int KindGpt2 = 1;
+const int KindLlama = 2;
+
+// ---- the settings, from the file's metadata ----
+
+static byte[64] vocabModel;             // tokenizer.ggml.model, through VocabModelName
+static int vocabModelN = -1;            // -1: the file has none
+static byte[64] vocabPre;               // tokenizer.ggml.pre, through VocabPreName
+static int vocabPreN = -1;              // -1: the file has none (it is then "default")
+static int vocabBos = -1;               // tokenizer.ggml.bos_token_id; -1 when there is none
+static int vocabEos = -1;               // eos_token_id
+static int vocabEot = -1;               // eot_token_id
+static int vocabEom = -1;               // eom_token_id
+static int vocabUnk = -1;               // unknown_token_id
+static int vocabAddBos = -1;            // add_bos_token: 1 true, 0 false, -1 not in the file (true for llama)
+static int vocabAddEos = -1;            // add_eos_token: the same (false when not in the file)
+static int vocabSpacePrefix = -1;       // add_space_prefix: the same (true when not in the file)
+
+// Why VocabReady (or one of the calls before it) said no.
+static byte[512] vocabWhy;
+static int vocabWhyN;
+
+// ---- what was given ----
+
+static byte[MostTokenText] tokText;
+static int[MostTokens + 1] tokStart;    // token i is tokText[tokStart[i] .. tokStart[i + 1])
+static int tokensN;
+static byte[MostTokens] tokType;
+static int typesN;                      // VocabType calls
+static int typesTop;                    // the highest index given, plus 1
+static float[MostTokens] tokScore;
+static int scoresN;
+static int scoresTop;
+static byte[MostMergeText] mergeText;
+static int[MostMerges + 1] mergeStart;
+static int mergesN;
+static bool vocabRefused;               // a call before VocabReady refused something: vocabWhy says what
+static bool vocabOk;                    // VocabReady said yes, and nothing was given since
+
+// ---- what VocabReady makes ----
+
+static int vocabKind;                   // KindGpt2 or KindLlama
+static int[TokenSlots] tokSlots;        // token id + 1 by the hash of its text; 0 is empty
+static int tokLongest;
+static byte[MostTokens] tokEnd;         // 1 where a token ends a turn
+static int[MostTokens] specials;        // control and user-defined tokens, longest first, then by id
+static int specialsN;
+static int[257] specialFirst;           // specials starting with byte b: specials[specialFirst[b] .. specialFirst[b + 1])
+static int[MostTokens] specialSame;     // the special the text of specials[i] stands for: the first with that text
+static int bosId;                       // vocabBos inside the vocabulary, or -1
+static int eosId;
+static bool addBos;
+static bool addEos;
+static bool spacePrefix;
+static int unkId;
+
+// gpt2
+static int preKind;                     // which pre-tokenizer: PreQwen2 and the others
+static int[8] preSteps;                 // its expressions, applied one after another
+static int preStepsN;
+static bool ignoreMerges;               // llama-bpe: a word that is a token is that token
+static int[256] byteTok;                // the token of each byte alone, or tokensN + b when there is none
+static int[512] charByte;               // GPT-2's byte map backwards: the byte a code point below 512 stands for, or -1
+static int[256] byteChar;               // and forwards
+static ulong[PairSlots] pairKey;        // (a + 1) << 32 | (b + 1); 0 is empty
+static int[PairSlots] pairRank;
+static int[PairSlots] pairTok;
+static int mergesDropped;               // merges whose sides or result are not tokens
+
+// llama
+static int[256] byteIds;                // the <0xHH> token of each byte, or -1
+
+// ---- giving the vocabulary ----
+
+// Forgets the vocabulary and every setting, and the chat template.
+static void VocabClear() {
+    tokensN = 0;
+    tokStart[0] = 0;
+    typesN = 0;
+    typesTop = 0;
+    scoresN = 0;
+    scoresTop = 0;
+    mergesN = 0;
+    mergeStart[0] = 0;
+    vocabRefused = false;
+    vocabOk = false;
+    vocabWhyN = 0;
+    vocabModelN = -1;
+    vocabPreN = -1;
+    vocabBos = -1;
+    vocabEos = -1;
+    vocabEot = -1;
+    vocabEom = -1;
+    vocabUnk = -1;
+    vocabAddBos = -1;
+    vocabAddEos = -1;
+    vocabSpacePrefix = -1;
+    chatMarks = 0;
+}
+
+static bool Refuse(in byte[] why) {
+    if (!vocabRefused) {
+        vocabWhyN = 0;
+        Text.Add(ref vocabWhy, ref vocabWhyN, why);
+    }
+    vocabRefused = true;
+    vocabOk = false;
+    return false;
+}
+
+// The next token's text: the n bytes of s from at. False when there are
+// too many tokens, or too much text.
+static bool VocabToken(in byte[] s, int at, int n)
+    requires 0 <= at && 0 <= n && n <= s.Length - at
+{
+    vocabOk = false;
+    if (tokensN >= MostTokens) return Refuse("the vocabulary has more than 262,144 tokens");
+    int from = tokStart[tokensN];
+    if (n > MostTokenText - from) return Refuse("the tokens' texts are more than 8 MiB");
+    for (int i = 0; i < n; i++) tokText[from + i] = s[at + i];
+    tokensN++;
+    tokStart[tokensN] = from + n;
+    return true;
+}
+
+// Token i's type (TokNormal and the others).
+static bool VocabType(int i, int type) {
+    vocabOk = false;
+    if (i < 0 || i >= MostTokens) return Refuse("a token type is given for a token past the 262,144th");
+    tokType[i] = (byte)(type < 0 || type > 255 ? 0 : type);
+    typesN++;
+    if (i + 1 > typesTop) typesTop = i + 1;
+    return true;
+}
+
+// Token i's score (SentencePiece).
+static bool VocabScore(int i, float score) {
+    vocabOk = false;
+    if (i < 0 || i >= MostTokens) return Refuse("a score is given for a token past the 262,144th");
+    tokScore[i] = score;
+    scoresN++;
+    if (i + 1 > scoresTop) scoresTop = i + 1;
+    return true;
+}
+
+// The next merge, "a b", in rank order.
+static bool VocabMerge(in byte[] s, int at, int n)
+    requires 0 <= at && 0 <= n && n <= s.Length - at
+{
+    vocabOk = false;
+    if (mergesN >= MostMerges) return Refuse("the vocabulary has more than 524,288 merges");
+    int from = mergeStart[mergesN];
+    if (n > MostMergeText - from) return Refuse("the merges' texts are more than 8 MiB");
+    for (int i = 0; i < n; i++) mergeText[from + i] = s[at + i];
+    mergesN++;
+    mergeStart[mergesN] = from + n;
+    return true;
+}
+
+// tokenizer.ggml.model, copied into vocabModel. False when it is longer
+// than 64 bytes (no kind known is).
+static bool VocabModelName(in byte[] s, int at, int n)
+    requires 0 <= at && 0 <= n && n <= s.Length - at
+{
+    vocabOk = false;
+    vocabModelN = Min(n, vocabModel.Length);
+    for (int i = 0; i < vocabModelN; i++) vocabModel[i] = s[at + i];
+    if (n > vocabModel.Length) return Refuse("the tokenizer's kind (tokenizer.ggml.model) is more than 64 bytes");
+    return true;
+}
+
+// tokenizer.ggml.pre, copied into vocabPre.
+static bool VocabPreName(in byte[] s, int at, int n)
+    requires 0 <= at && 0 <= n && n <= s.Length - at
+{
+    vocabOk = false;
+    vocabPreN = Min(n, vocabPre.Length);
+    for (int i = 0; i < vocabPreN; i++) vocabPre[i] = s[at + i];
+    if (n > vocabPre.Length) return Refuse("the pre-tokenizer's name (tokenizer.ggml.pre) is more than 64 bytes");
+    return true;
+}
+
+// ---- the hash table of token texts ----
+
+static uint HashMore(uint h, in byte[] s, int at, int n)
+    requires 0 <= at && 0 <= n && n <= s.Length - at
+{
+    uint v = h;
+    for (int i = 0; i < n; i++) v = (v ^ (uint)s[at + i]) * 16777619u;
+    return v;
+}
+
+static int SlotOf(uint h) {
+    uint v = h ^ (h >> 15);
+    v = v * 2246822519u;
+    v ^= v >> 13;
+    return (int)(v & (uint)(TokenSlots - 1));
+}
+
+// The lowest id whose text is the n bytes of s from at, or -1.
+static int TokenFind(in byte[] s, int at, int n)
+    requires 0 <= at && 0 <= n && n <= s.Length - at
+{
+    if (n > tokLongest || tokensN == 0) return -1;
+    int slot = SlotOf(HashMore(2166136261u, s, at, n));
+    while (true) {
+        int t = tokSlots[slot] - 1;
+        if (t < 0) return -1;
+        int from = tokStart[t];
+        if (tokStart[t + 1] - from == n) {
+            bool same = true;
+            for (int i = 0; i < n; i++) {
+                if (tokText[from + i] != s[at + i]) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) return t;
+        }
+        slot = (slot + 1) & (TokenSlots - 1);
+    }
+    return -1;
+}
+
+// The same for the text of s[a .. a + an) followed by s[b .. b + bn).
+static int TokenFindTwo(in byte[] s, int a, int an, int b, int bn)
+    requires 0 <= a && 0 <= an && an <= s.Length - a
+    requires 0 <= b && 0 <= bn && bn <= s.Length - b
+{
+    if (an + bn > tokLongest || tokensN == 0) return -1;
+    int slot = SlotOf(HashMore(HashMore(2166136261u, s, a, an), s, b, bn));
+    while (true) {
+        int t = tokSlots[slot] - 1;
+        if (t < 0) return -1;
+        int from = tokStart[t];
+        if (tokStart[t + 1] - from == an + bn) {
+            bool same = true;
+            for (int i = 0; i < an; i++) {
+                if (tokText[from + i] != s[a + i]) {
+                    same = false;
+                    break;
+                }
+            }
+            for (int i = 0; same && i < bn; i++) {
+                if (tokText[from + an + i] != s[b + i]) same = false;
+            }
+            if (same) return t;
+        }
+        slot = (slot + 1) & (TokenSlots - 1);
+    }
+    return -1;
+}
+
+// Whether tokens t and u have the same text.
+static bool SameText(int t, int u) {
+    int a = tokStart[t];
+    int b = tokStart[u];
+    int n = tokStart[t + 1] - a;
+    if (tokStart[u + 1] - b != n) return false;
+    for (int i = 0; i < n; i++) {
+        if (tokText[a + i] != tokText[b + i]) return false;
+    }
+    return true;
+}
+
+// Puts each token's text in the table, the first of each text only.
+static void TokenTable() {
+    for (int i = 0; i < TokenSlots; i++) tokSlots[i] = 0;
+    tokLongest = 0;
+    for (int t = 0; t < tokensN; t++) {
+        int from = tokStart[t];
+        int n = tokStart[t + 1] - from;
+        if (n > tokLongest) tokLongest = n;
+        int slot = SlotOf(HashMore(2166136261u, tokText, from, n));
+        while (true) {
+            int u = tokSlots[slot] - 1;
+            if (u < 0) {
+                tokSlots[slot] = t + 1;
+                break;
+            }
+            if (SameText(t, u)) break;
+            slot = (slot + 1) & (TokenSlots - 1);
+        }
+    }
+}
+
+// ---- the merges ----
+
+static int PairSlotOf(int a, int b) {
+    ulong v = ((ulong)(uint)a * 0x9E3779B97F4A7C15uL) ^ ((ulong)(uint)b * 0xC2B2AE3D27D4EB4FuL);
+    v ^= v >> 29;
+    return (int)(v & (ulong)(PairSlots - 1));
+}
+
+// Where the merge of a and b is in the pair table, or -1.
+static int PairFind(int a, int b) {
+    if (a < 0 || b < 0) return -1;
+    ulong key = ((ulong)(uint)(a + 1) << 32) | (ulong)(uint)(b + 1);
+    int slot = PairSlotOf(a, b);
+    while (true) {
+        ulong k = pairKey[slot];
+        if (k == key) return slot;
+        if (k == 0) return -1;
+        slot = (slot + 1) & (PairSlots - 1);
+    }
+    return -1;
+}
+
+// A side of a merge: the token with that text, or for one character of
+// GPT-2's byte map that is no token, the stand-in tokensN + its byte.
+static int MergeSide(int at, int n) {
+    int t = TokenFind(mergeText, at, n);
+    if (t >= 0 || n == 0) return t;
+    int len = 0;
+    int cp = CharAt(mergeText, at, at + n, out len);
+    if (len == n && cp < 512 && charByte[cp] >= 0) return tokensN + charByte[cp];
+    return -1;
+}
+
+static void PairTable() {
+    for (int i = 0; i < PairSlots; i++) pairKey[i] = 0;
+    mergesDropped = 0;
+    for (int r = 0; r < mergesN; r++) {
+        int from = mergeStart[r];
+        int end = mergeStart[r + 1];
+        int space = -1;
+        for (int i = from; i < end; i++) {
+            if (mergeText[i] == ' ') {
+                space = i;
+                break;
+            }
+        }
+        if (space < 0) continue;                // "a" alone: tokens.py's pair (a, "") never meets two parts
+        int a = MergeSide(from, space - from);
+        int b = MergeSide(space + 1, end - space - 1);
+        int t = TokenFindTwo(mergeText, from, space - from, space + 1, end - space - 1);
+        if (a < 0 || b < 0 || t < 0) {
+            mergesDropped++;
+            continue;
+        }
+        ulong key = ((ulong)(uint)(a + 1) << 32) | (ulong)(uint)(b + 1);
+        int slot = PairSlotOf(a, b);
+        while (pairKey[slot] != 0 && pairKey[slot] != key) slot = (slot + 1) & (PairSlots - 1);
+        if (pairKey[slot] == key) continue;     // the first rank of a pair stands
+        pairKey[slot] = key;
+        pairRank[slot] = r;
+        pairTok[slot] = t;
+    }
+}
+
+// GPT-2's byte map: the printable bytes stand for themselves, the others
+// for the characters from U+0100 on, in order.
+static bool Printable(int b) {
+    return (b >= '!' && b <= '~') || (b >= 0xA1 && b <= 0xAC) || (b >= 0xAE && b <= 0xFF);
+}
+
+static void ByteMap() {
+    for (int c = 0; c < 512; c++) charByte[c] = -1;
+    int next = 256;
+    for (int b = 0; b < 256; b++) {
+        int c = b;
+        if (!Printable(b)) {
+            c = next;
+            next++;
+        }
+        byteChar[b] = c;
+        charByte[c] = b;
+    }
+}
+
+// A code point below 0x800 in UTF-8, into to[at..]: how many bytes.
+static int PutSmallChar(int c, int at, ref byte[] to)
+    requires 0 <= c && c < 0x800 && 0 <= at && at <= to.Length - 2
+{
+    if (c < 0x80) {
+        to[at] = (byte)c;
+        return 1;
+    }
+    to[at] = (byte)(0xC0 | (c >> 6));
+    to[at + 1] = (byte)(0x80 | (c & 0x3F));
+    return 2;
+}
+
+static byte[4] oneChar;
+
+static void ByteTokens() {
+    for (int b = 0; b < 256; b++) {
+        int n = PutSmallChar(byteChar[b], 0, ref oneChar);
+        int t = TokenFind(oneChar, 0, n);
+        byteTok[b] = t >= 0 ? t : tokensN + b;
+    }
+}
+
+// ---- the pre-tokenizers ----
+
+const int PreQwen2 = 1;
+const int PreLlama3 = 2;
+const int PreDeepSeekCoder = 3;
+const int PreGpt2 = 4;
+const int PreSmolLm = 5;
+const int PreDefault = 6;
+
+// The expressions (llama.cpp's), each a matcher below.
+const int StepQwen2 = 1;            // the llama-bpe one with one digit at a time
+const int StepLlama3 = 2;           // (?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+
+const int StepGpt2 = 3;             // 's|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)
+const int StepNewline = 4;          // [\r\n]
+const int StepSpaceLetters = 5;     // \s?\p{L}+
+const int StepSpacePunct = 6;       // \s?\p{P}+
+const int StepCjk = 7;              // [U+4E00-U+9FA5 U+0800-U+4E00 U+AC00-U+D7FF]+
+const int StepNumber = 8;           // \p{N}
+const int StepPunctRun = 9;         // [\p{P}$+<=>^~|]+
+const int StepNumbers = 10;         // \p{N}+
+const int StepDigits3 = 11;         // [0-9][0-9][0-9]
+
+// Whether the n bytes of vocabPre from at are the text `name`.
+static bool PreIs(in byte[] name) {
+    if (vocabPreN != name.Length) return false;
+    for (int i = 0; i < name.Length; i++) {
+        if (vocabPre[i] != name[i]) return false;
+    }
+    return true;
+}
+
+// The pre-tokenizer the name says, through tokens.py's aliases; 0 for one
+// not known.
+static int PreOfName() {
+    if (vocabPreN <= 0 || PreIs("default")) return PreDefault;
+    if (PreIs("qwen2") || PreIs("stablelm2") || PreIs("hunyuan")) return PreQwen2;
+    if (PreIs("llama-bpe") || PreIs("llama3") || PreIs("llama-v3") || PreIs("dbrx") || PreIs("smaug-bpe")) {
+        return PreLlama3;
+    }
+    if (PreIs("deepseek-coder")) return PreDeepSeekCoder;
+    if (PreIs("gpt-2") || PreIs("gpt2") || PreIs("mpt") || PreIs("olmo") || PreIs("jais")) return PreGpt2;
+    if (PreIs("smollm") || PreIs("starcoder") || PreIs("refact") || PreIs("command-r") || PreIs("codeshell")
+            || PreIs("exaone") || PreIs("minerva-7b")) {
+        return PreSmolLm;
+    }
+    return 0;
+}
+
+static void PreSteps(int pre) {
+    preStepsN = 0;
+    switch (pre) {
+        case PreQwen2: AddStep(StepQwen2);
+        case PreLlama3: AddStep(StepLlama3);
+        case PreDeepSeekCoder:
+            AddStep(StepNewline);
+            AddStep(StepSpaceLetters);
+            AddStep(StepSpacePunct);
+            AddStep(StepCjk);
+            AddStep(StepNumber);
+        case PreGpt2: AddStep(StepGpt2);
+        case PreSmolLm:
+            AddStep(StepNumber);
+            AddStep(StepGpt2);
+        default:
+            AddStep(StepPunctRun);
+            AddStep(StepGpt2);
+            AddStep(StepNumbers);
+            AddStep(StepDigits3);
+    }
+}
+
+static void AddStep(int step) {
+    if (preStepsN < preSteps.Length) {
+        preSteps[preStepsN] = step;
+        preStepsN++;
+    }
+}
+
+// The classes of the character at t[at] (0 past the end), and its length.
+static int KindAt(in byte[] t, int at, int end, out int len) {
+    if (at < 0 || at >= end || end > t.Length) {
+        len = 0;
+        return 0;
+    }
+    return CharKind(CharAt(t, at, end, out len));
+}
+
+// Where a run of characters with any of `mask`'s classes, from at, ends.
+static int RunOf(in byte[] t, int at, int end, int mask) {
+    int p = at;
+    while (p < end) {
+        int len = 0;
+        if ((KindAt(t, p, end, out len) & mask) == 0) break;
+        p += len;
+    }
+    return p;
+}
+
+// The same for characters with none of `mask`'s classes.
+static int RunNotOf(in byte[] t, int at, int end, int mask) {
+    int p = at;
+    while (p < end) {
+        int len = 0;
+        if ((KindAt(t, p, end, out len) & mask) != 0) break;
+        p += len;
+    }
+    return p;
+}
+
+static int ByteAt(in byte[] t, int at, int end) {
+    if (at < 0 || at >= end || end > t.Length) return -1;
+    return t[at];
+}
+
+static bool IsNewline(int c) { return c == '\r' || c == '\n'; }
+
+// 's 't 're 've 'm 'll 'd at t[at], either case when `anyCase`: where it
+// ends, or -1.
+static int Contraction(in byte[] t, int at, int end, bool anyCase) {
+    if (ByteAt(t, at, end) != '\'') return -1;
+    int c1 = ByteAt(t, at + 1, end);
+    int c2 = ByteAt(t, at + 2, end);
+    if (anyCase) {
+        if ((c1 >= 'A' && c1 <= 'Z')) c1 += 32;
+        if ((c2 >= 'A' && c2 <= 'Z')) c2 += 32;
+    }
+    if (c1 == 's' || c1 == 't') return at + 2;
+    if ((c1 == 'r' && c2 == 'e') || (c1 == 'v' && c2 == 'e')) return at + 3;
+    if (c1 == 'm') return at + 2;
+    if (c1 == 'l' && c2 == 'l') return at + 3;
+    if (c1 == 'd') return at + 2;
+    return -1;
+}
+
+// White space from at (the expressions' \s, tokens.py's WHITESPACE): where
+// the run ends, where its last character starts, how many characters, and
+// where its last \r or \n ends (or -1).
+static int BlankRun(in byte[] t, int at, int end, out int last, out int count, out int lastNewline) {
+    int p = at;
+    last = at;
+    count = 0;
+    lastNewline = -1;
+    while (p < end) {
+        int len = 0;
+        if ((KindAt(t, p, end, out len) & CharBlank) == 0) break;
+        if (IsNewline(t[p])) lastNewline = p + 1;
+        last = p;
+        count++;
+        p += len;
+    }
+    return p;
+}
+
+// GPT-2's expression at t[at]: where the match ends, or -1.
+static int MatchGpt2(in byte[] t, int at, int end) {
+    int m = Contraction(t, at, end, false);
+    if (m >= 0) return m;
+    int len0 = 0;
+    int k0 = KindAt(t, at, end, out len0);
+    // ` ?\p{L}+`, ` ?\p{N}+`, ` ?[^\s\p{L}\p{N}]+`: the three classes don't
+    // meet, so the character after the space (or the first) picks one.
+    int p = at;
+    int k = k0;
+    if (t[at] == ' ' && at + 1 < end) {
+        int len1 = 0;
+        int k1 = KindAt(t, at + 1, end, out len1);
+        if ((k1 & (CharLetter | CharNumber)) != 0 || (k1 & CharBlank) == 0) {
+            p = at + 1;
+            k = k1;
+        }
+    }
+    if ((k & CharLetter) != 0) return RunOf(t, p, end, CharLetter);
+    if ((k & CharNumber) != 0) return RunOf(t, p, end, CharNumber);
+    if ((k & CharBlank) == 0) return RunNotOf(t, p, end, CharBlank | CharLetter | CharNumber);
+    // `\s+(?!\S)`: all of a run at the end of the text, or all but its last
+    // character.
+    int e = BlankRun(t, at, end, out int last, out int count, out int nl);
+    if (e == end) return e;
+    if (count >= 2) return last;
+    return -1;
+}
+
+// llama-bpe's expression, and qwen2's (one digit at a time).
+static int MatchLlama3(in byte[] t, int at, int end, bool oneDigit) {
+    int m = Contraction(t, at, end, true);
+    if (m >= 0) return m;
+    int len0 = 0;
+    int k0 = KindAt(t, at, end, out len0);
+    // [^\r\n\p{L}\p{N}]?\p{L}+
+    if ((k0 & CharLetter) != 0) return RunOf(t, at, end, CharLetter);
+    if (!IsNewline(t[at]) && (k0 & CharNumber) == 0) {
+        int len1 = 0;
+        if ((KindAt(t, at + len0, end, out len1) & CharLetter) != 0) return RunOf(t, at + len0, end, CharLetter);
+    }
+    // \p{N}{1,3}
+    if ((k0 & CharNumber) != 0) {
+        int p = at + len0;
+        for (int i = 1; i < 3 && !oneDigit; i++) {
+            int len = 0;
+            if ((KindAt(t, p, end, out len) & CharNumber) == 0) break;
+            p += len;
+        }
+        return p;
+    }
+    //  ?[^\s\p{L}\p{N}]+[\r\n]*
+    int q = -1;
+    if (t[at] == ' ') {
+        int len1 = 0;
+        int k1 = KindAt(t, at + 1, end, out len1);
+        if (at + 1 < end && (k1 & (CharBlank | CharLetter | CharNumber)) == 0) q = at + 1;
+    } else if ((k0 & CharBlank) == 0) {
+        q = at;
+    }
+    if (q >= 0) {
+        int p = RunNotOf(t, q, end, CharBlank | CharLetter | CharNumber);
+        while (p < end && IsNewline(t[p])) p++;
+        return p;
+    }
+    // Only white space is left: \s*[\r\n]+, then \s+(?!\S), then \s+.
+    int e = BlankRun(t, at, end, out int last, out int count, out int nl);
+    if (nl >= 0) return nl;
+    if (e == end || count < 2) return e;
+    return last;
+}
+
+// \s?X+ for the class X.
+static int MatchSpaceThen(in byte[] t, int at, int end, int cls) {
+    int len0 = 0;
+    int k0 = KindAt(t, at, end, out len0);
+    if ((k0 & cls) != 0) return RunOf(t, at, end, cls);
+    if ((k0 & CharBlank) != 0) {
+        int len1 = 0;
+        if ((KindAt(t, at + len0, end, out len1) & cls) != 0) return RunOf(t, at + len0, end, cls);
+    }
+    return -1;
+}
+
+static bool IsCjk(int c) { return (c >= 0x800 && c <= 0x9FA5) || (c >= 0xAC00 && c <= 0xD7FF); }
+
+static bool IsPunctRun(int c, int kind) {
+    return (kind & CharPunct) != 0 || c == '$' || c == '+' || c == '<' || c == '=' || c == '>' || c == '^'
+        || c == '~' || c == '|';
+}
+
+static bool IsDigit(int c) { return c >= '0' && c <= '9'; }
+
+// Expression `step` at t[at], at < end: where the match ends (past at), or
+// -1 when it does not match there.
+static int MatchStep(int step, in byte[] t, int at, int end) {
+    switch (step) {
+        case StepQwen2: return MatchLlama3(t, at, end, true);
+        case StepLlama3: return MatchLlama3(t, at, end, false);
+        case StepGpt2: return MatchGpt2(t, at, end);
+        case StepNewline: return IsNewline(t[at]) ? at + 1 : -1;
+        case StepSpaceLetters: return MatchSpaceThen(t, at, end, CharLetter);
+        case StepSpacePunct: return MatchSpaceThen(t, at, end, CharPunct);
+        case StepCjk:
+            int p = at;
+            while (p < end) {
+                int len = 0;
+                if (!IsCjk(CharAt(t, p, end, out len))) break;
+                p += len;
+            }
+            return p > at ? p : -1;
+        case StepNumber:
+            int len1 = 0;
+            if ((KindAt(t, at, end, out len1) & CharNumber) != 0) return at + len1;
+            return -1;
+        case StepPunctRun:
+            int q = at;
+            while (q < end) {
+                int len = 0;
+                int c = CharAt(t, q, end, out len);
+                if (!IsPunctRun(c, CharKind(c))) break;
+                q += len;
+            }
+            return q > at ? q : -1;
+        case StepNumbers:
+            int r = RunOf(t, at, end, CharNumber);
+            return r > at ? r : -1;
+        default:
+            if (at + 3 <= end && IsDigit(t[at]) && IsDigit(t[at + 1]) && IsDigit(t[at + 2])) return at + 3;
+            return -1;
+    }
+}
+
+// ---- encoding ----
+
+static int encN;                    // ids given so far
+static bool encFull;                // ids had no room for one
+static bool encWords;               // Words: the words' ends, not their tokens
+static bool encPrevSpecial;         // SentencePiece: the last fragment was a special token
+
+static void Emit(ref int[] ids, int t) {
+    if (encN < ids.Length) {
+        ids[encN] = t;
+        encN++;
+    } else {
+        encFull = true;
+    }
+}
+
+// The pre-tokenizer's expression `level` and those after it on t[s .. e):
+// each cuts what the one before made, and what it skips between two
+// matches stays a piece of its own.
+static void Split(in byte[] t, int level, int s, int e, ref int[] ids) {
+    if (level >= preStepsN || level >= preSteps.Length) {
+        if (encWords) Emit(ref ids, e);
+        else BpeWord(t, s, e, ref ids);
+        return;
+    }
+    int step = preSteps[level];
+    int at = s;
+    int gap = s;
+    while (at < e) {
+        int m = MatchStep(step, t, at, e);
+        if (m <= at) {
+            int len = 0;
+            CharAt(t, at, e, out len);
+            at += len;
+            continue;
+        }
+        if (at > gap) Split(t, level + 1, gap, at, ref ids);
+        Split(t, level + 1, at, m, ref ids);
+        at = m;
+        gap = m;
+    }
+    if (gap < e) Split(t, level + 1, gap, e, ref ids);
+}
+
+// ---- BPE ----
+
+static int[MostRun] wTok;           // a piece's token (BPE), dead: -1
+static int[MostRun] wPrev;
+static int[MostRun] wNext;
+static int[MostRun] wPair;          // BPE: the token the piece and the next one make
+static int[MostRun + 1] wStart;     // SentencePiece: where each character starts
+static byte[MostRun] wWaits;        // BPE: the piece is among those waiting for the round's end
+static int[MostRun] waiting;
+static int waitingN;
+static byte[2 * MostRun] wordMapped;
+
+// The heap of pieces by their pair's key, smallest first.
+static int[MostRun] heap;
+static int[MostRun] heapAt;         // where piece i is in the heap, or -1
+static ulong[MostRun] heapKey;
+static int heapN;
+
+static void HeapUp(int at) {
+    int p = at;
+    int x = heap[p];
+    ulong k = heapKey[x];
+    while (p > 0) {
+        int up = (p - 1) >> 1;
+        int y = heap[up];
+        if (heapKey[y] <= k) break;
+        heap[p] = y;
+        heapAt[y] = p;
+        p = up;
+    }
+    heap[p] = x;
+    heapAt[x] = p;
+}
+
+static void HeapDown(int at) {
+    int p = at;
+    int x = heap[p];
+    ulong k = heapKey[x];
+    while (true) {
+        int c = 2 * p + 1;
+        if (c >= heapN) break;
+        if (c + 1 < heapN && heapKey[heap[c + 1]] < heapKey[heap[c]]) c++;
+        int y = heap[c];
+        if (heapKey[y] >= k) break;
+        heap[p] = y;
+        heapAt[y] = p;
+        p = c;
+    }
+    heap[p] = x;
+    heapAt[x] = p;
+}
+
+// Piece i into the heap with this key, or its key changed.
+static void HeapSet(int i, ulong key) {
+    int p = heapAt[i];
+    if (p < 0) {
+        p = heapN;
+        heapN++;
+        heap[p] = i;
+        heapAt[i] = p;
+        heapKey[i] = key;
+        HeapUp(p);
+        return;
+    }
+    ulong old = heapKey[i];
+    heapKey[i] = key;
+    if (key < old) HeapUp(p);
+    else HeapDown(p);
+}
+
+// Piece i out of the heap, if it is in.
+static void HeapDrop(int i) {
+    int p = heapAt[i];
+    if (p < 0) return;
+    heapAt[i] = -1;
+    heapN--;
+    if (p == heapN) return;
+    int y = heap[heapN];
+    heap[p] = y;
+    heapAt[y] = p;
+    HeapUp(p);
+    HeapDown(heapAt[y]);
+}
+
+// The pair of piece i and the next one: into the heap by its rank, or among
+// those waiting for the round's end when it ranks better than the round.
+static void BpeLink(int i, int round) {
+    HeapDrop(i);
+    int j = wNext[i];
+    if (j < 0) return;
+    int slot = PairFind(wTok[i], wTok[j]);
+    if (slot < 0) return;
+    int r = pairRank[slot];
+    wPair[i] = pairTok[slot];
+    if (r < round) {
+        if (wWaits[i] == 0) {
+            wWaits[i] = 1;
+            waiting[waitingN] = i;
+            waitingN++;
+        }
+        return;
+    }
+    HeapSet(i, ((ulong)(uint)r << 32) | (ulong)(uint)i);
+}
+
+// The tokens of one word, t[s .. e), into ids.
+static void BpeWord(in byte[] t, int s, int e, ref int[] ids) {
+    int from = s;
+    while (from < e) {
+        int to = e - from > MostRun ? from + MostRun : e;
+        BpePart(t, from, to, ref ids);
+        from = to;
+    }
+}
+
+static void BpePart(in byte[] t, int s, int e, ref int[] ids)
+    requires 0 <= s && s < e && e <= t.Length && e - s <= MostRun
+{
+    int m = e - s;
+    if (ignoreMerges && m <= tokLongest) {
+        int k = 0;
+        for (int i = 0; i < m; i++) k += PutSmallChar(byteChar[t[s + i]], k, ref wordMapped);
+        int whole = TokenFind(wordMapped, 0, k);
+        if (whole >= 0) {
+            Emit(ref ids, whole);
+            return;
+        }
+    }
+    for (int i = 0; i < m; i++) {
+        wTok[i] = byteTok[t[s + i]];
+        wPrev[i] = i - 1;
+        wNext[i] = i + 1;
+        heapAt[i] = -1;
+        wWaits[i] = 0;
+    }
+    wNext[m - 1] = -1;
+    heapN = 0;
+    waitingN = 0;
+    for (int i = 0; i + 1 < m; i++) BpeLink(i, -1);
+    int round = -1;
+    while (true) {
+        if (waitingN > 0 && (heapN == 0 || (int)(heapKey[heap[0]] >> 32) != round)) {
+            // The round is over: the pairs it made that rank better than it
+            // go in now.
+            int n = waitingN;
+            waitingN = 0;
+            for (int w = 0; w < n; w++) {
+                int x = waiting[w];
+                wWaits[x] = 0;
+                if (wTok[x] >= 0) BpeLink(x, -1);
+            }
+            continue;
+        }
+        if (heapN == 0) break;
+        int i = heap[0];
+        round = (int)(heapKey[i] >> 32);
+        HeapDrop(i);
+        int j = wNext[i];
+        wTok[i] = wPair[i];
+        int k = wNext[j];
+        wNext[i] = k;
+        if (k >= 0) wPrev[k] = i;
+        wTok[j] = -1;
+        HeapDrop(j);
+        int p = wPrev[i];
+        if (p >= 0) BpeLink(p, round);
+        BpeLink(i, round);
+    }
+    for (int x = 0; x >= 0; x = wNext[x]) {
+        if (wTok[x] < tokensN) Emit(ref ids, wTok[x]);     // a byte with no token of its own gives none, as in tokens.py
+    }
+}
+
+// ---- SentencePiece ----
+
+static byte[4 * MostRun + 4] spmText;
+static int spmN;                    // bytes in spmText
+static int spmChars;                // characters
+
+// Whether the piece's join with the next is a token, and its score.
+static void SpmLink(int i) {
+    HeapDrop(i);
+    int j = wNext[i];
+    if (j < 0) return;
+    int k = wNext[j];
+    int end = k >= 0 ? wStart[k] : spmN;
+    int t = TokenFind(spmText, wStart[i], end - wStart[i]);
+    if (t < 0) return;
+    int type = tokType[t];
+    if (type != TokNormal && type != TokUserDefined && type != TokUnused) return;
+    // The best score first, then the leftmost: the score's bits, made to
+    // sort as the floats do, turned round.
+    float sc = tokScore[t];
+    uint u = Bits(sc);
+    if (sc == 0) u = 0;
+    if ((u & 0x80000000u) != 0) u = ~u;
+    else u |= 0x80000000u;
+    HeapSet(i, ((ulong)(~u) << 32) | (ulong)(uint)i);
+}
+
+// The characters in spmText joined, into ids.
+static void SpmRun(ref int[] ids) {
+    int n = spmChars;
+    if (n == 0) return;
+    for (int i = 0; i < n; i++) {
+        wPrev[i] = i - 1;
+        wNext[i] = i + 1;
+        heapAt[i] = -1;
+    }
+    wNext[n - 1] = -1;
+    heapN = 0;
+    for (int i = 0; i + 1 < n; i++) SpmLink(i);
+    while (heapN > 0) {
+        int i = heap[0];
+        HeapDrop(i);
+        int j = wNext[i];
+        int k = wNext[j];
+        wNext[i] = k;
+        if (k >= 0) wPrev[k] = i;
+        HeapDrop(j);
+        int p = wPrev[i];
+        if (p >= 0) SpmLink(p);
+        SpmLink(i);
+    }
+    for (int x = 0; x >= 0; x = wNext[x]) {
+        int end = wNext[x] >= 0 ? wStart[wNext[x]] : spmN;
+        int t = TokenFind(spmText, wStart[x], end - wStart[x]);
+        if (t >= 0) {
+            Emit(ref ids, t);
+        } else {
+            for (int b = wStart[x]; b < end; b++) {
+                int bt = byteIds[spmText[b]];
+                Emit(ref ids, bt >= 0 ? bt : unkId);
+            }
+        }
+    }
+    spmN = 0;
+    spmChars = 0;
+}
+
+// A character starts at spmN: the stretch so far is joined first when it is
+// as long as one can be.
+static void SpmChar(ref int[] ids) {
+    if (spmChars >= MostRun) SpmRun(ref ids);
+    wStart[spmChars] = spmN;
+    spmChars++;
+}
+
+static void SpmFragment(in byte[] t, int s, int e, ref int[] ids) {
+    spmN = 0;
+    spmChars = 0;
+    if (spacePrefix && encPrevSpecial) {
+        SpmChar(ref ids);
+        spmText[spmN] = 0xE2;
+        spmText[spmN + 1] = 0x96;
+        spmText[spmN + 2] = 0x81;
+        spmN += 3;
+    }
+    int at = s;
+    while (at < e) {
+        int len = 0;
+        CharAt(t, at, e, out len);
+        if (t[at] == ' ') {
+            SpmChar(ref ids);
+            spmText[spmN] = 0xE2;
+            spmText[spmN + 1] = 0x96;
+            spmText[spmN + 2] = 0x81;
+            spmN += 3;
+        } else {
+            SpmChar(ref ids);
+            for (int i = 0; i < len; i++) spmText[spmN + i] = t[at + i];
+            spmN += len;
+        }
+        at += len;
+    }
+    SpmRun(ref ids);
+    encPrevSpecial = false;
+}
+
+// ---- special tokens ----
+
+static byte[1 << 20] chatOwn;       // chat.clank's: 1 where the conversation's text is the format's own
+
+// The special token that starts at t[at]: its id (the first special with
+// that text), and its length in len; -1 for none. Control tokens count
+// only when `control`; in `masked` text (the chat's), only where the
+// format's own text is.
+static int SpecialAt(in byte[] t, int at, int end, bool control, bool masked, out int len) {
+    len = 0;
+    int b = t[at];
+    for (int i = specialFirst[b]; i < specialFirst[b + 1]; i++) {
+        int s = specials[i];
+        int from = tokStart[s];
+        int n = tokStart[s + 1] - from;
+        if (n > end - at) continue;
+        bool isControl = tokType[s] == TokControl;
+        if (isControl && !control) continue;
+        bool same = true;
+        for (int j = 0; j < n; j++) {
+            if (tokText[from + j] != t[at + j]) {
+                same = false;
+                break;
+            }
+        }
+        if (!same) continue;
+        if (masked && isControl) {
+            bool own = true;
+            for (int j = 0; j < n; j++) {
+                int q = at + j;
+                if (q >= chatOwn.Length || chatOwn[q] == 0) {
+                    own = false;
+                    break;
+                }
+            }
+            if (!own) continue;
+        }
+        len = n;
+        return specialSame[i];
+    }
+    return -1;
+}
+
+static void Fragment(in byte[] t, int s, int e, ref int[] ids) {
+    if (vocabKind == KindGpt2) Split(t, 0, s, e, ref ids);
+    else SpmFragment(t, s, e, ref ids);
+}
+
+// The tokens of the n bytes of text from at, into ids: how many, or -1 when
+// ids is too small (or no vocabulary is ready). Special tokens written in
+// the text become their own token when `special` (user-defined ones
+// always). bos: -1 as the file says (tokenizer.ggml.add_bos_token, and then
+// add_eos_token too), 0 no, 1 yes; no second BOS goes in front of a text
+// that starts with the BOS token's own text.
+static int Encode(in byte[] text, int at, int n, bool special, int bos, ref int[] ids)
+    requires 0 <= at && 0 <= n && n <= text.Length - at
+{
+    return EncodeText(text, at, n, special, bos, false, ref ids);
+}
+
+static int EncodeText(in byte[] text, int at, int n, bool special, int bos, bool masked, ref int[] ids)
+    requires 0 <= at && 0 <= n && n <= text.Length - at
+{
+    if (!vocabOk) return -1;
+    encN = 0;
+    encFull = false;
+    encWords = false;
+    encPrevSpecial = true;
+    int end = at + n;
+    bool wantBos = bos < 0 ? addBos : bos == 1;
+    if (wantBos && bosId >= 0) {
+        int len = 0;
+        if (n == 0 || SpecialAt(text, at, end, special, masked, out len) != bosId) Emit(ref ids, bosId);
+    }
+    int p = at;
+    int gap = at;
+    while (p < end) {
+        int b = text[p];
+        if (specialFirst[b] == specialFirst[b + 1]) {
+            p++;
+            continue;
+        }
+        int len = 0;
+        int sp = SpecialAt(text, p, end, special, masked, out len);
+        if (sp < 0) {
+            p++;
+            continue;
+        }
+        if (p > gap) Fragment(text, gap, p, ref ids);
+        Emit(ref ids, sp);
+        encPrevSpecial = true;
+        p += len;
+        gap = p;
+    }
+    if (gap < end) Fragment(text, gap, end, ref ids);
+    if (addEos && bos < 0 && eosId >= 0) Emit(ref ids, eosId);
+    return encFull ? -1 : encN;
+}
+
+// The pre-tokenizer's words of the n bytes of text from at, special tokens
+// not looked for: where each word ends, into ends. How many, or -1 when ends
+// is too small or the vocabulary is not a ready gpt2 one.
+static int Words(in byte[] text, int at, int n, ref int[] ends)
+    requires 0 <= at && 0 <= n && n <= text.Length - at
+{
+    if (!vocabOk || vocabKind != KindGpt2) return -1;
+    encN = 0;
+    encFull = false;
+    encWords = true;
+    if (n > 0) Split(text, 0, at, at + n, ref ends);
+    encWords = false;
+    return encFull ? -1 : encN;
+}
+
+// ---- decoding ----
+
+static bool HexDigit(int c, out int v) {
+    v = 0;
+    if (c >= '0' && c <= '9') v = c - '0';
+    else if (c >= 'a' && c <= 'f') v = c - 'a' + 10;
+    else if (c >= 'A' && c <= 'F') v = c - 'A' + 10;
+    else return false;
+    return true;
+}
+
+// The bytes a token stands for, into to[at..]: how many, or -1 when the
+// token is outside the vocabulary or they don't fit. Control tokens stand
+// for nothing unless `special`.
+static int Piece(int token, bool special, int at, ref byte[] to)
+    requires 0 <= at && at <= to.Length
+{
+    if (!vocabOk || token < 0 || token >= tokensN) return -1;
+    int from = tokStart[token];
+    int n = tokStart[token + 1] - from;
+    int type = tokType[token];
+    int room = to.Length - at;
+    if (type == TokControl && !special) return 0;
+    if (type == TokControl || (vocabKind == KindGpt2 && type == TokUserDefined)) {
+        if (n > room) return -1;
+        for (int i = 0; i < n; i++) to[at + i] = tokText[from + i];
+        return n;
+    }
+    if (vocabKind == KindGpt2) {
+        // Each character back to its byte, when every one is in the map.
+        bool mapped = true;
+        int count = 0;
+        int p = from;
+        int end = from + n;
+        while (p < end) {
+            int len = 0;
+            int c = CharAt(tokText, p, end, out len);
+            if (c >= 512 || charByte[c] < 0) {
+                mapped = false;
+                break;
+            }
+            count++;
+            p += len;
+        }
+        if (mapped) {
+            if (count > room) return -1;
+            p = from;
+            int k = 0;
+            while (p < end) {
+                int len = 0;
+                int c = CharAt(tokText, p, end, out len);
+                to[at + k] = (byte)charByte[c];
+                k++;
+                p += len;
+            }
+            return k;
+        }
+    } else {
+        int v1 = 0;
+        int v2 = 0;
+        if (type == TokByte && n == 6 && HexDigit(tokText[from + 3], out v1) && HexDigit(tokText[from + 4], out v2)) {
+            if (room < 1) return -1;
+            to[at] = (byte)(v1 * 16 + v2);
+            return 1;
+        }
+        if (type == TokUnknown) {
+            if (room < 5) return -1;
+            to[at] = ' ';
+            to[at + 1] = 0xE2;          // U+2047, the double question mark
+            to[at + 2] = 0x81;
+            to[at + 3] = 0x87;
+            to[at + 4] = ' ';
+            return 5;
+        }
+        // U+2581 back to a space
+        int k = 0;
+        int p = from;
+        int end = from + n;
+        while (p < end) {
+            if (p + 2 < end && tokText[p] == 0xE2 && tokText[p + 1] == 0x96 && tokText[p + 2] == 0x81) {
+                if (k >= room) return -1;
+                to[at + k] = ' ';
+                p += 3;
+            } else {
+                if (k >= room) return -1;
+                to[at + k] = tokText[p];
+                p++;
+            }
+            k++;
+        }
+        return k;
+    }
+    if (n > room) return -1;
+    for (int i = 0; i < n; i++) to[at + i] = tokText[from + i];
+    return n;
+}
+
+// Whether the first piece of a text loses its first byte, a space:
+// SentencePiece's, which encoding put there.
+static bool StripsFirstSpace() { return vocabKind == KindLlama && spacePrefix; }
+
+// The text of count ids, into to[at..]: how many bytes, or -1 when an id is
+// outside the vocabulary or they don't fit. The bytes are as the tokens
+// give them; Python's decode makes a broken character U+FFFD.
+static int Decode(in int[] ids, int count, bool special, int at, ref byte[] to)
+    requires 0 <= count && count <= ids.Length && 0 <= at && at <= to.Length
+{
+    int k = at;
+    bool first = true;
+    for (int i = 0; i < count; i++) {
+        int n = Piece(ids[i], special, k, ref to);
+        if (n < 0) return -1;
+        if (first && n > 0) {
+            first = false;
+            if (StripsFirstSpace() && to[k] == ' ') {
+                for (int j = 1; j < n; j++) to[k + j - 1] = to[k + j];
+                n--;
+            }
+        }
+        k += n;
+    }
+    return k - at;
+}
+
+// Whether a token ends a turn: the file's eos, eot or eom, or a control or
+// user-defined token whose text is one of llama.cpp's end-of-generation
+// list (<|im_end|>, <|eot_id|>, <|EOT|> and the others).
+static bool IsEnd(int token) {
+    return vocabOk && token >= 0 && token < tokensN && tokEnd[token] != 0;
+}
+
+// How many tokens the vocabulary has (0 when none is ready).
+static int VocabSize() { return vocabOk ? tokensN : 0; }
+
+// Token i's type, as given (0 outside the vocabulary).
+static int TokenType(int i) { return i >= 0 && i < tokensN ? tokType[i] : 0; }
+
+// ---- a stream of text as tokens come ----
+
+// Text of tokens as they come: a UTF-8 character cut between two tokens
+// waits for its second half, and SentencePiece's first space goes, as
+// tokens.py's Stream does. One for each sequence being made:
+//
+//     TextStream st;
+//     st.Begin(false);
+//     int n = st.Add(token, 0, ref bytes);    bytes[0 .. n) are ready
+//     int n = st.Flush(0, ref bytes);         what was held back, at the end
+//
+// What is not UTF-8 is passed on as it is (Python gives U+FFFD for it).
+struct TextStream {
+    bool special;
+    bool first;
+    byte[4] held;
+    int heldN;
+
+    // A new stream; control tokens give their text when `withSpecial`.
+    public void Begin(bool withSpecial) {
+        special = withSpecial;
+        first = true;
+        heldN = 0;
+    }
+
+    // The bytes of one more token that are ready, into to[at..]: how many,
+    // or -1 when the token is outside the vocabulary or they don't fit (the
+    // stream is then as it was).
+    public int Add(int token, int at, ref byte[] to) {
+        if (at < 0 || at > to.Length || heldN > to.Length - at) return -1;
+        for (int i = 0; i < heldN; i++) to[at + i] = held[i];
+        int n = Piece(token, special, at + heldN, ref to);
+        if (n < 0) return -1;
+        int start = at + heldN;
+        if (first && n > 0) {
+            first = false;
+            if (StripsFirstSpace() && to[start] == ' ') {
+                for (int j = 1; j < n; j++) to[start + j - 1] = to[start + j];
+                n--;
+            }
+        }
+        int total = heldN + n;
+        int keep = HeldTail(to, at, total);
+        heldN = 0;
+        for (int i = total - keep; i < total; i++) {
+            held[heldN] = to[at + i];
+            heldN++;
+        }
+        return total - keep;
+    }
+
+    // What is held back, at the end, into to[at..]: how many bytes, or -1
+    // when they don't fit.
+    public int Flush(int at, ref byte[] to) {
+        if (at < 0 || at > to.Length || heldN > to.Length - at) return -1;
+        int n = heldN;
+        for (int i = 0; i < n; i++) to[at + i] = held[i];
+        heldN = 0;
+        return n;
+    }
+}
+
+// How many bytes at the end of to[at .. at + n) begin a UTF-8 character
+// that is well-formed so far but not whole: 0 to 3.
+static int HeldTail(in byte[] to, int at, int n)
+    requires 0 <= at && 0 <= n && n <= to.Length - at
+{
+    for (int back = 1; back <= 3 && back <= n; back++) {
+        int p = at + n - back;
+        int b = to[p];
+        if (b >= 0x80 && b <= 0xBF) continue;   // a continuation: look further back
+        if (b < 0xC2 || b > 0xF4) return 0;
+        int need = b < 0xE0 ? 2 : b < 0xF0 ? 3 : 4;
+        if (need <= back) return 0;             // whole, or broken: either way it goes out
+        if (back >= 2) {
+            int b1 = to[p + 1];
+            int lo = 0x80;
+            int hi = 0xBF;
+            if (b == 0xE0) lo = 0xA0;
+            else if (b == 0xED) hi = 0x9F;
+            else if (b == 0xF0) lo = 0x90;
+            else if (b == 0xF4) hi = 0x8F;
+            if (b1 < lo || b1 > hi) return 0;
+        }
+        return back;
+    }
+    return 0;
+}
+
+// ---- making it ready ----
+
+static bool ReadyWhy(in byte[] why) {
+    vocabWhyN = 0;
+    Text.Add(ref vocabWhy, ref vocabWhyN, why);
+    vocabOk = false;
+    return false;
+}
+
+static bool ModelIs(in byte[] name) {
+    if (vocabModelN != name.Length) return false;
+    for (int i = 0; i < name.Length; i++) {
+        if (vocabModel[i] != name[i]) return false;
+    }
+    return true;
+}
+
+// The texts of llama.cpp's end-of-generation list.
+const string[] endTexts = {
+    "<|eot_id|>", "<|im_end|>", "<|end|>", "<end_of_turn>", "<|endoftext|>", "<EOT>", "<|EOT|>",
+    "<|end_of_text|>", "<｜end▁of▁sentence｜>", "<|eom_id|>", "_<EOT>",
+    "<|return|>", "<|call|>"
+};
+
+static bool IsEndText(int t) {
+    int from = tokStart[t];
+    int n = tokStart[t + 1] - from;
+    for (int e = 0; e < endTexts.Length; e++) {
+        string s = endTexts[e];
+        if (s.Length != n) continue;
+        bool same = true;
+        for (int i = 0; i < n; i++) {
+            if (tokText[from + i] != s[i]) {
+                same = false;
+                break;
+            }
+        }
+        if (same) return true;
+    }
+    return false;
+}
+
+static bool IsSpecialType(int t) { return tokType[t] == TokControl || tokType[t] == TokUserDefined; }
+
+// The special tokens, longest first and then by id, and by first byte.
+static void SpecialTable() {
+    // By length, longest first, a count of each length: the ids stay in
+    // order within one length.
+    specialsN = 0;
+    int longest = 0;
+    for (int t = 0; t < tokensN; t++) {
+        int n = tokStart[t + 1] - tokStart[t];
+        if (IsSpecialType(t) && n > 0) {
+            specialsN++;
+            if (n > longest) longest = n;
+        }
+    }
+    // wTok counts by length (lengths above MostRun share the last count:
+    // they are sorted by a second pass below).
+    int lengths = Min(longest, MostRun - 1) + 1;
+    for (int i = 0; i < lengths; i++) wTok[i] = 0;
+    for (int t = 0; t < tokensN; t++) {
+        int n = tokStart[t + 1] - tokStart[t];
+        if (IsSpecialType(t) && n > 0) wTok[Min(n, lengths - 1)]++;
+    }
+    int at = 0;
+    for (int len = lengths - 1; len >= 1; len--) {
+        int c = wTok[len];
+        wTok[len] = at;
+        at += c;
+    }
+    for (int t = 0; t < tokensN; t++) {
+        int n = tokStart[t + 1] - tokStart[t];
+        if (IsSpecialType(t) && n > 0) {
+            int k = Min(n, lengths - 1);
+            wPrev[wTok[k]] = t;
+            wTok[k]++;
+        }
+    }
+    // Those longer than MostRun - 1 bytes (none in any real file) by length.
+    int top = 0;
+    while (top < specialsN && tokStart[wPrev[top] + 1] - tokStart[wPrev[top]] >= lengths - 1) top++;
+    for (int i = 1; i < top; i++) {
+        int x = wPrev[i];
+        int nx = tokStart[x + 1] - tokStart[x];
+        int j = i;
+        while (j > 0 && tokStart[wPrev[j - 1] + 1] - tokStart[wPrev[j - 1]] < nx) {
+            wPrev[j] = wPrev[j - 1];
+            j--;
+        }
+        wPrev[j] = x;
+    }
+    // By first byte, keeping that order.
+    for (int b = 0; b <= 256; b++) specialFirst[b] = 0;
+    for (int i = 0; i < specialsN; i++) specialFirst[tokText[tokStart[wPrev[i]]] + 1]++;
+    for (int b = 0; b < 256; b++) specialFirst[b + 1] += specialFirst[b];
+    for (int b = 0; b < 256; b++) wNext[b] = specialFirst[b];
+    for (int i = 0; i < specialsN; i++) {
+        int t = wPrev[i];
+        int b = tokText[tokStart[t]];
+        specials[wNext[b]] = t;
+        wNext[b]++;
+    }
+    // The id a special's text stands for: the first special with it (the
+    // lowest id, as the order within a length is by id).
+    for (int i = 0; i < specialsN; i++) {
+        int t = specials[i];
+        int n = tokStart[t + 1] - tokStart[t];
+        specialSame[i] = t;
+        int b = tokText[tokStart[t]];
+        for (int j = i - 1; j >= specialFirst[b]; j--) {
+            int u = specials[j];
+            if (tokStart[u + 1] - tokStart[u] != n) break;      // the same length is all together
+            if (SameText(u, t)) specialSame[i] = u;
+        }
+    }
+}
+
+// Builds the tables from what was given: false, with vocabWhy saying why,
+// when something is missing, too much, or not known here.
+static bool VocabReady() {
+    vocabOk = false;
+    if (vocabRefused) return false;
+    if (ModelIs("gpt2")) {
+        vocabKind = KindGpt2;
+    } else if (ModelIs("llama")) {
+        vocabKind = KindLlama;
+    } else {
+        vocabWhyN = 0;
+        Text.Add(ref vocabWhy, ref vocabWhyN, "tokenizer '");
+        if (vocabModelN < 0) Text.Add(ref vocabWhy, ref vocabWhyN, "(none)");
+        else Text.AddFrom(ref vocabWhy, ref vocabWhyN, vocabModel, 0, vocabModelN);
+        Text.Add(ref vocabWhy, ref vocabWhyN, "' is not read here; the kinds are gpt2 (BPE) and llama (SentencePiece)");
+        return false;
+    }
+    int n = tokensN;
+    if (n == 0) return ReadyWhy("the file has no tokenizer.ggml.tokens");
+    if (typesN > 0 && (typesN != n || typesTop != n)) {
+        vocabWhyN = 0;
+        Text.Add(ref vocabWhy, ref vocabWhyN, $"{n} tokens and {typesN} token types");
+        return false;
+    }
+    if (typesN == 0) {
+        for (int i = 0; i < n; i++) tokType[i] = (byte)TokNormal;
+    }
+    if (vocabKind == KindLlama && scoresN > 0 && (scoresN != n || scoresTop != n)) {
+        vocabWhyN = 0;
+        Text.Add(ref vocabWhy, ref vocabWhyN, $"{n} tokens and {scoresN} scores");
+        return false;
+    }
+    if (scoresN == 0) {
+        for (int i = 0; i < n; i++) tokScore[i] = 0.0f;
+    }
+    if (vocabKind == KindGpt2) {
+        preKind = PreOfName();
+        if (preKind == 0) {
+            vocabWhyN = 0;
+            Text.Add(ref vocabWhy, ref vocabWhyN, "pre-tokenizer '");
+            Text.AddFrom(ref vocabWhy, ref vocabWhyN, vocabPre, 0, vocabPreN);
+            Text.Add(ref vocabWhy, ref vocabWhyN,
+                     "' is not known here; the ones known are deepseek-coder, default, gpt-2, llama-bpe, qwen2, smollm");
+            return false;
+        }
+        PreSteps(preKind);
+        ignoreMerges = preKind == PreLlama3;
+    }
+    TokenTable();
+    ByteMap();
+    bosId = vocabBos >= 0 && vocabBos < n ? vocabBos : -1;
+    eosId = vocabEos >= 0 && vocabEos < n ? vocabEos : -1;
+    addBos = vocabAddBos < 0 ? vocabKind == KindLlama : vocabAddBos == 1;
+    if (bosId < 0) addBos = false;
+    addEos = vocabAddEos == 1;
+    spacePrefix = vocabSpacePrefix != 0;
+    for (int t = 0; t < n; t++) tokEnd[t] = (byte)(IsSpecialType(t) && IsEndText(t) ? 1 : 0);
+    if (eosId >= 0) tokEnd[eosId] = 1;
+    if (vocabEot >= 0 && vocabEot < n) tokEnd[vocabEot] = 1;
+    if (vocabEom >= 0 && vocabEom < n) tokEnd[vocabEom] = 1;
+    SpecialTable();
+    if (vocabKind == KindGpt2) {
+        PairTable();
+        ByteTokens();
+    } else {
+        for (int b = 0; b < 256; b++) byteIds[b] = -1;
+        for (int t = 0; t < n; t++) {
+            int from = tokStart[t];
+            int v1 = 0;
+            int v2 = 0;
+            if (tokType[t] == TokByte && tokStart[t + 1] - from == 6 && tokText[from] == '<' && tokText[from + 1] == '0'
+                    && tokText[from + 2] == 'x' && HexDigit(tokText[from + 3], out v1)
+                    && HexDigit(tokText[from + 4], out v2)) {
+                byteIds[v1 * 16 + v2] = t;
+            }
+        }
+        unkId = vocabUnk < n ? vocabUnk : -1;
+        if (unkId < 0) {
+            unkId = TokenFind("<unk>", 0, 5);
+            if (unkId < 0) unkId = 0;
+        }
+    }
+    vocabWhyN = 0;
+    vocabOk = true;
+    return true;
+}

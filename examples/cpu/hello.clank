@@ -1,0 +1,20 @@
+// Says hello to each name it is given.
+//
+//     clanker cpu build examples/cpu/hello.clank -o hello      (or -o hello.exe)
+//
+//     ./hello Ada Grace
+
+static byte[64] name;
+
+void Main() {
+    if (Args() < 2) {
+        Print("usage: hello NAME ...\n");
+        Exit(2);
+    }
+    for (int i = 1; i < Args(); i++) {
+        int n = Min(Arg(i, ref name), name.Length);     // a longer name is cut
+        Print("Hello, ");
+        Write(name, 0, n);
+        Print("\n");
+    }
+}

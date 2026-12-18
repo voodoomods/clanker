@@ -1,0 +1,648 @@
+{
+ "area": "models",
+ "title": "A language model, against llama.cpp",
+ "intro": "An inference engine whose GPU code is all clanker, against llama.cpp: the same card, the same model file (SmallThinker 3B in 4 bits) and the same prompts, in turns. llama.cpp is timed by its own clock, without its HTTP server and tokenizer. It was run with flash attention off and on (\"flash\" in the names), and the best of its columns is the one to beat.",
+ "groups": [
+  {
+   "id": "models-rtx5060",
+   "title": "NVIDIA RTX 5060 Laptop: a model of 3 billion weights",
+   "metric": "tokens a second",
+   "unit": "tokens/s",
+   "better": "higher",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "r0",
+     "name": "llama.cpp, flash off",
+     "kind": "lib"
+    },
+    {
+     "key": "r1",
+     "name": "llama.cpp, flash on",
+     "kind": "lib"
+    }
+   ],
+   "rows": [
+    {
+     "label": "Reading 512 tokens",
+     "board": "rtx5060",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 6294.7,
+       "shown": "6,294.7",
+       "quote": "| pp512 | 6,294.7 | 4,955.5 | 5,653.4 | 1.11 |",
+       "lo": 6207.1,
+       "hi": 6503.92
+      },
+      "r0": {
+       "v": 4955.5,
+       "shown": "4,955.5",
+       "quote": "| pp512 | 6,294.7 | 4,955.5 | 5,653.4 | 1.11 |",
+       "lo": 4940.94,
+       "hi": 5349.94
+      },
+      "r1": {
+       "v": 5653.4,
+       "shown": "5,653.4",
+       "quote": "| pp512 | 6,294.7 | 4,955.5 | 5,653.4 | 1.11 |",
+       "lo": 5645.29,
+       "hi": 5810.85
+      }
+     },
+     "source": "bench/llm/results/rtx5060.md",
+     "run": "bench/llm/results/rtx5060.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "Reading 3,500 tokens",
+     "board": "rtx5060",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 5075.8,
+       "shown": "5,075.8",
+       "quote": "| pp3500 | 5,075.8 | 3,254.3 | 4,960.4 | 1.02 |",
+       "lo": 5003.28,
+       "hi": 5723.91
+      },
+      "r0": {
+       "v": 3254.3,
+       "shown": "3,254.3",
+       "quote": "| pp3500 | 5,075.8 | 3,254.3 | 4,960.4 | 1.02 |",
+       "lo": 3230.5525352453287,
+       "hi": 3266.3940316448256
+      },
+      "r1": {
+       "v": 4960.4,
+       "shown": "4,960.4",
+       "quote": "| pp3500 | 5,075.8 | 3,254.3 | 4,960.4 | 1.02 |",
+       "lo": 4957.542192225157,
+       "hi": 5000.39288801263
+      }
+     },
+     "source": "bench/llm/results/rtx5060.md",
+     "run": "bench/llm/results/rtx5060.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "Writing, after a short prompt",
+     "board": "rtx5060",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 134.0,
+       "shown": "134.0",
+       "quote": "| tg128@short | 134.0 | 126.2 | 131.6 | 1.02 |",
+       "lo": 133.02,
+       "hi": 158.52
+      },
+      "r0": {
+       "v": 126.2,
+       "shown": "126.2",
+       "quote": "| tg128@short | 134.0 | 126.2 | 131.6 | 1.02 |",
+       "lo": 124.74,
+       "hi": 129.89
+      },
+      "r1": {
+       "v": 131.6,
+       "shown": "131.6",
+       "quote": "| tg128@short | 134.0 | 126.2 | 131.6 | 1.02 |",
+       "lo": 130.56,
+       "hi": 142.12
+      }
+     },
+     "source": "bench/llm/results/rtx5060.md",
+     "run": "bench/llm/results/rtx5060.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "Writing, after 512 tokens",
+     "board": "rtx5060",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 132.2,
+       "shown": "132.2",
+       "quote": "| tg128@512 | 132.2 | 120.7 | 124.5 | 1.06 |",
+       "lo": 128.78,
+       "hi": 136.64
+      },
+      "r0": {
+       "v": 120.7,
+       "shown": "120.7",
+       "quote": "| tg128@512 | 132.2 | 120.7 | 124.5 | 1.06 |",
+       "lo": 120.67,
+       "hi": 123.02
+      },
+      "r1": {
+       "v": 124.5,
+       "shown": "124.5",
+       "quote": "| tg128@512 | 132.2 | 120.7 | 124.5 | 1.06 |",
+       "lo": 121.77,
+       "hi": 128.41
+      }
+     },
+     "source": "bench/llm/results/rtx5060.md",
+     "run": "bench/llm/results/rtx5060.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "Writing, after 3,500 tokens",
+     "board": "rtx5060",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 120.8,
+       "shown": "120.8",
+       "quote": "| tg128@3500 | 120.8 | 108.5 | 111.9 | 1.08 |",
+       "lo": 118.59,
+       "hi": 133.12
+      },
+      "r0": {
+       "v": 108.5,
+       "shown": "108.5",
+       "quote": "| tg128@3500 | 120.8 | 108.5 | 111.9 | 1.08 |",
+       "lo": 108.29,
+       "hi": 108.7
+      },
+      "r1": {
+       "v": 111.9,
+       "shown": "111.9",
+       "quote": "| tg128@3500 | 120.8 | 108.5 | 111.9 | 1.08 |",
+       "lo": 111.34,
+       "hi": 112.81
+      }
+     },
+     "source": "bench/llm/results/rtx5060.md",
+     "run": "bench/llm/results/rtx5060.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "The driver moves the memory's clock while a model runs, for both sides. After a short prompt the rounds overlap, so that row says level."
+  },
+  {
+   "id": "models-gtx1650s",
+   "title": "NVIDIA GTX 1650 SUPER: a model of 3 billion weights",
+   "metric": "tokens a second",
+   "unit": "tokens/s",
+   "better": "higher",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "r0",
+     "name": "ollama 0.12.11's llama.cpp, flash off",
+     "kind": "lib"
+    },
+    {
+     "key": "r1",
+     "name": "ollama 0.12.11's llama.cpp, flash on",
+     "kind": "lib"
+    }
+   ],
+   "rows": [
+    {
+     "label": "Reading 512 tokens",
+     "board": "gtx1650s",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 850.3,
+       "shown": "850.3",
+       "quote": "| pp512 | 850.3 | 297.9 | 318.8 | 2.67 |",
+       "lo": 848.18,
+       "hi": 854.7
+      },
+      "r0": {
+       "v": 297.9,
+       "shown": "297.9",
+       "quote": "| pp512 | 850.3 | 297.9 | 318.8 | 2.67 |",
+       "lo": 297.85,
+       "hi": 300.17
+      },
+      "r1": {
+       "v": 318.8,
+       "shown": "318.8",
+       "quote": "| pp512 | 850.3 | 297.9 | 318.8 | 2.67 |",
+       "lo": 318.19,
+       "hi": 318.91
+      }
+     },
+     "source": "bench/llm/results/gtx1650s.md",
+     "run": "bench/llm/results/gtx1650s.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "Reading 3,500 tokens",
+     "board": "gtx1650s",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 647.1,
+       "shown": "647.1",
+       "quote": "| pp3500 | 647.1 | 229.4 | 278.8 | 2.32 |",
+       "lo": 646.88,
+       "hi": 647.57
+      },
+      "r0": {
+       "v": 229.4,
+       "shown": "229.4",
+       "quote": "| pp3500 | 647.1 | 229.4 | 278.8 | 2.32 |",
+       "lo": 227.68672005603008,
+       "hi": 229.4405912010555
+      },
+      "r1": {
+       "v": 278.8,
+       "shown": "278.8",
+       "quote": "| pp3500 | 647.1 | 229.4 | 278.8 | 2.32 |",
+       "lo": 278.7089439170093,
+       "hi": 278.87540743356396
+      }
+     },
+     "source": "bench/llm/results/gtx1650s.md",
+     "run": "bench/llm/results/gtx1650s.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "Writing, after a short prompt",
+     "board": "gtx1650s",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 80.2,
+       "shown": "80.2",
+       "quote": "| tg128@short | 80.2 | 76.8 | 74.1 | 1.04 |",
+       "lo": 80.07,
+       "hi": 80.2
+      },
+      "r0": {
+       "v": 76.8,
+       "shown": "76.8",
+       "quote": "| tg128@short | 80.2 | 76.8 | 74.1 | 1.04 |",
+       "lo": 76.77,
+       "hi": 76.86
+      },
+      "r1": {
+       "v": 74.1,
+       "shown": "74.1",
+       "quote": "| tg128@short | 80.2 | 76.8 | 74.1 | 1.04 |",
+       "lo": 73.93,
+       "hi": 74.15
+      }
+     },
+     "source": "bench/llm/results/gtx1650s.md",
+     "run": "bench/llm/results/gtx1650s.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "Writing, after 512 tokens",
+     "board": "gtx1650s",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 79.0,
+       "shown": "79.0",
+       "quote": "| tg128@512 | 79.0 | 70.4 | 70.3 | 1.12 |",
+       "lo": 78.87,
+       "hi": 79.18
+      },
+      "r0": {
+       "v": 70.4,
+       "shown": "70.4",
+       "quote": "| tg128@512 | 79.0 | 70.4 | 70.3 | 1.12 |",
+       "lo": 70.33,
+       "hi": 70.47
+      },
+      "r1": {
+       "v": 70.3,
+       "shown": "70.3",
+       "quote": "| tg128@512 | 79.0 | 70.4 | 70.3 | 1.12 |",
+       "lo": 70.27,
+       "hi": 70.34
+      }
+     },
+     "source": "bench/llm/results/gtx1650s.md",
+     "run": "bench/llm/results/gtx1650s.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "Writing, after 3,500 tokens",
+     "board": "gtx1650s",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 71.5,
+       "shown": "71.5",
+       "quote": "| tg128@3500 | 71.5 | 50.5 | 68.2 | 1.05 |",
+       "lo": 71.53,
+       "hi": 71.61
+      },
+      "r0": {
+       "v": 50.5,
+       "shown": "50.5",
+       "quote": "| tg128@3500 | 71.5 | 50.5 | 68.2 | 1.05 |",
+       "lo": 50.5,
+       "hi": 50.55
+      },
+      "r1": {
+       "v": 68.2,
+       "shown": "68.2",
+       "quote": "| tg128@3500 | 71.5 | 50.5 | 68.2 | 1.05 |",
+       "lo": 68.18,
+       "hi": 68.28
+      }
+     },
+     "source": "bench/llm/results/gtx1650s.md",
+     "run": "bench/llm/results/gtx1650s.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "This llama.cpp is the build ollama 0.12.11 ships. It lacks an option that helps cards without tensor cores read prompts, so the two prompt rows say more about that build than about llama.cpp."
+  },
+  {
+   "id": "models-bc250",
+   "title": "AMD BC-250: a model of 3 billion weights",
+   "metric": "tokens a second",
+   "unit": "tokens/s",
+   "better": "higher",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "r0",
+     "name": "llama.cpp, flash off",
+     "kind": "lib"
+    },
+    {
+     "key": "r1",
+     "name": "llama.cpp, flash on",
+     "kind": "lib"
+    },
+    {
+     "key": "r2",
+     "name": "llama.cpp, flash on, graphs",
+     "kind": "lib"
+    },
+    {
+     "key": "r3",
+     "name": "llama.cpp, flash on, graphs, Q4_K file",
+     "kind": "lib"
+    }
+   ],
+   "rows": [
+    {
+     "label": "Reading 512 tokens",
+     "board": "bc250",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 1241.0,
+       "shown": "1,241.0",
+       "quote": "| pp512 | 1,241.0 | 579.2 | 590.5 | 590.1 | 848.0 | 1.46 |",
+       "lo": 1239.2,
+       "hi": 1247.44
+      },
+      "r0": {
+       "v": 579.2,
+       "shown": "579.2",
+       "quote": "| pp512 | 1,241.0 | 579.2 | 590.5 | 590.1 | 848.0 | 1.46 |",
+       "lo": 578.6,
+       "hi": 579.84
+      },
+      "r1": {
+       "v": 590.5,
+       "shown": "590.5",
+       "quote": "| pp512 | 1,241.0 | 579.2 | 590.5 | 590.1 | 848.0 | 1.46 |",
+       "lo": 590.44,
+       "hi": 590.61
+      },
+      "r2": {
+       "v": 590.1,
+       "shown": "590.1",
+       "quote": "| pp512 | 1,241.0 | 579.2 | 590.5 | 590.1 | 848.0 | 1.46 |",
+       "lo": 589.99,
+       "hi": 590.46
+      },
+      "r3": {
+       "v": 848.0,
+       "shown": "848.0",
+       "quote": "| pp512 | 1,241.0 | 579.2 | 590.5 | 590.1 | 848.0 | 1.46 |",
+       "lo": 776.72,
+       "hi": 868.41
+      }
+     },
+     "source": "bench/llm/results/bc250.md",
+     "run": "bench/llm/results/bc250.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "Reading 3,500 tokens",
+     "board": "bc250",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 905.7,
+       "shown": "905.7",
+       "quote": "| pp3500 | 905.7 | 514.3 | 540.9 | 539.9 | 760.6 | 1.19 |",
+       "lo": 901.08,
+       "hi": 916.32
+      },
+      "r0": {
+       "v": 514.3,
+       "shown": "514.3",
+       "quote": "| pp3500 | 905.7 | 514.3 | 540.9 | 539.9 | 760.6 | 1.19 |",
+       "lo": 504.2557020154236,
+       "hi": 514.5910074780365
+      },
+      "r1": {
+       "v": 540.9,
+       "shown": "540.9",
+       "quote": "| pp3500 | 905.7 | 514.3 | 540.9 | 539.9 | 760.6 | 1.19 |",
+       "lo": 540.6551009727467,
+       "hi": 541.056947016612
+      },
+      "r2": {
+       "v": 539.9,
+       "shown": "539.9",
+       "quote": "| pp3500 | 905.7 | 514.3 | 540.9 | 539.9 | 760.6 | 1.19 |",
+       "lo": 537.6316832802537,
+       "hi": 540.0089548913548
+      },
+      "r3": {
+       "v": 760.6,
+       "shown": "760.6",
+       "quote": "| pp3500 | 905.7 | 514.3 | 540.9 | 539.9 | 760.6 | 1.19 |",
+       "lo": 758.7924533537761,
+       "hi": 762.6786057101966
+      }
+     },
+     "source": "bench/llm/results/bc250.md",
+     "run": "bench/llm/results/bc250.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "Writing, after a short prompt",
+     "board": "bc250",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 121.2,
+       "shown": "121.2",
+       "quote": "| tg128@short | 121.2 | 92.6 | 101.9 | 107.4 | 108.6 | 1.12 |",
+       "lo": 120.7,
+       "hi": 121.26
+      },
+      "r0": {
+       "v": 92.6,
+       "shown": "92.6",
+       "quote": "| tg128@short | 121.2 | 92.6 | 101.9 | 107.4 | 108.6 | 1.12 |",
+       "lo": 92.34,
+       "hi": 92.82
+      },
+      "r1": {
+       "v": 101.9,
+       "shown": "101.9",
+       "quote": "| tg128@short | 121.2 | 92.6 | 101.9 | 107.4 | 108.6 | 1.12 |",
+       "lo": 100.93,
+       "hi": 102.13
+      },
+      "r2": {
+       "v": 107.4,
+       "shown": "107.4",
+       "quote": "| tg128@short | 121.2 | 92.6 | 101.9 | 107.4 | 108.6 | 1.12 |",
+       "lo": 107.08,
+       "hi": 107.92
+      },
+      "r3": {
+       "v": 108.6,
+       "shown": "108.6",
+       "quote": "| tg128@short | 121.2 | 92.6 | 101.9 | 107.4 | 108.6 | 1.12 |",
+       "lo": 107.93,
+       "hi": 109.38
+      }
+     },
+     "source": "bench/llm/results/bc250.md",
+     "run": "bench/llm/results/bc250.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "Writing, after 512 tokens",
+     "board": "bc250",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 117.6,
+       "shown": "117.6",
+       "quote": "| tg128@512 | 117.6 | 83.5 | 100.9 | 106.5 | 106.9 | 1.10 |",
+       "lo": 117.34,
+       "hi": 117.91
+      },
+      "r0": {
+       "v": 83.5,
+       "shown": "83.5",
+       "quote": "| tg128@512 | 117.6 | 83.5 | 100.9 | 106.5 | 106.9 | 1.10 |",
+       "lo": 83.49,
+       "hi": 84.02
+      },
+      "r1": {
+       "v": 100.9,
+       "shown": "100.9",
+       "quote": "| tg128@512 | 117.6 | 83.5 | 100.9 | 106.5 | 106.9 | 1.10 |",
+       "lo": 100.1,
+       "hi": 101.19
+      },
+      "r2": {
+       "v": 106.5,
+       "shown": "106.5",
+       "quote": "| tg128@512 | 117.6 | 83.5 | 100.9 | 106.5 | 106.9 | 1.10 |",
+       "lo": 105.53,
+       "hi": 106.68
+      },
+      "r3": {
+       "v": 106.9,
+       "shown": "106.9",
+       "quote": "| tg128@512 | 117.6 | 83.5 | 100.9 | 106.5 | 106.9 | 1.10 |",
+       "lo": 105.96,
+       "hi": 107.5
+      }
+     },
+     "source": "bench/llm/results/bc250.md",
+     "run": "bench/llm/results/bc250.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "Writing, after 3,500 tokens",
+     "board": "bc250",
+     "opt": "n/a",
+     "values": {
+      "clanker": {
+       "v": 100.9,
+       "shown": "100.9",
+       "quote": "| tg128@3500 | 100.9 | 58.1 | 91.8 | 97.8 | 97.9 | 1.03 |",
+       "lo": 99.79,
+       "hi": 101.73
+      },
+      "r0": {
+       "v": 58.1,
+       "shown": "58.1",
+       "quote": "| tg128@3500 | 100.9 | 58.1 | 91.8 | 97.8 | 97.9 | 1.03 |",
+       "lo": 58.01,
+       "hi": 58.26
+      },
+      "r1": {
+       "v": 91.8,
+       "shown": "91.8",
+       "quote": "| tg128@3500 | 100.9 | 58.1 | 91.8 | 97.8 | 97.9 | 1.03 |",
+       "lo": 91.05,
+       "hi": 91.96
+      },
+      "r2": {
+       "v": 97.8,
+       "shown": "97.8",
+       "quote": "| tg128@3500 | 100.9 | 58.1 | 91.8 | 97.8 | 97.9 | 1.03 |",
+       "lo": 97.51,
+       "hi": 97.97
+      },
+      "r3": {
+       "v": 97.9,
+       "shown": "97.9",
+       "quote": "| tg128@3500 | 100.9 | 58.1 | 91.8 | 97.8 | 97.9 | 1.03 |",
+       "lo": 97.47,
+       "hi": 98.23
+      }
+     },
+     "source": "bench/llm/results/bc250.md",
+     "run": "bench/llm/results/bc250.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "One of llama.cpp's columns is the same model in the 4-bit format its prompt kernel is tuned for."
+  }
+ ]
+}

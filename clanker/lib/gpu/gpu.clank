@@ -1,0 +1,105 @@
+// What a program on a GPU has besides the language: which item this is,
+// waiting for the rest of the group, and the operations the GPU's own
+// instructions do. The compiler has the bodies.
+//
+// A kernel runs once for each item of a grid. Items come in groups, of the
+// size the kernel says ([Kernel(64)]); the items of a group run together,
+// can wait for each other, and share the [Group] variables.
+namespace Gpu;
+global using Gpu;
+
+// This item's place in the grid, from 0.
+extern int ItemX();
+extern int ItemY();
+extern int ItemZ();
+// Its place in the whole grid counted row by row: Item() of Items().
+extern int Item();
+
+// Its place in its group, from 0.
+extern int LocalX();
+extern int LocalY();
+extern int LocalZ();
+
+// Its group's place among the groups, from 0.
+extern int GroupX();
+extern int GroupY();
+extern int GroupZ();
+
+// How many items the whole grid has.
+extern int ItemsX();
+extern int ItemsY();
+extern int ItemsZ();
+extern int Items();
+
+// Every item of the group comes here before any goes on, and each then sees
+// what the others wrote.
+extern void Barrier();
+
+// Done as one step, whatever other items do to the same place; each gives
+// what the place held before.
+extern uint AtomicAdd(ref uint place, uint n);
+extern uint AtomicMin(ref uint place, uint n);
+extern uint AtomicMax(ref uint place, uint n);
+extern uint AtomicOr(ref uint place, uint n);
+extern uint AtomicSwap(ref uint place, uint n);
+extern int AtomicAddInt(ref int place, int n);
+
+// Square roots. Sqrt is the nearest float to the true one. InverseSqrt is the
+// GPU's own instruction, within 1.2e-7 of the true one's size; but of a
+// subnormal x (below 1.18e-38) it is infinite on an AMD GPU, which takes such
+// an x for 0: 1 / Sqrt(x) is right there.
+extern float Sqrt(float x);
+extern float InverseSqrt(float x);
+
+// The GPU's own instructions, quick and not exact: these are the worst errors
+// measured on the cards. Sin and Cos within 6e-7 of the true
+// value, for any x up to 100,000 at least: x is first brought to within pi
+// of 0. Exp within 2.5e-7 of the true value's size. Log within 2e-7 of its
+// size, and near x = 1, where it is near 0, within 2e-7 of it. Floor is exact.
+extern float Sin(float x);
+extern float Cos(float x);
+extern float Exp(float x);
+extern float Log(float x);
+extern float Floor(float x);
+
+// a * b + c, rounded once. (Written out, `a * b + c` may be rounded once or
+// twice, as the compiler likes.)
+extern float MulAdd(float a, float b, float c);
+
+// sum, and the four products of a's bytes, each from -128 to 127, with b's,
+// each from 0 to 255: byte 0 (the lowest) with byte 0, and so on. One
+// instruction on an NVIDIA GPU; on the AMD GPUs there is code for, several.
+extern int Dot4(uint a, uint b, int sum);
+
+// A half: a float in 16 bits, as a weight or a cache holds it, in a uint's
+// low bits. ToHalf gives the nearest one.
+extern float FromHalf(uint half);
+extern uint ToHalf(float x);
+
+// Two halves in a uint, the first in the low bits: a * b + c of each pair,
+// rounded once, to a half.
+extern uint MulAddHalves(uint a, uint b, uint c);
+// The same with one half of b, its first or its second, for both pairs.
+extern uint MulAddFirst(uint a, uint b, uint c);
+extern uint MulAddSecond(uint a, uint b, uint c);
+
+// The tensor cores, which an NVIDIA GPU has from sm_80 on but for the GTX
+// cards: a matrix of 16 rows and 16 columns times one of 16 rows and 8, added
+// to one of 16 and 8, by 32 neighbouring items in one instruction. All of
+// them must come here together, as to a Barrier, and the group's first size
+// must be a multiple of 32. A program that uses it is refused for a GPU that
+// has none.
+//
+// Of the 32, item i is in row g = i % 32 / 4 and place p = i % 4, and has
+//   a0, a1, a2, a3   row g of the left matrix, columns 2p and 2p + 1; row
+//                    g + 8, the same; row g, columns 2p + 8 and 2p + 9; row
+//                    g + 8, the same: two halves in each, the first one low
+//   b0, b1           column g of the right one, rows 2p and 2p + 1; 2p + 8 and 2p + 9
+//   sum              row g of the result, columns 2p and 2p + 1; row g + 8, the same
+// It is added up in 32-bit floats.
+extern void TensorMulAdd(ref float[4] sum, uint a0, uint a1, uint a2, uint a3, uint b0, uint b1);
+
+// The same, added up in halves: sum[0] is row g, columns 2p and 2p + 1, two
+// halves, and sum[1] is row g + 8. It is twice as fast on a GeForce card, and
+// rounds to 11 bits.
+extern void TensorMulAddHalves(ref uint[2] sum, uint a0, uint a1, uint a2, uint a3, uint b0, uint b1);

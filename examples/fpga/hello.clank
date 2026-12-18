@@ -1,0 +1,42 @@
+// Hello, by serial: says "hello from an FPGA" once a second, 115200 baud,
+// 8 data bits, one stop bit, from a 50 MHz clock.
+//
+//     clanker fpga build examples/fpga/hello.clank --board BOARD.toml
+const uint BitTime = Clock / 115200;        // 434 clocks a bit
+
+const byte[19] Text = { 104, 101, 108, 108, 111, 32, 102, 114, 111, 109, 32, 97, 110, 32, 70, 80, 71, 65, 10 };
+
+public static bool tx = true;       // the line rests high
+
+static uint rest;       // clocks of quiet so far, between two texts
+static uint clocks;     // of the bit on the line, so far
+static byte bit;        // what is on the line: 0 nothing, 1 the start bit, 2 to 9 the letter's bits, 10 the stop bit
+static byte letter;     // which letter of the text
+
+void Tick() {
+    if (bit == 0) {
+        rest++;
+        if (rest == Clock) {
+            rest = 0;
+            letter = 0;
+            bit = 1;
+            tx = false;
+        }
+        return;
+    }
+    clocks++;
+    if (clocks < BitTime) return;
+    clocks = 0;
+    bit++;
+    if (bit <= 9) {
+        tx = ((Text[letter] >> (bit - 2)) & 1) != 0;
+    } else if (bit == 10) {
+        tx = true;
+    } else if (letter == 18) {
+        bit = 0;
+    } else {
+        letter++;
+        bit = 1;
+        tx = false;
+    }
+}

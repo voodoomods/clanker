@@ -1,0 +1,116 @@
+// More of the language: the rest of it as hardware, each piece used once. Not a
+// circuit anyone wants: it is here to be run as a program and as a
+// circuit and compared, like the others.
+//
+//     clanker fpga build examples/fpga/pieces.clank --board BOARD.toml
+struct Point {
+    public sbyte x, y;
+}
+
+struct Box {
+    public Point lo;            // a struct in a struct
+    public Point hi;
+    public byte[3] marks;       // an array in a struct
+    byte hits;
+
+    public void Hit(byte at) {
+        marks[at % 3]++;
+        hits++;
+        Grow();                 // one method calling another on the same struct
+    }
+
+    void Grow() {
+        if (hits == 4) {
+            hits = 0;
+            hi.x++;
+        }
+    }
+
+    public byte Hits() {
+        return hits;
+    }
+}
+
+public static Point corner;     // a struct that is outputs: corner.x and corner.y
+public static byte sum;
+public static byte code;
+public static ushort mixed;
+
+static Box box;
+static Point[4] trail;          // an array of structs
+static byte turn;
+
+Point Make(sbyte x, sbyte y) {
+    Point p;
+    p.x = x;
+    p.y = y;
+    return p;                   // a struct returned
+}
+
+Point Mirror(Point p) {         // and one taken by value
+    return Make(p.y, p.x);
+}
+
+void Shift(ref Point p, sbyte by) {
+    p.x += by;
+    p.y -= by;
+}
+
+void Both(ref Point p, sbyte by) {
+    Shift(ref p, by);           // a `ref` passed on
+    Shift(ref p, by);
+}
+
+bool Halve(byte v, out byte half) {
+    half = (byte)(v >> 1);
+    return (v & 1) != 0;
+}
+
+byte Letter(in byte[] text, byte i) {
+    return text[i % text.Length];
+}
+
+// The first two of t whose x add up to `want`, as one number; -1 if no two do.
+int Pair(in Point[] t, sbyte want) {
+    for (int i = 0; i < t.Length; i++) {
+        for (int j = i + 1; j < t.Length; j++) {
+            if ((sbyte)(t[i].x + t[j].x) == want) return i * 4 + j;     // out of two loops at once
+        }
+    }
+    return -1;
+}
+
+void Tick(byte data, bool go) {
+    turn = (byte)((turn + 1) & 3);
+    Point p = Make((sbyte)(data & 7), (sbyte)(data >> 5));
+    if (go) p = Mirror(p);
+    trail[turn] = p;                        // a whole struct, into an element only known when it runs
+    Both(ref trail[(turn + 1) & 3], 1);     // a `ref` to such an element
+    Shift(ref box.lo, (sbyte)(data & 1));   // and to a field
+    box.Hit(data);
+    corner = trail[data & 3];
+
+    byte odd = 0;
+    if (Halve(data, out byte half)) odd = 1;
+    Halve(half, out var quarter);
+    sum = (byte)(half + quarter + odd + box.Hits() + box.marks[turn % 3] + box.lo.x);
+    code = Letter("clanker", data);         // a text in quotes where bytes are read
+
+    byte n = 0;
+    byte v = data;
+    do {                                    // its end hangs on a value
+        v = (byte)(v >> 2);
+        if ((v & 1) != 0) continue;         // and so does this
+        n++;
+    } while (v != 0);
+    switch (data & 3) {
+        case 0:
+            n += 10;
+        case 1:
+            if (go) break;                  // ends the case, not a loop
+            n += 20;
+        default:
+            n += box.hi.x > 3 ? 1 : 2;
+    }
+    mixed = (ushort)(Pair(trail, 5) + n * 64 + box.hi.x);
+}

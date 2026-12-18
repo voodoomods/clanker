@@ -1,0 +1,72 @@
+// The converter from a voltage to a number (ADC) of Raspberry Pi's RP2
+// chips. A chip's own adc.clank has its registers and how a pin is given
+// to it.
+//
+// A reading is 12 bits: 0 is 0 volts, 4,095 the reference's (3.3 V on a
+// Pico). The inputs are pins 26 to 29, and the chip's own temperature
+// sensor. A conversion takes 96 cycles of the converter's 48 MHz clock, 2
+// microseconds; that clock is the USB PLL's, which AdcOn starts if
+// nothing has. The order of the steps is the Pico SDK's
+// (hardware_adc/adc.c, pico_runtime_init).
+
+namespace Chip;
+
+const int AdcBits = 12;
+
+// The converter on. The first time it takes the USB PLL's start too: a
+// millisecond or so.
+static void AdcOn() {
+    if (!RESETS.DONE.PLL_USB || !PLL_USB.CS.LOCK) {
+        atomic { RESETS.RESET.PLL_USB = true; }
+        atomic { RESETS.RESET.PLL_USB = false; }
+        for (int n = 0; n < 100000 && !RESETS.DONE.PLL_USB; n++) { }
+        PLL_USB.CS.Write(REFDIV: 1);
+        PLL_USB.FBDIV = 100;                    // 12 MHz to 1,200
+        PLL_USB.PWR.Update(PD: false, VCOPD: false);
+        for (int n = 0; n < 1000000 && !PLL_USB.CS.LOCK; n++) { }
+        PLL_USB.PRIM.Write(POSTDIV1: 5, POSTDIV2: 5);   // and down to 48
+        PLL_USB.PWR.POSTDIVPD = false;
+    }
+    CLOCKS.ADC_CTRL.Write(AUXSRC: 0, ENABLE: true);
+    atomic { RESETS.RESET.ADC = false; }
+    for (int n = 0; n < 100000 && !RESETS.DONE.ADC; n++) { }
+    ADC.CS.EN = true;
+    for (int n = 0; n < 100000 && !ADC.CS.READY; n++) { }
+}
+
+// The pin (26 to 29) is the converter's input and nothing else: no pull,
+// and nothing read of it as a pin.
+static void AdcPin(int pin)
+    requires 26 <= pin && pin <= 29         // the pins the converter has
+{
+    IO_BANK0.GPIO[pin].CTRL.Write(FUNCSEL: PinFunction.None);
+    AdcPad(pin);
+}
+
+static uint AdcInput(uint input) {
+    ADC.CS.Update(AINSEL: input, START_ONCE: true);
+    while (!ADC.CS.READY) { }
+    return ADC.RESULT;
+}
+
+// A pin's voltage now: 0 to 4,095.
+static uint AdcRead(int pin)
+    requires 26 <= pin && pin <= 29         // the pins the converter has
+{
+    return AdcInput((uint)(pin - 26));
+}
+
+// The chip's own temperature, in tenths of a degree Celsius. The sensor
+// is not calibrated: a chip may be several degrees off. It turns the
+// converter on if the program hasn't, as the other chips' do: without
+// its clock, or held in reset, its registers are not there to read (the
+// chip faults).
+static int AdcTemperature() {
+    if (!CLOCKS.ADC_CTRL.ENABLE || RESETS.RESET.ADC) AdcOn();
+    if (!ADC.CS.TS_EN) {
+        ADC.CS.TS_EN = true;
+        Delay(1000);
+    }
+    int uv = (int)AdcInput(4) * 806;            // a step is 806 microvolts
+    return 270 - (uv - 706000) * 10 / 1721;     // 0.706 V at 27 degrees, 1.721 mV less a degree up
+}

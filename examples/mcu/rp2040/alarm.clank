@@ -1,0 +1,45 @@
+// The alarm: an interrupt four times a second blinks the LED, and Main
+// sleeps until each second is up.
+//
+//     clanker build examples/mcu/rp2040/alarm.clank --board pico --elf alarm.elf --uf2 alarm.uf2
+//     clanker build examples/mcu/rp2040/alarm.clank --board canbed-dual --elf alarm.elf --uf2 alarm.uf2
+//
+// Nothing to wire: the LED is the board's.
+//
+// AlarmEvery asks for the interrupt IrqAlarm every so many microseconds,
+// each time counted from the one before, so the times don't drift. The
+// handler is the function marked [Interrupt(IrqAlarm)]; it calls
+// AlarmRang first, which takes the request back and sets the next time.
+//
+// `quarters` is shared by the handler and Main. The compiler sees that,
+// and reads it from memory each time Main looks. Main's look and its
+// sleep are in one `atomic` block: an alarm that rang between the two
+// would otherwise be slept through.
+//
+// After ten seconds Main returns. Finish (which runs when Main returns)
+// stores the console in flash and puts the chip in its USB mode, ready
+// for the next program with no button.
+
+const uint Quarter = 250000;        // microseconds
+
+static uint quarters;
+
+[Interrupt(IrqAlarm)]
+void OnAlarm() {
+    if (!AlarmRang()) return;
+    quarters++;
+    PinToggle(Led);
+}
+
+void Main() {
+    PinOut(Led);
+    PinSet(Led, LedLitLow);         // off
+    AlarmEvery(Quarter);
+    for (uint second = 1; second <= 10; second++) {
+        atomic {
+            while (quarters < second * 4) Wait();   // asleep between alarms
+        }
+        Print($"{second} s, {Uptime() / 1000} ms since the start\n");
+    }
+    AlarmOff();
+}

@@ -1,0 +1,71 @@
+// Erasing and writing the RP2040's flash, for what a program keeps there
+// (settings.clank): the boot ROM's routines, as the console's FlashWrite
+// uses them. While one runs flash can't be read, so they are in RAM and
+// interrupts are off.
+
+namespace Chip;
+
+// Two areas of 4 KB for the settings, below where Finish keeps the
+// console.
+const uint SettingsFlash = 0x001EE000;
+const uint SettingsArea = 4096;
+
+// The flash as the processor reads it.
+const int FlashWords = 524288;      // 2 MB: the least an RP2040 board has
+registers FLASH_WORDS at 0x10000000 {
+    uint[FlashWords] WORD at 0x000;
+}
+
+[Ram]
+static void FlashEraseRam(uint at, uint bytes) {
+    uint r = Rom(0x4649, 0, 0, 0, 0);       // 'IF': the flash's pins
+    r = Rom(0x5845, 0, 0, 0, 0);            // 'EX': out of reading mode
+    r = Rom(0x4552, at, bytes, 0x10000, 0xD8);  // 'RE': erase
+    r = Rom(0x4346, 0, 0, 0, 0);            // 'FC': forget what the cache holds
+    r = Rom(0x5843, 0, 0, 0, 0);            // 'CX': flash as memory again
+}
+
+[Ram]
+static void FlashProgramRam(uint at, uint from, uint bytes) {
+    uint r = Rom(0x4649, 0, 0, 0, 0);
+    r = Rom(0x5845, 0, 0, 0, 0);
+    r = Rom(0x5052, at, from, bytes, 0);    // 'RP': program
+    r = Rom(0x4346, 0, 0, 0, 0);            // 'FC': forget what the cache holds
+    r = Rom(0x5843, 0, 0, 0, 0);            // 'CX': flash as memory again
+}
+
+// Erases bytes of flash from the offset at: whole sectors of 4 KB.
+static bool FlashErase(uint at, uint bytes) {
+    if ((at & 4095) != 0 || (bytes & 4095) != 0) return false;
+    atomic {
+        FlashEraseRam(at, bytes);
+    }
+    return true;
+}
+
+// Writes words to flash at the offset at: whole pages of 256 bytes, which
+// were erased.
+static bool FlashProgram(uint at, in uint[] words) {
+    uint bytes = (uint)words.Length * 4;
+    if ((at & 255) != 0 || (bytes & 255) != 0) return false;
+    atomic {
+        FlashProgramRam(at, words.Address, bytes);
+    }
+    return true;
+}
+
+// Reads words of flash from the offset at. Words asked for past the end
+// of the flash come back as 0s: neither a record nor erased.
+//
+// The place is compared once, before the loop, and the compiler proves
+// every word's index from that; written with the offset inside the loop
+// it tested each word, which made a read a tenth to a fifth slower.
+static void FlashRead(uint at, ref uint[] into) {
+    int first = (int)(at >> 2);
+    int count = into.Length;
+    if (first < 0 || first > FlashWords || first + count > FlashWords) {
+        for (int i = 0; i < count; i++) into[i] = 0;
+        return;
+    }
+    for (int i = 0; i < count; i++) into[i] = FLASH_WORDS.WORD[first + i];
+}

@@ -1,0 +1,156 @@
+// UARTs on Raspberry Pi's RP2 chips (the RP2040 and the RP2350): two,
+// UART0 (the console's) and UART1.
+//
+// Each has a queue of 32 bytes each way. The registers are in the chip's
+// chip.clank; they and their bits are the Pico SDK's (hardware/regs/
+// uart.h).
+
+namespace Chip;
+
+using Core;
+
+// Whether a byte arrives with a check bit, and which.
+enum Parity : byte { None, Even, Odd }
+
+// What UartErrors reports, added up.
+const uint UartOverrun = 1;         // bytes arrived with no room left for them, and are lost
+const uint UartFraming = 2;         // a byte's stop bit was not there
+const uint UartParity = 4;          // a byte's check bit was wrong
+const uint UartBreak = 8;           // the line was held low for longer than a byte
+
+// The UART at that speed: 8 bits, no check bit, one stop bit. The divider
+// has a whole part and 64ths, worked out as the Pico SDK does.
+static void UartOn(Uart u, uint baud)
+    requires baud > 0
+{
+    u.CR = 0;
+    uint div = 8 * ClockHz / baud + 1;
+    uint whole = div >> 7;
+    uint part = (div & 0x7F) >> 1;
+    if (whole == 0) {
+        whole = 1;
+        part = 0;
+    } else if (whole >= 65535) {
+        whole = 65535;
+        part = 0;
+    }
+    u.IBRD = whole;
+    u.FBRD = part;
+    u.LCR_H.Write(WLEN: 3, FEN: true);      // this write is what makes the divider take effect
+    u.IFLS = 0;
+    u.IMSC = 0;
+    u.RSR = 0;
+    u.ICR = 0x7FF;
+    u.CR.Write(UARTEN: true, TXE: true, RXE: true);
+}
+
+// The check bit and the stop bits, 1 or 2. It waits for what is being
+// sent, and what has arrived and was not taken is lost.
+static void UartFormat(Uart u, Parity parity, int stops) {
+    UartFlush(u);
+    uint was = u.CR;
+    u.CR = 0;
+    u.LCR_H.Write(WLEN: 3, FEN: true, PEN: parity != Parity.None, EPS: parity == Parity.Even, STP2: stops == 2);
+    u.CR = was;
+}
+
+static void UartOff(Uart u) {
+    UartFlush(u);
+    u.IMSC = 0;
+    u.CR = 0;
+}
+
+// The pins it sends and receives on. The chip gives each UART a few to
+// choose from (UART1: out on GP4, 8, 20 or 24, in on GP5, 9, 21 or 25).
+static void UartPins(Uart u, int tx, int rx)
+    requires 0 <= tx && tx < Pins
+    requires 0 <= rx && rx < Pins
+{
+    PinTo(tx, PinFunction.Uart);
+    PinTo(rx, PinFunction.Uart);
+}
+
+// What it sends it receives, inside the chip, whatever its pins do: for a
+// program that tests itself. It waits for what is being sent, and what
+// has arrived and was not taken is lost.
+//
+// A receiver with no pin reads a low line, which is the start of a byte,
+// and the UART finishes a byte it has started even when it is turned off:
+// the rest of that byte would come from the loop, a stray 0xFF (measured
+// on the board at a million baud). So the UART is turned off, the byte is
+// waited out (12 bits' time), and the queues are emptied before it is
+// turned on again.
+static void UartLoop(Uart u, bool on) {
+    UartFlush(u);
+    uint was = u.CR;
+    u.CR = 0;
+    Delay(3 * (u.IBRD * 64 + u.FBRD) / (ClockHz / 1000000) + 1);
+    u.LCR_H.FEN = false;        // empties the queues
+    u.LCR_H.FEN = true;
+    u.RSR = 0;
+    u.ICR = 0x7FF;
+    u.CR = on ? was | 1 << 7 : was & ~(uint)(1 << 7);
+}
+
+// Whether there is room for a byte to send.
+static bool UartCanSend(Uart u) {
+    return !u.FR.TXFF;
+}
+
+// A byte to send: it waits for room in the queue, not for the byte to go.
+static void UartSend(Uart u, byte b) {
+    while (u.FR.TXFF) { }
+    u.DR = b;
+}
+
+static void UartSendAll(Uart u, in byte[] bytes) {
+    for (int i = 0; i < bytes.Length; i++) UartSend(u, bytes[i]);
+}
+
+// Waits until everything given to it has gone out, the last stop bit too.
+static void UartFlush(Uart u) {
+    while (u.FR.BUSY) { }
+}
+
+// A byte that has arrived, the oldest first; false when there is none.
+static bool UartTake(Uart u, out byte b) {
+    if (u.FR.RXFE) {
+        b = 0;
+        return false;
+    }
+    b = (byte)u.DR;
+    return true;
+}
+
+// What has gone wrong since the last call (UartOverrun and the others,
+// added up; 0 is nothing). A handler takes every byte, then calls this.
+// (On this chip taking the bytes is what takes the UART's request back.)
+static uint UartErrors(Uart u) {
+    uint raised = u.RIS;
+    u.ICR = raised & 0x780;
+    u.RSR = 0;
+    uint wrong = 0;
+    if ((raised & 1 << 10) != 0) wrong |= UartOverrun;
+    if ((raised & 1 << 7) != 0) wrong |= UartFraming;
+    if ((raised & 1 << 8) != 0) wrong |= UartParity;
+    if ((raised & 1 << 9) != 0) wrong |= UartBreak;
+    return wrong;
+}
+
+// The UART's interrupt line.
+static int UartIrq(Uart u) {
+    return u == UART0 ? IrqUart0 : IrqUart1;
+}
+
+// From now on bytes that arrive ask for the UART's interrupt: when four
+// are waiting, or fewer and no more came for 32 bits' time. The handler
+// calls UartTake until there is nothing, then UartErrors.
+static void UartListen(Uart u) {
+    u.ICR = 0x50;
+    u.IMSC = 0x50;
+    InterruptOn(UartIrq(u));
+}
+
+static void UartUnlisten(Uart u) {
+    u.IMSC = 0;
+}

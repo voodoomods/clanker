@@ -1,0 +1,259 @@
+// Time on an ATmega (the 328P, the 32U4): timer 1, which Boot starts counting the clock
+// divided by 8, two million a second at 16 MHz. It is 16 bits and wraps
+// every 32.768 milliseconds; a wait adds up the differences of its
+// readings, and so can be as long as it likes while it reads the counter
+// at least that often.
+//
+// The registers are the datasheet's. Run in simavr, on an Uno (ATmega328P)
+// and on a Leonardo (ATmega32U4).
+
+namespace Chip;
+
+registers TIMER1 at 0x80 {
+    byte TCCR1A at 0;
+    byte TCCR1B at 1;           // bits 2:0 the clock: 2 divided by 8; bit 3 starts again from 0 at OCR1A
+    ushort TCNT1 at 4;          // the count
+    ushort OCR1A at 8;
+    ushort OCR1B at 10;         // the alarm's
+}
+
+registers TIMERS at 0x36 {
+    byte TIFR1 at 0;            // bit 0: the count went round; bit 1: it reached OCR1A; bit 2: OCR1B. A 1 written takes one back
+}
+
+registers TIMER_ASKS at 0x6F {
+    byte TIMSK1 at 0;           // the same bits: which of them ask for an interrupt
+}
+
+const uint TicksPerMicro = ClockHz / 8 / 1000000;
+
+// The counter's rounds are counted only in a program that calls Micros
+// or Uptime: the compiler knows which program it is building (Asked).
+static void TimeOn() {
+    TIMER1.TCCR1A = 0;
+    TIMER1.TCCR1B = 2;
+    if (Asked(IrqTimer1Overflow)) TIMER_ASKS.TIMSK1 = 1;
+}
+
+// ---- the count of microseconds ----
+
+// The counter goes round every 32.768 milliseconds (at 16 MHz), and a
+// handler of the library's counts the rounds. It is in a firmware only
+// when the program calls Micros or Uptime. A program that keeps
+// interrupts off for longer than a round loses that round.
+static uint timeRounds;
+
+[Interrupt(IrqTimer1Overflow)]
+static void TimeRound() {
+    timeRounds++;
+}
+
+// The rounds and the counter, read together. A round that ended while
+// interrupts were off is not counted yet: the timer says so, and the
+// counter, read before, is then past its start.
+static uint RoundsNow(out ushort count) {
+    atomic {
+        count = TIMER1.TCNT1;
+        uint rounds = timeRounds;
+        if ((TIMERS.TIFR1 & 1) != 0 && count < 32768) rounds++;
+        return rounds;
+    }
+}
+
+// Microseconds since the chip started, wrapping every 71 minutes 35
+// seconds as a uint does: the difference of two readings is right across
+// the wrap.
+static uint Micros() {
+    NeedsHandler(IrqTimer1Overflow);
+    ushort count;
+    uint rounds = RoundsNow(out count);
+    return rounds * (65536 / TicksPerMicro) + count / TicksPerMicro;
+}
+
+// The same in 64 bits, which don't wrap (the rounds do, after four years).
+static ulong Uptime() {
+    NeedsHandler(IrqTimer1Overflow);
+    ushort count;
+    uint rounds = RoundsNow(out count);
+    return (ulong)rounds * (65536 / TicksPerMicro) + count / TicksPerMicro;
+}
+
+// The counter: half microseconds at 16 MHz, wrapping every 32.768 ms.
+static ushort Ticks() {
+    return TIMER1.TCNT1;
+}
+
+// Waits until the counter has gone ticks on from where it is: 16-bit
+// arithmetic, which wraps as the counter does.
+static void WaitTicks(ushort ticks) {
+    ushort from = TIMER1.TCNT1;
+    while ((ushort)(TIMER1.TCNT1 - from) < ticks) { }
+}
+
+// Waits us microseconds, 16 milliseconds at a time: half the counter's
+// round, so a handler that takes 16 ms more is still not a round missed.
+// Each piece is counted from where the one before ended, not from when
+// the counter is next read, so the pieces' own instructions don't add up:
+// half a second is half a second and under 30 cycles, not 12,000 more.
+//
+// [Inline]: with the time in the call (Delay(100)), a wait of up to 16 ms
+// is the two instructions that give WaitTicks its count.
+//
+// In a program with no interrupt handler nothing can take the processor
+// away, and a short wait is then counted in instructions (Spin): four
+// cycles a turn, exact, and four instructions in place. With a handler it
+// is the timer that is read, so that a handler's time is not added to the
+// wait. The compiler knows which program it is building.
+[Inline] static void Delay(uint us)
+    requires us <= 2000000000
+{
+    if (!Handled() && 1 <= us && us <= 16000) Spin((ushort)(us * (ClockHz / 4000000)));
+    else if (us <= 16000) WaitTicks((ushort)(us * TicksPerMicro));
+    else DelayLong(us);
+}
+
+static void DelayLong(uint us) {
+    ushort from = TIMER1.TCNT1;
+    while (us > 16000) {
+        while ((ushort)(TIMER1.TCNT1 - from) < 32000) { }
+        from += 32000;
+        us -= 16000;
+    }
+    ushort last = (ushort)(us * TicksPerMicro);
+    while ((ushort)(TIMER1.TCNT1 - from) < last) { }
+}
+
+[Inline] static void DelayMs(uint ms) {
+    if (!Handled() && 1 <= ms && ms <= 16) Spin((ushort)(ms * (ClockHz / 4000)));
+    else if (ms <= 16) WaitTicks((ushort)(ms * 1000 * TicksPerMicro));
+    else DelayMsLong(ms);
+}
+
+static void DelayMsLong(uint ms) {
+    ushort from = TIMER1.TCNT1;
+    while (ms > 16) {
+        while ((ushort)(TIMER1.TCNT1 - from) < 32000) { }
+        from += 32000;
+        ms -= 16;
+    }
+    ushort last = (ushort)(ms * 1000 * TicksPerMicro);
+    while ((ushort)(TIMER1.TCNT1 - from) < last) { }
+}
+
+// Asks for the interrupt IrqTimer1Compare every us microseconds (32768 at most), from now:
+// the function marked [Interrupt(IrqTimer1Compare)] handles it. The
+// counter then starts again from 0 each time, so Ticks and Delay are not
+// for a program that uses this.
+static void TickEvery(uint us)
+    requires 1 <= us && us <= 32768
+{
+    NeedsHandler(IrqTimer1Compare);
+    TIMER1.TCCR1B = 0;
+    TIMER1.OCR1A = (ushort)(us * TicksPerMicro - 1);
+    TIMER1.TCNT1 = 0;
+    TIMERS.TIFR1 = 2;
+    TIMER_ASKS.TIMSK1 = 2;
+    TIMER1.TCCR1B = 10;
+}
+
+// Nothing to take back on this chip: entering the handler does it. Here so
+// that a handler written for another chip compiles.
+static void TickSeen() { }
+
+static void TickOff() {
+    TIMER_ASKS.TIMSK1 = (byte)(Asked(IrqTimer1Overflow) ? 1 : 0);
+    TIMER1.TCCR1B = 2;
+}
+
+// ---- the alarm ----
+
+// The handler marked [Interrupt(IrqAlarm)] runs us microseconds from now
+// (AlarmIn), or every us microseconds (AlarmEvery). It calls AlarmRang
+// first and goes on only if that says yes:
+//
+//     [Interrupt(IrqAlarm)]
+//     void OnAlarm() {
+//         if (!AlarmRang()) return;
+//         ...
+//     }
+//
+// The counter is 16 bits and is not stopped or set for this (Micros and
+// Delay go on): the alarm is the counter reaching OCR1B, and a wait longer
+// than half a round is made of pieces, each one an interrupt that
+// AlarmRang answers with no. A repeating alarm is counted from the last
+// one's time, not from when its handler ran: it doesn't drift.
+//
+// Not with TickEvery, which starts the counter again from 0 each time.
+static uint alarmLeft;      // ticks still to go after the piece that is waited for
+static uint alarmEvery;     // ticks from one to the next; 0 for an alarm that comes once
+static ushort alarmAt;      // the counter's reading the piece ends at
+
+// Sets the next piece. With interrupts off.
+static void AlarmPiece() {
+    uint left = alarmLeft;
+    // Never a last piece of a few ticks: under 48000 ticks, two halves.
+    ushort piece = (ushort)(left <= 40000 ? left : left < 48000 ? left / 2 : 32000);
+    alarmLeft = left - piece;
+    alarmAt = (ushort)(alarmAt + piece);
+    TIMER1.OCR1B = alarmAt;
+    // Already there, or past (a very short wait, a handler that came
+    // late)? The counter would go a whole round first: in 8 ticks instead.
+    ushort ahead = (ushort)(alarmAt - TIMER1.TCNT1);
+    if (ahead == 0 || ahead > 49152) {
+        alarmAt = (ushort)(TIMER1.TCNT1 + 8);
+        TIMER1.OCR1B = alarmAt;
+    }
+}
+
+static void AlarmStart(uint us, bool every)
+    requires us <= 2000000000
+{
+    NeedsHandler(IrqAlarm);
+    atomic {
+        uint ticks = us * TicksPerMicro;
+        if (ticks < 8) ticks = 8;
+        TIMER_ASKS.TIMSK1 = (byte)(TIMER_ASKS.TIMSK1 & ~4);
+        alarmEvery = every ? ticks : 0;
+        alarmLeft = ticks;
+        alarmAt = TIMER1.TCNT1;
+        TIMER1.OCR1B = (ushort)(alarmAt - 1);     // a round away, while the old request is taken back
+        TIMERS.TIFR1 = 4;
+        AlarmPiece();
+        TIMER_ASKS.TIMSK1 = (byte)(TIMER_ASKS.TIMSK1 | 4);
+    }
+}
+
+static void AlarmIn(uint us)
+    requires us <= 2000000000
+{
+    AlarmStart(us, false);
+}
+
+static void AlarmEvery(uint us)
+    requires us <= 2000000000
+{
+    AlarmStart(us, true);
+}
+
+static void AlarmOff() {
+    atomic {
+        TIMER_ASKS.TIMSK1 = (byte)(TIMER_ASKS.TIMSK1 & ~4);
+        TIMERS.TIFR1 = 4;
+    }
+}
+
+// What the alarm's handler calls first: whether the time has come. (The
+// chip took the request back when it entered the handler.)
+static bool AlarmRang() {
+    if (alarmLeft != 0) {
+        AlarmPiece();
+        return false;
+    }
+    if (alarmEvery != 0) {
+        alarmLeft = alarmEvery;
+        AlarmPiece();
+    } else {
+        TIMER_ASKS.TIMSK1 = (byte)(TIMER_ASKS.TIMSK1 & ~4);
+    }
+    return true;
+}

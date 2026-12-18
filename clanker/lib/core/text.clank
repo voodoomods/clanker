@@ -1,0 +1,375 @@
+// Text: comparing it, finding things in it, reading numbers out of it, and
+// building it in an array.
+//
+// A text is bytes: an `in byte[]` parameter takes a text in quotes, a
+// `string`, or an array the program filled (a line from the console, a
+// packet). Where only part of an array is text, the functions whose names
+// end in `At` take where it starts and how many bytes it is.
+//
+// Nothing here keeps memory of its own: there is no heap. A text that is
+// built goes into an array the program gives, with the count of bytes used
+// so far beside it:
+//
+//     static byte[32] line;
+//
+//     int n = 0;
+//     Text.Add(ref line, ref n, $"temp={tenths / 10}.{tenths % 10} C");
+//     if (n < 0) { ... }          // it did not fit in the 32 bytes
+//     Uart.Write(line, 0, n);
+//
+// A firmware carries only the functions it calls.
+
+namespace Text;
+
+// ---- comparing ----
+
+// Whether two texts are the same, byte for byte.
+static bool Same(in byte[] a, in byte[] b) {
+    if (a.Length != b.Length) return false;
+    int n = a.Length < b.Length ? a.Length : b.Length;
+    for (int i = 0; i < n; i++) {
+        if (a[i] != b[i]) return false;
+    }
+    return true;
+}
+
+// Whether the `count` bytes of a from `at` are the text b.
+static bool SameAt(in byte[] a, int at, int count, in byte[] b) {
+    if (count != b.Length || at < 0 || at > a.Length - count) return false;
+    for (int i = 0; i < count; i++) {
+        if (a[at + i] != b[i]) return false;
+    }
+    return true;
+}
+
+// The same, taking a capital and its small letter as one (A to Z only).
+static bool SameNoCase(in byte[] a, in byte[] b) {
+    if (a.Length != b.Length) return false;
+    int n = a.Length < b.Length ? a.Length : b.Length;
+    for (int i = 0; i < n; i++) {
+        if (ToLower(a[i]) != ToLower(b[i])) return false;
+    }
+    return true;
+}
+
+static bool SameNoCaseAt(in byte[] a, int at, int count, in byte[] b) {
+    if (count != b.Length || at < 0 || at > a.Length - count) return false;
+    for (int i = 0; i < count; i++) {
+        if (ToLower(a[at + i]) != ToLower(b[i])) return false;
+    }
+    return true;
+}
+
+// Which comes first in the order of their bytes: -1 when a does, 1 when b
+// does, 0 when they are the same. A text comes before a longer one that
+// starts with it.
+static int Compare(in byte[] a, in byte[] b) {
+    int n = a.Length < b.Length ? a.Length : b.Length;
+    for (int i = 0; i < n; i++) {
+        if (a[i] < b[i]) return -1;
+        if (a[i] > b[i]) return 1;
+    }
+    if (a.Length < b.Length) return -1;
+    if (a.Length > b.Length) return 1;
+    return 0;
+}
+
+static bool StartsWith(in byte[] a, in byte[] start) {
+    if (start.Length > a.Length) return false;
+    int n = a.Length < start.Length ? a.Length : start.Length;
+    for (int i = 0; i < n; i++) {
+        if (a[i] != start[i]) return false;
+    }
+    return true;
+}
+
+static bool EndsWith(in byte[] a, in byte[] end) {
+    return SameAt(a, a.Length - end.Length, end.Length, end);
+}
+
+// ---- finding ----
+
+// Where the character c first is in a, or -1.
+static int IndexOf(in byte[] a, byte c) {
+    for (int i = 0; i < a.Length; i++) {
+        if (a[i] == c) return i;
+    }
+    return -1;
+}
+
+// Where c first is among the `count` bytes of a from `at`, or -1.
+static int IndexOfAt(in byte[] a, int at, int count, byte c) {
+    if (at < 0 || count < 0 || at > a.Length - count) return -1;
+    for (int i = 0; i < count; i++) {
+        if (a[at + i] == c) return at + i;
+    }
+    return -1;
+}
+
+// Where c last is in a, or -1.
+static int LastIndexOf(in byte[] a, byte c) {
+    int found = -1;
+    for (int i = 0; i < a.Length; i++) {
+        if (a[i] == c) found = i;
+    }
+    return found;
+}
+
+// Where the text b first begins in a, or -1.
+static int Find(in byte[] a, in byte[] b) {
+    return FindAt(a, 0, a.Length, b);
+}
+
+// Where b first begins among the `count` bytes of a from `at`, or -1.
+static int FindAt(in byte[] a, int at, int count, in byte[] b) {
+    if (at < 0 || count < 0 || at > a.Length - count) return -1;
+    int last = at + count - b.Length;
+    for (int i = at; i <= last; i++) {
+        if (SameAt(a, i, b.Length, b)) return i;
+    }
+    return -1;
+}
+
+static bool Contains(in byte[] a, in byte[] b) {
+    return Find(a, b) >= 0;
+}
+
+// ---- characters (ASCII's) ----
+
+static bool IsDigit(byte c) { return c >= '0' && c <= '9'; }
+static bool IsUpper(byte c) { return c >= 'A' && c <= 'Z'; }
+static bool IsLower(byte c) { return c >= 'a' && c <= 'z'; }
+static bool IsLetter(byte c) { return IsUpper(c) || IsLower(c); }
+
+// A space, a tab, or the end of a line.
+static bool IsSpace(byte c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
+static byte ToUpper(byte c) { return IsLower(c) ? (byte)(c - 32) : c; }
+static byte ToLower(byte c) { return IsUpper(c) ? (byte)(c + 32) : c; }
+
+// ---- parts of a text ----
+
+// Takes the spaces off both ends of the `count` bytes of a from `at`: at
+// and count are of what is left.
+static void Trim(in byte[] a, ref int at, ref int count) {
+    int from = at;
+    int n = count;
+    if (from < 0 || n < 0 || from > a.Length - n) {
+        count = 0;
+        return;
+    }
+    while (n > 0 && IsSpace(a[from])) {
+        from++;
+        n--;
+    }
+    while (n > 0 && IsSpace(a[from + n - 1])) n--;
+    at = from;
+    count = n;
+}
+
+// The next part of a text that `separator` divides: the first `end` bytes
+// of a are the text, `at` is where to go on from (0 to begin with), and
+// start and count are of the part found. False when there are no more.
+//
+//     int at = 0;
+//     while (Text.Next(line, n, ',', ref at, out var start, out var count)) { ... }
+//
+// "a,,b" has three parts, the middle one empty; an empty text has none.
+static bool Next(in byte[] a, int end, byte separator, ref int at, out int start, out int count) {
+    start = 0;
+    count = 0;
+    int from = at;
+    if (end > a.Length) end = a.Length;
+    if (from < 0 || from > end || end <= 0) return false;
+    if (from == end) {
+        // After a last separator there is one more part, an empty one.
+        if (a[end - 1] != separator) return false;
+        at = end + 1;
+        start = end;
+        return true;
+    }
+    int i = from;
+    while (i < end && a[i] != separator) i++;
+    start = from;
+    count = i - from;
+    at = i < end ? i + 1 : end + (a[end - 1] == separator ? 0 : 1);
+    return true;
+}
+
+// ---- numbers out of a text ----
+
+// The whole number a text spells in decimal. False, and 0, when it has
+// anything but digits (a sign in front is taken by TryParseInt), is empty,
+// or the number does not fit.
+static bool TryParseUInt(in byte[] a, out uint v) {
+    return TryParseUIntAt(a, 0, a.Length, out v);
+}
+
+static bool TryParseUIntAt(in byte[] a, int at, int count, out uint v) {
+    v = 0;
+    if (at < 0 || count <= 0 || at > a.Length - count) return false;
+    uint r = 0;
+    for (int i = 0; i < count; i++) {
+        byte c = a[at + i];
+        if (c < '0' || c > '9') return false;
+        uint digit = (uint)(c - '0');
+        if (r > (0xFFFFFFFF - digit) / 10) return false;
+        r = r * 10 + digit;
+    }
+    v = r;
+    return true;
+}
+
+// The same with a `-` or a `+` in front allowed.
+static bool TryParseInt(in byte[] a, out int v) {
+    return TryParseIntAt(a, 0, a.Length, out v);
+}
+
+static bool TryParseIntAt(in byte[] a, int at, int count, out int v) {
+    v = 0;
+    if (at < 0 || count <= 0 || at > a.Length - count) return false;
+    bool negative = a[at] == '-';
+    if (negative || a[at] == '+') {
+        at++;
+        count--;
+    }
+    uint u = 0;
+    if (!TryParseUIntAt(a, at, count, out u)) return false;
+    if (negative) {
+        if (u > 0x80000000) return false;
+        v = (int)(0 - u);
+        return true;
+    }
+    if (u > 0x7FFFFFFF) return false;
+    v = (int)u;
+    return true;
+}
+
+// The number a text spells in hexadecimal, capitals or small letters, with
+// no 0x in front: 8 digits at most.
+static bool TryParseHex(in byte[] a, out uint v) {
+    return TryParseHexAt(a, 0, a.Length, out v);
+}
+
+static bool TryParseHexAt(in byte[] a, int at, int count, out uint v) {
+    v = 0;
+    if (at < 0 || count <= 0 || count > 8 || at > a.Length - count) return false;
+    uint r = 0;
+    for (int i = 0; i < count; i++) {
+        byte c = ToUpper(a[at + i]);
+        uint digit = 0;
+        if (c >= '0' && c <= '9') digit = (uint)(c - '0');
+        else if (c >= 'A' && c <= 'F') digit = (uint)(c - 'A') + 10;
+        else return false;
+        r = (r << 4) | digit;
+    }
+    v = r;
+    return true;
+}
+
+// ---- building a text in an array ----
+//
+// Each of these puts its text after the n bytes that `to` holds already
+// and adds to n. When it does not fit, nothing is put and n becomes -1,
+// and stays -1 through the calls that follow: a run of them needs one test
+// at its end. A `$"..."` text given to Add calls the others for its values.
+
+static void Add(ref byte[] to, ref int n, in byte[] text) {
+    AddFrom(ref to, ref n, text, 0, text.Length);
+}
+
+// The `count` bytes of text from `start`.
+static void AddFrom(ref byte[] to, ref int n, in byte[] text, int start, int count) {
+    int at = n;
+    if (at < 0) return;
+    if (start < 0 || count < 0 || start > text.Length - count || at > to.Length - count) {
+        n = -1;
+        return;
+    }
+    for (int i = 0; i < count; i++) to[at + i] = text[start + i];
+    n = at + count;
+}
+
+static void AddChar(ref byte[] to, ref int n, byte c) {
+    int at = n;
+    if (at < 0) return;
+    if (at >= to.Length) {
+        n = -1;
+        return;
+    }
+    to[at] = c;
+    n = at + 1;
+}
+
+static void AddBool(ref byte[] to, ref int n, bool b) {
+    if (b) Add(ref to, ref n, "true");
+    else Add(ref to, ref n, "false");
+}
+
+static void AddUInt(ref byte[] to, ref int n, uint v) {
+    byte[10] digits;
+    int k = 10;
+    do {
+        k--;
+        digits[k] = (byte)('0' + v % 10);
+        v /= 10;
+    } while (v != 0 && k > 0);
+    AddFrom(ref to, ref n, digits, k, 10 - k);
+}
+
+static void AddInt(ref byte[] to, ref int n, int v) {
+    if (v < 0) {
+        AddChar(ref to, ref n, '-');
+        AddUInt(ref to, ref n, (uint)(-(v + 1)) + 1);
+    } else {
+        AddUInt(ref to, ref n, (uint)v);
+    }
+}
+
+// The 64-bit ones bring 64-bit division with them: several times the code
+// of the two above on a small chip.
+static void AddULong(ref byte[] to, ref int n, ulong v) {
+    AddDigits(ref to, ref n, v, false, 0, ' ');
+}
+
+static void AddLong(ref byte[] to, ref int n, long v) {
+    AddWide(ref to, ref n, v, 0, ' ');
+}
+
+// In at least `width` characters, filled from the left with `fill`:
+// AddWide(.., 7, 2, '0') adds 07, AddWide(.., -7, 5, ' ') adds "   -7". A
+// sign comes before a fill of zeros: -007.
+static void AddWide(ref byte[] to, ref int n, long v, int width, byte fill) {
+    bool negative = v < 0;
+    AddDigits(ref to, ref n, negative ? (ulong)(-(v + 1)) + 1 : (ulong)v, negative, width, fill);
+}
+
+static void AddDigits(ref byte[] to, ref int n, ulong u, bool negative, int width, byte fill) {
+    byte[20] digits;
+    int k = 20;
+    do {
+        k--;
+        digits[k] = (byte)('0' + (uint)(u % 10));
+        u /= 10;
+    } while (u != 0 && k > 0);
+    int count = 20 - k + (negative ? 1 : 0);
+    if (negative && fill == '0') AddChar(ref to, ref n, '-');
+    for (int i = count; i < width; i++) AddChar(ref to, ref n, fill);
+    if (negative && fill != '0') AddChar(ref to, ref n, '-');
+    AddFrom(ref to, ref n, digits, k, 20 - k);
+}
+
+// In hexadecimal, capitals, with at least `digits` digits: AddHex(.., 0x3C,
+// 2) adds 3C, AddHex(.., 255, 8) adds 000000FF. The 0x in front is the
+// program's to add.
+static void AddHex(ref byte[] to, ref int n, ulong v, int digits) {
+    byte[16] out16;
+    int k = 16;
+    do {
+        k--;
+        uint d = (uint)v & 15;
+        out16[k] = (byte)(d < 10 ? '0' + d : 'A' + d - 10);
+        v >>= 4;
+    } while ((v != 0 || 16 - k < digits) && k > 0);
+    AddFrom(ref to, ref n, out16, k, 16 - k);
+}

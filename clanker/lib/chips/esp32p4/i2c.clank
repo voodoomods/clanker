@@ -1,0 +1,61 @@
+// The ESP32-P4's two I2Cs: what is its own. The rest is the Espressif
+// chips' (clanker/lib/arch/espressif/i2c.clank): the P4's registers are
+// the S3's, but it hands the I2Cs their clocks and resets, and divides
+// their clocks, in HP_SYS_CLKRST. The order is ESP-IDF 6.1's (hal/i2c_ll.h
+// for the P4).
+
+namespace Chip;
+
+I2c I2C0 at 0x500C4000;
+I2c I2C1 at 0x500C5000;
+
+// The I2C's registers' clock on, its reset, and its own clock on, from the
+// crystal.
+static void I2cClocks(I2c i) {
+    atomic {
+        if (i == I2C0) {
+            HP_SYS_CLKRST.SOC_CLK_CTRL2.I2C0_APB_CLK_EN = true;
+            HP_SYS_CLKRST.HP_RST_EN1.RST_EN_I2C0 = true;
+            HP_SYS_CLKRST.HP_RST_EN1.RST_EN_I2C0 = false;
+            HP_SYS_CLKRST.PERI_CLK_CTRL10.Update(I2C0_CLK_SRC_SEL: false, I2C0_CLK_EN: true);
+        } else {
+            HP_SYS_CLKRST.SOC_CLK_CTRL2.I2C1_APB_CLK_EN = true;
+            HP_SYS_CLKRST.HP_RST_EN1.RST_EN_I2C1 = true;
+            HP_SYS_CLKRST.HP_RST_EN1.RST_EN_I2C1 = false;
+            HP_SYS_CLKRST.PERI_CLK_CTRL10.Update(I2C1_CLK_SRC_SEL: false, I2C1_CLK_EN: true);
+        }
+    }
+}
+
+// Its clock is the crystal's over this. (The divider's fraction is left
+// at 0, as ESP-IDF leaves it.)
+static void I2cDivide(I2c i, uint divider) {
+    atomic {
+        if (i == I2C0) HP_SYS_CLKRST.PERI_CLK_CTRL10.I2C0_CLK_DIV_NUM = divider - 1;
+        else HP_SYS_CLKRST.PERI_CLK_CTRL11.I2C1_CLK_DIV_NUM = divider - 1;
+    }
+}
+
+static uint I2cDivider(I2c i) {
+    if (i == I2C0) return HP_SYS_CLKRST.PERI_CLK_CTRL10.I2C0_CLK_DIV_NUM + 1;
+    return HP_SYS_CLKRST.PERI_CLK_CTRL11.I2C1_CLK_DIV_NUM + 1;
+}
+
+static void I2cOff(I2c i) {
+    atomic {
+        if (i == I2C0) HP_SYS_CLKRST.PERI_CLK_CTRL10.I2C0_CLK_EN = false;
+        else HP_SYS_CLKRST.PERI_CLK_CTRL10.I2C1_CLK_EN = false;
+    }
+}
+
+// The two pins: any two. Both only pull low, and are pulled up inside the
+// chip: that is enough for a short wire at 100,000; a longer one or a
+// faster clock wants resistors of a few kilohms to the supply.
+static void I2cPins(I2c i, int clock, int data)
+    requires 0 <= clock && clock < Pins
+    requires 0 <= data && data < Pins
+{
+    uint first = i == I2C0 ? (uint)68 : 70;     // the clock's signal; the data's follows
+    I2cPin(clock, first);
+    I2cPin(data, first + 1);
+}

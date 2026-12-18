@@ -1,0 +1,79 @@
+# ESP32-P4: Espressif's RISC-V chip with two 400 MHz cores and no radio.
+# This is for revision 3 of the chip and later (its memory map and its
+# control registers differ from the earlier ones').
+name = "ESP32-P4"
+family = "riscv"    # whose startup code, linker script and link
+
+# What LLVM is told. The processor is RV32IMAFC with the bit instructions
+# (B) and the short ones (Zcb): a float unit for `float`, none for
+# `double` (clanker/lib/rt has the routines). LLVM's `esp32p4` is the chip
+# from revision 3 on. It has the chip's loop and vector instructions too,
+# and uses neither by itself. relax: the linker shortens a call or a jump
+# to what its distance needs.
+[processor]
+llvm = "RISCV"
+triple = "riscv32-unknown-none-elf"
+cpu = "esp32p4"
+features = "+relax"
+
+# The chip's ROM loads a firmware from 0x2000 in flash into RAM and starts
+# it there (flash_at; the header's flash_mode, flash_size_speed and
+# chip_id are what ESP-IDF's boot loader for the chip has).
+#
+# code and ram: [first address, bytes] of the chip's 768 KB of RAM
+# (0x4FF0_0000 to 0x4FFC_0000) that the program's code, and its variables
+# and stack, are given. The first 256 KB are left alone: they are what the
+# chip's second cache takes when a program runs from flash, which clanker's
+# don't yet. The top is the ROM's: its stack starts at 0x4FFB_AFC0 while it
+# loads the firmware, and its own variables are above that.
+#
+# clic: the interrupts come through a CLIC, with a table of the handlers'
+# addresses; irqs: the lines the devices are routed to.
+# usb_console: the chip has a USB port of its own that can be the console.
+# own_usb: and a computer loads the firmware and restarts the chip through
+# that port (tools/espressif.py reads its console accordingly).
+#
+# runtime: the copies and fills LLVM calls for. The Xtensa ones are plain
+# LLVM IR that reads words at multiples of four only, which is right here
+# too.
+[firmware]
+runtime = "xtensa.ll"
+code = [0x4FF4_0000, 0x4_0000]
+ram = [0x4FF8_0000, 0x3_AFC0]
+clic = true
+irqs = 32
+usb_console = true
+float_unit = true       # a `float` crosses a call in a float register
+own_usb = true
+# For a program with tasks: the line whose handler changes tasks, and the
+# word that asks for its interrupt when it is written 1 (HP_SYSTEM's
+# CPU_INT_FROM_CPU_0, which the chip's tasks.clank routes to that line).
+switch_irq = 31
+switch_request = 0x500E_5010
+# The interrupt controller's word for that line (CLIC's, at 0x2080_1000, a
+# word for each of the processor's interrupts, the devices' lines from 16):
+# its bit 0 says the line is asking. SwitchAsk waits for it.
+switch_pending = 0x2080_10BC
+flash_at = 0x2000
+flash_mode = 2
+flash_size_speed = 0x4F
+chip_id = 18
+revision_from = 300
+revision_to = 399
+
+# Routines of the chip's ROM that the library calls, at the addresses
+# Espressif publishes (ESP-IDF's esp32p4.rom.ld, the same in the ROM of
+# revision 3 and the earlier ones): name = [address, what it gives ("void"
+# or "uint"), its parameters]. RomFlash...: reading, writing and erasing
+# the flash chip the ROM started from, 0 if it went well (flash.clank).
+[firmware.rom]
+RomFlashRead = [0x4FC0_0158, "uint", ["at", "into", "bytes"]]
+RomFlashWrite = [0x4FC0_0154, "uint", ["at", "from", "bytes"]]
+RomFlashEraseSector = [0x4FC0_014C, "uint", ["sector"]]
+
+# The files of every firmware for this chip, in the order they are compiled.
+# A bare name is in this folder; one with a folder is from clanker/lib.
+[library]
+files = ["chip.clank", "pins.clank", "time.clank", "uart.clank", "pwm.clank", "adc.clank", "arch/espressif/spi.clank", "spi.clank", "arch/espressif/i2c.clank", "i2c.clank", "flash.clank", "core/settings.clank", "core/print.clank", "core/text.clank", "core/json.clank", "core/queue.clank", "rt/long.clank", "rt/shift.clank",
+         "rt/fmod.clank", "rt/double.clank"]
+tasks = ["core/tasks.clank", "tasks.clank"]

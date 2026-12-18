@@ -1,0 +1,17 @@
+; What a Gui program asks of kernel32.dll besides ../kernel32.def's list:
+; the build adds these names to that list (one import library).
+LIBRARY kernel32.dll
+EXPORTS
+    GetModuleHandleW
+    ConvertThreadToFiber
+    CreateFiber
+    SwitchToFiber
+    CreateWaitableTimerExW
+    SetWaitableTimer
+    GlobalAlloc
+    GlobalLock
+    GlobalUnlock
+    GlobalFree
+    AttachConsole
+    CreateFileW
+    MultiByteToWideChar

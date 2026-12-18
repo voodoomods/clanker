@@ -1,0 +1,860 @@
+// WebSocket (RFC 6455): the server's side, on the HTTP server's
+// connections. Part of the library net.clank describes; it needs http.clank.
+//
+//     uint id = Http.Next(out Http.Method m, ref path, out int pathCount, ref body, out int bodyCount);
+//     if (id != 0 && WebSocket.Wanted(id)) {
+//         uint ws = WebSocket.Accept(id);         // 0: refused, and answered
+//     }
+//     ... Net.Poll(ms); Http.Poll(); WebSocket.Poll(); ...
+//     uint from = WebSocket.Next(ref data, out int n, out bool text);
+//     WebSocket.Send(ws, "hello", 5, true);
+//     WebSocket.Broadcast(data, n, true);         // to every one open
+//     if (WebSocket.State(ws) == WebSocket.Status.Closed) ... WebSocket.Why(ws) ...
+//
+// Two connections at once. Each keeps one message that has arrived, of up
+// to 2,048 bytes, until the program takes it; what comes after waits in
+// TCP. A message sent in pieces is put together. Pings are answered, and
+// KeepAlive pings a connection that has gone quiet and drops one that
+// doesn't answer. A frame the RFC forbids (not masked, a reserved bit or
+// type, a control frame in pieces or over 125 bytes, a piece of no
+// message), a text that isn't UTF-8 or a message too big ends the
+// connection with the RFC's code: 1002, 1007 or 1009.
+//
+// What it doesn't do: extensions (no compression), the client's side,
+// TLS (wss://).
+
+namespace WebSocket;
+
+enum Status : byte { Closed, Open, Closing }
+
+const int Conns = 2;
+const int Room = 2048;              // a message that arrives
+const uint CloseWait = 5000;        // ms for the other side's close frame after ours
+const uint EndWait = 10000;         // ms for TCP to close after both
+
+// What a connection is doing.
+const byte CFree = 0;
+const byte COpen = 1;
+const byte CClosing = 2;            // our close frame went: theirs is awaited
+const byte CEnding = 3;             // both have gone, or none will: TCP closes
+
+struct Conn {
+    public byte phase;
+    public int sock;
+    public uint id;
+    public uint code;               // how it closed: their close frame's code, or
+                                    // ours when we ended it; 1005 none given, 1006 none came
+    public uint since;              // when the phase began
+    public uint heardAt;            // when a byte last arrived
+    public bool pinged;             // KeepAlive's ping is out,
+    public uint pingAt;             // since then
+    // The frame arriving.
+    public byte[14] h;              // its head
+    public int hn;
+    public int hneed;
+    public bool inFrame;            // its head has come: its payload is coming
+    public byte op;
+    public bool fin;
+    public int left;
+    public byte[4] mask;
+    public int maskAt;
+    // The message arriving.
+    public bool msgOn;              // its first frame has come, not its last
+    public byte msgOp;              // 1 text, 2 binary
+    public int msgLen;
+    public bool ready;              // all of it: for the program
+    public byte[2048] b;
+    public byte[125] ctl;           // a control frame's payload
+    public int ctlLen;
+    // Sending.
+    public bool partOn;             // SendPart has begun a message and not ended it
+    public bool pongOwed;           // a ping came when TCP had no room for the pong: ctl holds its data
+
+    public void Start(int s, uint newId) {
+        phase = COpen;
+        sock = s;
+        id = newId;
+        code = 1006;
+        since = Net.now;
+        heardAt = Net.now;
+        pinged = false;
+        hn = 0;
+        hneed = 2;
+        inFrame = false;
+        msgOn = false;
+        msgOp = 0;
+        msgLen = 0;
+        ready = false;
+        partOn = false;
+        pongOwed = false;
+    }
+
+    // The socket is given back, at once: if TCP is open, the other side is told.
+    public void Drop() {
+        int s = sock;
+        if (s >= 0 && s < Net.TcpSockets) Net.TcpFree(s);
+        sock = -1;
+        phase = CFree;
+        ready = false;
+    }
+
+    // TCP closes after what is still to go.
+    public void End() {
+        int s = sock;
+        if (s < 0 || s >= Net.TcpSockets || Net.TcpWhy(s) != Net.TcpEnd.Not) {
+            Drop();
+            return;
+        }
+        Net.TcpClose(s);
+        phase = CEnding;
+        since = Net.now;
+        ready = false;
+    }
+
+    public bool Frame(uint first, in byte[] data, int count)
+        requires 0 <= count && count <= data.Length
+    {
+        return SendFrame(sock, first, data, count);
+    }
+
+    // A close frame: with its code, or none for 1005.
+    public void SendClose(uint why) {
+        byte[2] c;
+        Net.Put16(ref c, 0, why);
+        Frame(0x88, c, why == 1005 ? 0 : 2);
+    }
+
+    // The other side broke the protocol: our close frame says how, and TCP closes.
+    public void Fail(uint why) {
+        failed++;
+        code = why;
+        SendClose(why);
+        End();
+    }
+
+    public void Step() {
+        if (phase == CFree) return;
+        int s = sock;
+        if (s < 0 || s >= Net.TcpSockets) {
+            phase = CFree;      // never
+            return;
+        }
+        if (phase == CEnding) {
+            if (Http.Gone(s) || Net.Due(since + EndWait)) Drop();
+            return;
+        }
+        if (Net.TcpWhy(s) != Net.TcpEnd.Not) {
+            Drop();             // cut off: no close frame
+            return;
+        }
+        if (pongOwed && (phase != COpen || SendFrame(s, 0x8A, ctl, ctlLen))) pongOwed = false;
+        Pull();
+        if (phase != COpen && phase != CClosing) return;
+        if (!ready && Net.TcpEnded(s)) {
+            End();              // TCP closed with no close frame
+            return;
+        }
+        if (phase == CClosing) {
+            if (Net.Due(since + CloseWait)) End();
+            return;
+        }
+        uint keep = keepAlive;
+        if (keep == 0) return;
+        if (pinged) {
+            if (Net.Due(pingAt + keep)) Drop();
+        } else if (Net.Due(heardAt + keep)) {
+            byte[1] none;
+            if (SendFrame(s, 0x89, none, 0)) {
+                pinged = true;
+                pingAt = Net.now;
+            }
+        }
+    }
+
+    // What has arrived, frame by frame, until a message is whole.
+    public void Pull() {
+        int s = sock;
+        if (s < 0 || s >= Net.TcpSockets) return;
+        for (int turns = 0; turns < 64; turns++) {
+            // Nothing more is read while a pong waits for room: the next frame
+            // may be a control frame, and ctl holds the ping's data.
+            if (ready || pongOwed || (phase != COpen && phase != CClosing)) return;
+            if (!inFrame) {
+                int need = hneed;
+                int at = hn;
+                if (need < 2 || need > 14 || at < 0 || at > need) {
+                    Fail(1011);     // never
+                    return;
+                }
+                if (at < need) {
+                    int got = Net.TcpReceiveAt(s, ref h, at, need - at);
+                    if (got > 0) Heard();
+                    hn = at + got;
+                    if (hn < need) return;
+                }
+                if (need == 2) {
+                    if (!First()) return;
+                } else {
+                    if (!Head()) return;
+                }
+                continue;
+            }
+            int want = left;
+            int got2 = 0;
+            if (op >= 8) {
+                int at = ctlLen;
+                if (at < 0 || want < 0 || at > 125 || want > 125 - at) {
+                    Fail(1011);     // never: checked with the head
+                    return;
+                }
+                got2 = Net.TcpReceiveAt(s, ref ctl, at, want);
+                maskAt = Unmask(ref ctl, at, got2, mask, maskAt);
+                ctlLen = at + got2;
+            } else {
+                int at = msgLen;
+                if (at < 0 || want < 0 || at > Room || want > Room - at) {
+                    Fail(1009);     // never: checked with the head
+                    return;
+                }
+                got2 = Net.TcpReceiveAt(s, ref b, at, want);
+                maskAt = Unmask(ref b, at, got2, mask, maskAt);
+                msgLen = at + got2;
+            }
+            if (got2 <= 0) return;
+            Heard();
+            left -= got2;
+            if (left <= 0) Done();
+        }
+    }
+
+    void Heard() {
+        heardAt = Net.now;
+        pinged = false;
+    }
+
+    // A frame's first two bytes: what they allow, and how long its head is.
+    bool First() {
+        uint b0 = h[0];
+        uint b1 = h[1];
+        uint o = b0 & 15;
+        bool control = o >= 8;
+        if ((b0 & 0x70) != 0 ||                             // a reserved bit: no extension is agreed
+            (o > 2 && o < 8) || o > 10 ||                   // a reserved type
+            (control && ((b0 & 128) == 0 || (b1 & 127) > 125)) ||
+            (o == 0 && !msgOn) ||                           // a piece of no message
+            ((o == 1 || o == 2) && msgOn) ||                // a message inside another
+            (b1 & 128) == 0) {                              // not masked
+            Fail(1002);
+            return false;
+        }
+        uint len7 = b1 & 127;
+        hneed = 6;
+        if (len7 == 126) hneed = 8;
+        else if (len7 == 127) hneed = 14;
+        return true;
+    }
+
+    // The whole head: the length and the mask.
+    bool Head() {
+        uint b0 = h[0];
+        uint len7 = (uint)(h[1] & 127);
+        int at = 2;
+        uint n = len7;
+        if (len7 == 126) {
+            n = Net.Get16(h, 2);
+            at = 4;
+        } else if (len7 == 127) {
+            if (Net.Get32(h, 2) != 0) {
+                Fail(h[2] >= 128 ? (uint)1002 : 1009);
+                return false;
+            }
+            n = Net.Get32(h, 6);
+            at = 10;
+        }
+        for (int k = 0; k < 4; k++) mask[k] = h[at + k];
+        maskAt = 0;
+        op = (byte)(b0 & 15);
+        fin = (b0 & 128) != 0;
+        hn = 0;
+        hneed = 2;
+        if (op >= 8) {
+            ctlLen = 0;
+        } else {
+            if (op != 0) {
+                msgOn = true;
+                msgOp = op;
+                msgLen = 0;
+            }
+            if (n > (uint)(Room - msgLen)) {
+                Fail(1009);
+                return false;
+            }
+        }
+        left = (int)n;
+        inFrame = true;
+        if (left == 0) Done();
+        return true;
+    }
+
+    // A frame has all come.
+    void Done() {
+        inFrame = false;
+        if (op == 9) {
+            // A ping: the pong carries its data, now or, with no room in TCP, from Step.
+            if (phase == COpen && !SendFrame(sock, 0x8A, ctl, ctlLen)) pongOwed = true;
+            return;
+        }
+        if (op == 10) return;
+        if (op == 8) {
+            Closed();
+            return;
+        }
+        if (!fin) return;
+        msgOn = false;
+        if (msgOp == 1 && !Utf8(b, 0, msgLen)) {
+            Fail(1007);
+            return;
+        }
+        ready = true;
+        received++;
+    }
+
+    // Their close frame.
+    void Closed() {
+        int n = ctlLen;
+        uint why = 1005;
+        if (n == 1) {
+            Fail(1002);
+            return;
+        }
+        if (n >= 2) {
+            why = Net.Get16(ctl, 0);
+            if (!Sendable(why)) {
+                Fail(1002);
+                return;
+            }
+            if (!Utf8(ctl, 2, n - 2)) {
+                Fail(1007);
+                return;
+            }
+        }
+        code = why;
+        if (phase == COpen) SendClose(why);     // the answer says the same
+        End();                                  // the server closes TCP first
+    }
+}
+
+// A frame on socket s: its first byte (FIN and type), then `count` bytes
+// of `data`; or nothing, if it doesn't fit the socket's room now.
+static bool SendFrame(int s, uint first, in byte[] data, int count)
+    requires 0 <= count && count <= data.Length
+{
+    if (s < 0 || s >= Net.TcpSockets) return false;
+    byte[10] head;
+    int n = 2;
+    head[0] = (byte)first;
+    if (count < 126) {
+        head[1] = (byte)count;
+    } else if (count < 65536) {
+        head[1] = 126;
+        Net.Put16(ref head, 2, (uint)count);
+        n = 4;
+    } else {
+        head[1] = 127;
+        Net.Put32(ref head, 2, 0);
+        Net.Put32(ref head, 6, (uint)count);
+        n = 10;
+    }
+    if (count > Net.TcpSendRoom(s) - n) return false;
+    Net.TcpSendMore(s, head, n);
+    Net.TcpSend(s, data, count);
+    return true;
+}
+
+// The mask over x[at ..], `count` bytes, from the mask's byte `from`: where
+// the next byte takes it up. The mask is turned once so that its first
+// byte falls on x[at], then four bytes a turn, the bounds tested once (it
+// was a byte a turn with two tests and a mask index each).
+static int Unmask(ref byte[] x, int at, int count, in byte[] mask, int from) {
+    int next = (from + count) & 3;
+    if (mask.Length < 4 || at < 0 || count <= 0 || at >= x.Length) return next;
+    int n = count;
+    if (n > x.Length - at) n = x.Length - at;
+    // The mask turned so that its byte for x[at] comes first: then the
+    // loop takes m[k & 3], and the prover sees every index in bounds.
+    byte[4] m;
+    int r = from & 3;
+    for (int j = 0; j < 4; j++) m[j] = mask[(r + j) & 3];
+    UnmaskRun(ref x, at, n, m);
+    return next;
+}
+
+// x[at .. at + n] XORed with m, from its byte 0.
+static void UnmaskRun(ref byte[] x, int at, int n, in byte[4] m)
+    requires 0 <= at && at <= x.Length && 0 <= n && n <= x.Length && at + n <= x.Length
+{
+    for (int k = 0; k < n; k++) x[at + k] = (byte)(x[at + k] ^ m[k & 3]);
+}
+
+static Conn[2] conns;
+static uint lastId;
+static uint keepAlive;              // ms; 0: no pings
+static uint accepted;
+static uint refused;
+static uint received;               // messages
+static uint failed;                 // connections ended for breaking the protocol
+
+// Whether HTTP request `id` asks to become a WebSocket: a GET with
+// "Upgrade: websocket" and "Connection: Upgrade".
+static bool Wanted(uint id) {
+    if (Http.RequestMethod(id) != Http.Method.Get) return false;
+    byte[128] v;
+    int n = Http.Header(id, "upgrade", ref v);
+    if (n < 0 || !HasToken(v, n, "websocket")) return false;
+    n = Http.Header(id, "connection", ref v);
+    return n >= 0 && HasToken(v, n, "upgrade");
+}
+
+static uint Accept(uint id) {
+    return AcceptWith(id, "");
+}
+
+// Makes HTTP request `id` a WebSocket: its id, which the other calls take,
+// or 0 if it was refused. A refusal is answered: 400 a request that isn't a
+// WebSocket's, 426 one of another version, 503 when both connections are
+// in use and neither is closing. `protocol`: the one of the request's
+// Sec-WebSocket-Protocol the program speaks, said back to the client; ""
+// for none. (The request's fields, Origin among them, are Http.Header's to
+// read before.)
+static uint AcceptWith(uint id, in byte[] protocol) {
+    if (!Wanted(id)) {
+        refused++;
+        Http.Reply(id, 400, "", "", 0);
+        return 0;
+    }
+    byte[64] v;
+    int n = Http.Header(id, "sec-websocket-version", ref v);
+    if (n != 2 || v[0] != 49 || v[1] != 51) {
+        refused++;
+        Http.ReplyWith(id, 426, "", "Sec-WebSocket-Version: 13\r\n", "", 0);
+        return 0;
+    }
+    // The key, and the RFC's own text after it: their SHA-1 says the
+    // server read the request.
+    byte[64] key;
+    n = Http.Header(id, "sec-websocket-key", ref key);
+    if (n != 24 || !KeyGood(key)) {
+        refused++;
+        Http.Reply(id, 400, "", "", 0);
+        return 0;
+    }
+    int c = -1;
+    for (int i = 0; i < Conns; i++) {
+        if (conns[i].phase == CFree) c = i;
+    }
+    if (c < 0) c = MakeRoom();
+    if (c < 0) {
+        refused++;
+        Http.Reply(id, 503, "", "", 0);
+        return 0;
+    }
+    if (Http.PutFrom(ref key, 24, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11", 0, 36) != 60) return 0;
+    byte[20] digest;
+    Sha1(key, 60, ref digest);
+    byte[28] said;
+    Base64(digest, 20, ref said);
+
+    byte[256] answer;
+    int at = Http.Put(ref answer, 0, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n");
+    at = Http.Put(ref answer, at, "Connection: Upgrade\r\nSec-WebSocket-Accept: ");
+    at = Http.PutFrom(ref answer, at, said, 0, 28);
+    at = Http.Put(ref answer, at, "\r\n");
+    if (Net.TextLength(protocol) > 0) {
+        at = Http.Put(ref answer, at, "Sec-WebSocket-Protocol: ");
+        at = Http.Put(ref answer, at, protocol);
+        at = Http.Put(ref answer, at, "\r\n");
+    }
+    at = Http.Put(ref answer, at, "\r\n");
+    if (at < 0) {
+        refused++;
+        Http.Reply(id, 500, "", "", 0);     // a protocol's name too long
+        return 0;
+    }
+    int s = Http.Take(id);
+    if (s < 0 || s >= Net.TcpSockets) return 0;
+    Net.TcpSend(s, answer, at);         // the socket has sent nothing: there is room
+    lastId++;
+    if (lastId == 0) lastId = 1;
+    conns[c].Start(s, lastId);
+    accepted++;
+    return lastId;
+}
+
+// No connection is free: one whose close is over but whose TCP is still
+// closing makes room, as HTTP's slots do. First one whose frames and FIN
+// have all arrived, and which waits for the other side's FIN: it is let go
+// without a word. Then the oldest whose frames have all arrived: it is cut.
+// -1: none can.
+static int MakeRoom() {
+    int pick = -1;
+    uint longest = 0;
+    for (int i = 0; i < Conns; i++) {
+        int s = conns[i].sock;
+        if (conns[i].phase != CEnding || s < 0 || s >= Net.TcpSockets) continue;
+        if (Net.TcpState(s) == Net.StFinWait2) {
+            Net.TcpForget(s);
+            conns[i].sock = -1;
+            conns[i].phase = CFree;
+            return i;
+        }
+        uint waited = Net.now - conns[i].since;
+        if (Net.TcpUnacked(s) == 0 && (pick < 0 || waited > longest)) {
+            pick = i;
+            longest = waited;
+        }
+    }
+    if (pick >= 0) conns[pick].Drop();
+    return pick;
+}
+
+static int Find(uint id) {
+    if (id == 0) return -1;
+    for (int i = 0; i < Conns; i++) {
+        if (conns[i].id == id && conns[i].phase != CFree) return i;
+    }
+    return -1;
+}
+
+static Status State(uint id) {
+    int i = Find(id);
+    if (i < 0) return Status.Closed;
+    byte p = conns[i].phase;
+    if (p == COpen) return Status.Open;
+    if (p == CClosing) return Status.Closing;
+    return Status.Closed;
+}
+
+// How connection `id` closed: the code of the other side's close frame
+// (1000 a normal close, 1001 going away, ...), 1005 if it gave none, 1006
+// if none came (the connection dropped); or the code this side ended it
+// with: 1002, 1007, 1009. 0: not known any more, or not closed yet.
+static uint Why(uint id) {
+    if (id == 0) return 0;
+    for (int i = 0; i < Conns; i++) {
+        if (conns[i].id == id) return State(id) != Status.Closed ? 0 : conns[i].code;
+    }
+    return 0;
+}
+
+// A message from connection `id`, if one has come: copied into `data` as
+// far as it fits, with a zero after it if there is room.
+static bool Receive(uint id, ref byte[] data, out int count, out bool text) {
+    count = 0;
+    text = false;
+    int i = Find(id);
+    if (i < 0) return false;
+    return Take(i, ref data, out count, out text);
+}
+
+// A message from any connection, the first that has one: its connection's
+// id, or 0 if none has.
+static uint Next(ref byte[] data, out int count, out bool text) {
+    count = 0;
+    text = false;
+    for (int i = 0; i < Conns; i++) {
+        if (conns[i].phase != CFree && conns[i].ready) {
+            uint from = conns[i].id;
+            Take(i, ref data, out count, out text);
+            return from;
+        }
+    }
+    return 0;
+}
+
+static bool Take(int i, ref byte[] data, out int count, out bool text) {
+    count = 0;
+    text = false;
+    if (i < 0 || i >= Conns || !conns[i].ready) return false;
+    int n = conns[i].msgLen;
+    if (n > data.Length) n = data.Length;
+    if (n < 0 || n > Room) n = 0;
+    Net.Copy(ref data, 0, conns[i].b, 0, n);
+    if (n < data.Length) data[n] = 0;
+    count = n;
+    text = conns[i].msgOp == 1;
+    conns[i].ready = false;
+    conns[i].msgLen = 0;
+    conns[i].msgOp = 0;
+    conns[i].Pull();        // the next message, if one waits: a loop of Receive takes them all
+    return true;
+}
+
+// Sends a message, `text` (UTF-8, which isn't checked) or binary. False:
+// the connection isn't open, SendPart's message isn't ended, or the socket
+// hasn't room for it now (SendRoom says how much it has).
+static bool Send(uint id, in byte[] data, int count, bool text)
+    requires 0 <= count && count <= data.Length
+{
+    int i = Find(id);
+    if (i < 0 || conns[i].phase != COpen || conns[i].partOn) return false;
+    return conns[i].Frame(text ? (uint)0x81 : 0x82, data, count);
+}
+
+// A piece of a message longer than the socket's room: the first piece
+// says text or binary; `last` ends the message. False as for Send.
+static bool SendPart(uint id, in byte[] data, int count, bool text, bool last)
+    requires 0 <= count && count <= data.Length
+{
+    int i = Find(id);
+    if (i < 0 || conns[i].phase != COpen) return false;
+    uint first = 0;
+    if (!conns[i].partOn) first = text ? (uint)1 : 2;
+    if (last) first |= 0x80;
+    if (!conns[i].Frame(first, data, count)) return false;
+    conns[i].partOn = !last;
+    return true;
+}
+
+// The longest message Send takes now: -1 if the connection isn't open.
+static int SendRoom(uint id) {
+    int i = Find(id);
+    if (i < 0 || conns[i].phase != COpen) return -1;
+    int s = conns[i].sock;
+    if (s < 0 || s >= Net.TcpSockets) return -1;
+    int n = Net.TcpSendRoom(s) - 4;
+    return n < 0 ? 0 : n;
+}
+
+// Sends a message to every open connection: to how many.
+static int Broadcast(in byte[] data, int count, bool text)
+    requires 0 <= count && count <= data.Length
+{
+    int sent = 0;
+    for (int i = 0; i < Conns; i++) {
+        if (conns[i].phase == COpen && !conns[i].partOn && conns[i].Frame(text ? (uint)0x81 : 0x82, data, count)) sent++;
+    }
+    return sent;
+}
+
+static bool Ping(uint id) {
+    int i = Find(id);
+    if (i < 0 || conns[i].phase != COpen) return false;
+    byte[1] none;
+    return conns[i].Frame(0x89, none, 0);
+}
+
+// Closes connection `id` with `code` (1000 a normal close, 1001 going
+// away, 3000 to 4999 the program's own): the other side answers, and TCP
+// closes. A code that may not be sent becomes 1000.
+static void Close(uint id, uint code) {
+    int i = Find(id);
+    if (i < 0 || conns[i].phase != COpen) return;
+    if (!Sendable(code)) code = 1000;
+    conns[i].SendClose(code);
+    conns[i].phase = CClosing;
+    conns[i].since = Net.now;
+}
+
+// Pings a connection quiet for `seconds`, and drops it if the ping isn't
+// answered in as long again. 0: never.
+static void KeepAlive(uint seconds) {
+    // At most 2,000,000 s: Net.Due takes a time 2^31 ms or more ahead for past.
+    keepAlive = seconds > 2000000 ? 2000000000 : seconds * 1000;
+}
+
+// Everything that happens with time or with what arrived: call it after
+// Http.Poll.
+static void Poll() {
+    for (int i = 0; i < Conns; i++) conns[i].Step();
+}
+
+// A close code a frame may carry.
+static bool Sendable(uint code) {
+    return (code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1014) || (code >= 3000 && code <= 4999);
+}
+
+// Whether x[at ..], `count` bytes, is UTF-8: no byte that can't be one,
+// no sequence too long for its character, no surrogate, nothing past U+10FFFF.
+static bool Utf8(in byte[] x, int at, int count) {
+    if (at < 0 || count < 0 || at > x.Length - count) return false;
+    int i = at;
+    int end = at + count;
+    while (i < end) {
+        int c = x[i];
+        if (c < 128) {
+            i++;
+            continue;
+        }
+        int n = 0;
+        int lo = 0x80;
+        int hi = 0xBF;
+        if (c >= 0xC2 && c <= 0xDF) {
+            n = 1;
+        } else if (c == 0xE0) {
+            n = 2;
+            lo = 0xA0;
+        } else if ((c >= 0xE1 && c <= 0xEC) || c == 0xEE || c == 0xEF) {
+            n = 2;
+        } else if (c == 0xED) {
+            n = 2;
+            hi = 0x9F;
+        } else if (c == 0xF0) {
+            n = 3;
+            lo = 0x90;
+        } else if (c >= 0xF1 && c <= 0xF3) {
+            n = 3;
+        } else if (c == 0xF4) {
+            n = 3;
+            hi = 0x8F;
+        } else {
+            return false;
+        }
+        if (n > end - i - 1) return false;
+        int d = x[i + 1];
+        if (d < lo || d > hi) return false;
+        for (int k = 2; k <= n; k++) {
+            int e = x[i + k];
+            if (e < 0x80 || e > 0xBF) return false;
+        }
+        i += n + 1;
+    }
+    return true;
+}
+
+// Whether a field's value v[0 .. n], a list split by commas, holds `token`
+// (any capitals).
+static bool HasToken(in byte[] v, int n, in byte[] token) {
+    int t = Net.TextLength(token);
+    if (n > v.Length) n = v.Length;
+    int i = 0;
+    while (i < n) {
+        while (i < n && (v[i] == 32 || v[i] == 9 || v[i] == 44)) i++;
+        int start = i;
+        while (i < n && v[i] != 44) i++;
+        int stop = i;
+        while (stop > start && (v[stop - 1] == 32 || v[stop - 1] == 9)) stop--;
+        if (stop - start == t) {
+            bool same = true;
+            for (int k = 0; k < t && same; k++) {
+                if (Net.Small(v[start + k]) != Net.Small(token[k])) same = false;
+            }
+            if (same) return true;
+        }
+    }
+    return false;
+}
+
+// A key is 16 bytes in base64: 22 letters of it and "==".
+static bool KeyGood(in byte[] key) {
+    if (key.Length < 24) return false;
+    for (int k = 0; k < 22; k++) {
+        if (Letter64(key[k]) < 0) return false;
+    }
+    return key[22] == 61 && key[23] == 61 && (Letter64(key[21]) & 15) == 0;
+}
+
+static int Letter64(byte c) {
+    if (c >= 65 && c <= 90) return c - 65;
+    if (c >= 97 && c <= 122) return c - 71;
+    if (c >= 48 && c <= 57) return c + 4;
+    if (c == 43) return 62;
+    if (c == 47) return 63;
+    return -1;
+}
+
+static byte Base64Letter(uint v) {
+    v &= 63;
+    if (v < 26) return (byte)(65 + v);
+    if (v < 52) return (byte)(71 + v);
+    if (v < 62) return (byte)(v - 4);
+    return v == 62 ? (byte)43 : (byte)47;
+}
+
+// from[0 .. count] in base64 into `to`: its length.
+static int Base64(in byte[] from, int count, ref byte[] to) {
+    if (count < 0 || count > from.Length) return 0;
+    int o = 0;
+    for (int i = 0; i < count; i += 3) {
+        if (o > to.Length - 4) return o;
+        uint v = (uint)from[i] << 16;
+        if (i + 1 < count) v |= (uint)from[i + 1] << 8;
+        if (i + 2 < count) v |= from[i + 2];
+        to[o] = Base64Letter(v >> 18);
+        to[o + 1] = Base64Letter(v >> 12);
+        to[o + 2] = i + 1 < count ? Base64Letter(v >> 6) : (byte)61;
+        to[o + 3] = i + 2 < count ? Base64Letter(v) : (byte)61;
+        o += 4;
+    }
+    return o;
+}
+
+// SHA-1 of data[0 .. count] into digest[0 .. 20]. Here only to answer the
+// handshake, as the RFC asks: SHA-1 is not safe for anything secret.
+static void Sha1(in byte[] data, int count, ref byte[] digest) {
+    if (count < 0 || count > data.Length || digest.Length < 20) return;
+    uint h0 = 0x67452301;
+    uint h1 = 0xEFCDAB89;
+    uint h2 = 0x98BADCFE;
+    uint h3 = 0x10325476;
+    uint h4 = 0xC3D2E1F0;
+    uint[80] w;
+    byte[64] block;
+    int blocks = (count + 8) / 64 + 1;
+    for (int blk = 0; blk < blocks; blk++) {
+        for (int k = 0; k < 64; k++) {
+            int at = blk * 64 + k;
+            byte v = 0;
+            if (at < count) v = data[at];
+            else if (at == count) v = 0x80;
+            block[k] = v;
+        }
+        if (blk == blocks - 1) {
+            ulong bits = (ulong)count * 8;
+            Net.Put32(ref block, 56, (uint)(bits >> 32));
+            Net.Put32(ref block, 60, (uint)bits);
+        }
+        for (int t = 0; t < 16; t++) w[t] = Net.Get32(block, t * 4);
+        for (int t = 16; t < 80; t++) {
+            uint x = w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16];
+            w[t] = x << 1 | x >> 31;
+        }
+        uint a = h0;
+        uint b = h1;
+        uint c = h2;
+        uint d = h3;
+        uint e = h4;
+        for (int t = 0; t < 80; t++) {
+            uint f = 0;
+            uint k = 0;
+            if (t < 20) {
+                f = (b & c) | (~b & d);
+                k = 0x5A827999;
+            } else if (t < 40) {
+                f = b ^ c ^ d;
+                k = 0x6ED9EBA1;
+            } else if (t < 60) {
+                f = (b & c) | (b & d) | (c & d);
+                k = 0x8F1BBCDC;
+            } else {
+                f = b ^ c ^ d;
+                k = 0xCA62C1D6;
+            }
+            uint next = (a << 5 | a >> 27) + f + e + k + w[t];
+            e = d;
+            d = c;
+            c = b << 30 | b >> 2;
+            b = a;
+            a = next;
+        }
+        h0 += a;
+        h1 += b;
+        h2 += c;
+        h3 += d;
+        h4 += e;
+    }
+    Net.Put32(ref digest, 0, h0);
+    Net.Put32(ref digest, 4, h1);
+    Net.Put32(ref digest, 8, h2);
+    Net.Put32(ref digest, 12, h3);
+    Net.Put32(ref digest, 16, h4);
+}

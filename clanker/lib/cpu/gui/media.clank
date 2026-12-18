@@ -1,0 +1,808 @@
+// The faces of the media widgets: grooves and thumbs, knobs, segment
+// digits, dot-matrix text, spectrum bars, a trace, meters, the transport's
+// symbols, and the frame of a skinned window.
+
+using GuiIn;
+using Gui;
+
+namespace GuiIn;
+
+// sin of a quarter turn in 64 steps, in 1/65536.
+const int[65] SinQ = {0, 1608, 3216, 4821, 6424, 8022, 9616, 11204, 12785, 14359, 15924, 17479, 19024, 20557,
+    22078, 23586, 25080, 26558, 28020, 29466, 30893, 32303, 33692, 35062, 36410, 37736, 39040, 40320, 41576,
+    42806, 44011, 45190, 46341, 47464, 48559, 49624, 50660, 51665, 52639, 53581, 54491, 55368, 56212, 57022,
+    57798, 58538, 59244, 59914, 60547, 61145, 61705, 62228, 62714, 63162, 63572, 63944, 64277, 64571, 64827,
+    65043, 65220, 65358, 65457, 65516, 65536};
+
+// sin and cos of angle a, in 1/256 of a turn, in 1/65536.
+static int Sin(int a) {
+    a = ((a % 256) + 256) % 256;
+    if (a <= 64) return SinQ[a];
+    if (a <= 128) return SinQ[128 - a];
+    if (a <= 192) return -SinQ[a - 128];
+    return -SinQ[256 - a];
+}
+
+static int Cos(int a) { return Sin(a + 64); }
+
+// ---- grooves ----
+
+// A slider's groove, its lit part, and its thumb. vertical: up is more.
+static void Groove(int x, int y, int w, int h, int v, int lo, int hi, bool vertical, int st) {
+    int t = Max(4, Pt(6));
+    int frac = hi > lo ? (int)(((long)v - (long)lo) * 1000L / ((long)hi - (long)lo)) : 0;
+    int gx = vertical ? x + (w - t) / 2 : x;
+    int gy = vertical ? y : y + (h - t) / 2;
+    int gw = vertical ? t : w;
+    int gh = vertical ? h : t;
+    Well(gx, gy, gw, gh, t / 2, true);
+    // the lit part
+    int lit = vertical ? gh * frac / 1000 : gw * frac / 1000;
+    if (lit > 0 && !look.classic) {
+        int i = Max(1, t / 4);
+        if (vertical) Rounded(gx + i, gy + gh - lit, gw - 2 * i, lit, (gw - 2 * i) / 2);
+        else Rounded(gx, gy + i, lit, gh - 2 * i, (gh - 2 * i) / 2);
+        ShapeGlow(Pt(4), look.lit, 70);
+        Solid(look.lit);
+        pAlpha = (st & Disabled) != 0 ? 90 : 230;
+        ShapeFill(0);
+    }
+    // the thumb
+    int tw = vertical ? Pt(24) : Pt(14);
+    int th = vertical ? Pt(14) : Pt(24);
+    int cx = vertical ? x + w / 2 : x + gw * frac / 1000;
+    int cy = vertical ? y + gh - gh * frac / 1000 : y + h / 2;
+    Thumb(cx - tw / 2, cy - th / 2, tw, th, StateOfUse(st), vertical);
+    if ((st & Focused) != 0) FocusRing(cx - tw / 2, cy - th / 2, tw, th, Pt(3));
+}
+
+// A slider's thumb: a block of metal with grip lines across it.
+static void Thumb(int x, int y, int w, int h, int state, bool vertical) {
+    int m = Pt(4);
+    uint key = Key2(Key2(0x7B0Bu, state), vertical ? 1 : 0);
+    if (!FaceBegin(key, x, y, w, h, m)) return;
+    x = fx;
+    y = fy;
+    int r = look.classic ? 0 : Pt(3);
+    if (look.classic) {
+        Solid(look.button);
+        FillRect(x, y, w, h);
+        ClassicBevel(x, y, w, h, true, true);
+        FaceEnd();
+        return;
+    }
+    uint top = state == StHover ? Shade(look.button, 40) : look.button;
+    uint bottom = state == StHover ? Shade(look.buttonLow, 30) : look.buttonLow;
+    if (state == StDown) {
+        top = Shade(top, -20);
+        bottom = Shade(bottom, -20);
+    }
+    Rounded(x, y, w, h, r);
+    ShapeShadow(0, Pt(1), Pt(3), look.shadow, 150);
+    Gradient(x, y, top, x, y + h, bottom);
+    pBrush = look.brush / 2;
+    pSeed = 41u;
+    ShapeFill(0);
+    ShapeBevel(Max(1, Pt(1)) * 256 * 3 / 2, look.hi, look.hiA + 40, look.lo, look.loA);
+    ShapeLine(0, 256, look.lo, 140);
+    // grip lines
+    for (int k = -1; k <= 1; k++) {
+        if (vertical) {
+            int ly = y + h / 2 + k * Pt(3);
+            Box(x + Pt(4), ly, w - Pt(8), 1, look.lo, 120);
+            Box(x + Pt(4), ly + 1, w - Pt(8), 1, look.hi, 90);
+        } else {
+            int lx = x + w / 2 + k * Pt(3);
+            Box(lx, y + Pt(4), 1, h - Pt(8), look.lo, 120);
+            Box(lx + 1, y + Pt(4), 1, h - Pt(8), look.hi, 90);
+        }
+    }
+    FaceEnd();
+}
+
+// ---- knobs ----
+
+// A knob of diameter d around (cx, cy), turned to frac of 1000, with a ring
+// of lamps around it that light up to its value.
+static void KnobFace(int cx, int cy, int d, int frac, int state) {
+    int m = Pt(8);
+    // the body, kept in the store
+    if (FaceBegin(Key2(0x4B0Bu, state == StOff ? 1 : 0), cx - d / 2, cy - d / 2, d, d, m)) {
+        int x = fx;
+        int y = fy;
+        int r = d * 128;
+        int ccx = x * 256 + r;
+        int ccy = y * 256 + r;
+        if (look.classic) {
+            CircleSub(ccx, ccy, r);
+            Solid(look.button);
+            ShapeFill(0);
+            ShapeBevel(Pt(2) * 256, 0xFFFFFFFFu, 255, 0xFF404040u, 255);
+            ShapeLine(0, 256, 0xFF000000u, 255);
+        } else {
+            // a skirt, and the cap on it
+            CircleSub(ccx, ccy, r);
+            ShapeShadow(Pt(1), Pt(3), Pt(5), look.shadow, 170);
+            Gradient(x, y, Shade(look.buttonLow, -20), x + d, y + d, Shade(look.buttonLow, -110));
+            ShapeFill(0);
+            ShapeBevel(Pt(2) * 256, look.hi, look.hiA, look.lo, look.loA);
+            int cr = r * 78 / 100;
+            CircleSub(ccx, ccy, cr);
+            ShapeShadow(0, Pt(1), Pt(2), look.shadow, 140);
+            Gradient(x, y, Shade(look.button, 70), x + d, y + d, Shade(look.buttonLow, -40));
+            ShapeFill(0);
+            // brushed in rings: lines of light and shade round the centre
+            for (int k = 1; k < 14; k++) {
+                int rr = cr * k / 14;
+                CircleSub(ccx, ccy, rr);
+                int a = Hash(k, 9, 3u) % 40;
+                ShapeLine(0, 128, (k & 1) != 0 ? look.hi : look.lo, a);
+            }
+            CircleSub(ccx, ccy, cr);
+            ShapeBevel(Pt(2) * 256, look.hi, look.hiA + 50, look.lo, look.loA);
+            ShapeLine(0, 192, look.lo, 120);
+        }
+        FaceEnd();
+    }
+    if (!paint) return;
+    // the pointer: from -135 to +135 degrees, 0 straight up
+    int ang = -96 + frac * 192 / 1000;          // 1/256 of a turn; 0 up
+    int a = ang - 64;                           // 0 along +x
+    int r0 = d * 256 * 18 / 100;
+    int r1 = d * 256 * 34 / 100;
+    int x0 = cx * 256 + (int)((long)Cos(a) * (long)r0 / 65536L);
+    int y0 = cy * 256 + (int)((long)Sin(a) * (long)r0 / 65536L);
+    int x1 = cx * 256 + (int)((long)Cos(a) * (long)r1 / 65536L);
+    int y1 = cy * 256 + (int)((long)Sin(a) * (long)r1 / 65536L);
+    uint pc = look.classic ? 0xFF000000u : look.lit;
+    if (!look.classic) {
+        Solid(pc);
+        pAlpha = 60;
+        Stroke(x0, y0, x1, y1, Pt(5) * 256, true);
+    }
+    Solid(pc);
+    Stroke(x0, y0, x1, y1, Max(256, Pt(2) * 256), true);
+    // the ring of lamps
+    int n = 11;
+    int rr = d * 256 / 2 + Pt(6) * 256 / 2 + Pt(2) * 256;
+    for (int i = 0; i < n; i++) {
+        int b = -96 + i * 192 / (n - 1) - 64;
+        int lx = cx * 256 + (int)((long)Cos(b) * (long)rr / 65536L);
+        int ly = cy * 256 + (int)((long)Sin(b) * (long)rr / 65536L);
+        bool on = i * 1000 <= frac * (n - 1) + 1 && frac > 0;
+        int dr = Max(192, Pt(2) * 256 * 3 / 4);
+        CircleSub(lx, ly, dr);
+        if (on && !look.classic) ShapeGlow(Pt(3), look.lit, 90);
+        Solid(on ? (look.classic ? 0xFF000000u : look.lit) : (look.classic ? 0xFF808080u : look.unlit));
+        ShapeFill(0);
+    }
+}
+
+// ---- segment digits ----
+
+// The segments of a character, as bits a (top) b c d e f g (middle) = 1 .. 64.
+static int Segments(int c) {
+    if (c >= '0' && c <= '9') {
+        int d = c - '0';
+        if (d == 0) return 63;
+        if (d == 1) return 6;
+        if (d == 2) return 91;
+        if (d == 3) return 79;
+        if (d == 4) return 102;
+        if (d == 5) return 109;
+        if (d == 6) return 125;
+        if (d == 7) return 7;
+        if (d == 8) return 127;
+        return 111;
+    }
+    if (c == '-') return 64;
+    if (c == '_') return 8;
+    if (c == 'A' || c == 'a') return 119;
+    if (c == 'B' || c == 'b') return 124;
+    if (c == 'C') return 57;
+    if (c == 'c') return 88;
+    if (c == 'D' || c == 'd') return 94;
+    if (c == 'E' || c == 'e') return 121;
+    if (c == 'F' || c == 'f') return 113;
+    if (c == 'H' || c == 'h') return 118;
+    if (c == 'L' || c == 'l') return 56;
+    if (c == 'O' || c == 'o') return 92;
+    if (c == 'P' || c == 'p') return 115;
+    if (c == 'R' || c == 'r') return 80;
+    if (c == 'T' || c == 't') return 120;
+    if (c == 'U' || c == 'u') return 62;
+    return 0;
+}
+
+// One segment, k (0 a .. 6 g), of a cell w x h at (x, y) sub, t thick, slanted.
+static void SegmentPath(int k, int x, int y, int w, int h, int t, int grow) {
+    int hh = h / 2;
+    int g = t / 8;                              // the gap between segments
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+    bool across = k == 0 || k == 3 || k == 6;
+    if (k == 0) { x0 = 0; y0 = 0; x1 = w; y1 = 0; }
+    else if (k == 1) { x0 = w; y0 = 0; x1 = w; y1 = hh; }
+    else if (k == 2) { x0 = w; y0 = hh; x1 = w; y1 = h; }
+    else if (k == 3) { x0 = 0; y0 = h; x1 = w; y1 = h; }
+    else if (k == 4) { x0 = 0; y0 = hh; x1 = 0; y1 = h; }
+    else if (k == 5) { x0 = 0; y0 = 0; x1 = 0; y1 = hh; }
+    else { x0 = 0; y0 = hh; x1 = w; y1 = hh; }
+    int s = t / 2 + grow;
+    // a long hexagon from (x0, y0) to (x1, y1), its ends pointed
+    int ax = 0;
+    int ay = 0;
+    int bx = 0;
+    int by = 0;
+    if (across) {
+        ax = x0 + t / 2 + g; ay = y0;
+        bx = x1 - t / 2 - g; by = y1;
+        HexPath(x, y, h, ax, ay, bx, by, s, true);
+    } else {
+        ax = x0; ay = y0 + t / 2 + g;
+        bx = x1; by = y1 - t / 2 - g;
+        HexPath(x, y, h, ax, ay, bx, by, s, false);
+    }
+}
+
+// The hexagon, with x leaning right as it goes up (italic digits).
+static void HexPath(int x, int y, int h, int ax, int ay, int bx, int by, int s, bool across) {
+    int lean = 10;                              // 1/100 of the height
+    if (across) {
+        SlantMove(x, y, h, lean, ax - s, ay);
+        SlantLine(x, y, h, lean, ax, ay - s);
+        SlantLine(x, y, h, lean, bx, by - s);
+        SlantLine(x, y, h, lean, bx + s, by);
+        SlantLine(x, y, h, lean, bx, by + s);
+        SlantLine(x, y, h, lean, ax, ay + s);
+    } else {
+        SlantMove(x, y, h, lean, ax, ay - s);
+        SlantLine(x, y, h, lean, ax + s, ay);
+        SlantLine(x, y, h, lean, bx + s, by);
+        SlantLine(x, y, h, lean, bx, by + s);
+        SlantLine(x, y, h, lean, bx - s, by);
+        SlantLine(x, y, h, lean, ax - s, ay);
+    }
+    PathClose();
+}
+
+static void SlantMove(int x, int y, int h, int lean, int px, int py) {
+    MoveTo(x + px + (h - py) * lean / 100, y + py);
+}
+
+static void SlantLine(int x, int y, int h, int lean, int px, int py) {
+    LineTo(x + px + (h - py) * lean / 100, y + py);
+}
+
+// The digits of text in cells of cw pixels across, h high, from (x, y),
+// right-aligned in `cells` cells; a ':' or a '.' takes 2/5 of a cell
+// between them.
+static void SegmentText(in byte[] s, int x, int y, int cw, int h, int cells) {
+    if (!paint) return;
+    int len = 0;
+    while (len < s.Length && s[len] != 0) len++;
+    if (WholeKey()) {
+        for (int i = 0; i < len; i++) Ink(s[i]);
+        Ink(((long)x << 32) | (long)(uint)y);
+        Ink(((long)cw << 32) | (long)(uint)h);
+        Ink(cells);
+        Ink(((long)look.lit << 32) | (long)look.unlit);
+        Ink(look.classic ? 1 : 0);
+    }
+    if (!Whole(40)) return;
+    int n = 0;
+    for (int i = 0; i < len; i++) {
+        if (s[i] != ':' && s[i] != '.') n++;
+    }
+    int t = Max(256, h * 256 / 10);
+    int w = cw * 256 * 62 / 100;
+    int hs = h * 256;
+    int blank = Max(0, cells - n);
+    int skip = Max(0, n - cells);              // digits that don't fit: the first ones go
+    for (int pass = 0; pass < 3; pass++) {
+        // 0: the dark segments; 1: the glow of the lit ones; 2: the lit ones
+        if (look.classic && pass == 1) continue;
+        int pos = x * 256;
+        int digit = 0;
+        for (int i = -blank; i < len; i++) {
+            int c = i < 0 ? ' ' : s[i];
+            if (i >= 0 && (c == ':' || c == '.')) {
+                if (digit <= skip) continue;
+                int cxp = pos + cw * 256 * 20 / 100 - hs * 4 / 100;
+                if (pass > 0) {
+                    Solid(look.lit);
+                    if (pass == 1) pAlpha = 50;
+                    int dr = t * 6 / 10 + (pass == 1 ? t / 2 : 0);
+                    if (c == ':') {
+                        Disc256(cxp + hs * 7 / 100, y * 256 + hs * 30 / 100, dr);
+                        Disc256(cxp - hs * 3 / 100, y * 256 + hs * 72 / 100, dr);
+                    } else {
+                        Disc256(cxp - hs * 6 / 100, y * 256 + hs - t / 2, dr);
+                    }
+                } else {
+                    Solid(look.unlit);
+                }
+                pos += cw * 256 * 40 / 100;
+                continue;
+            }
+            if (i >= 0) {
+                digit++;
+                if (digit <= skip) continue;
+            }
+            int bits = Segments(c);
+            int cx = pos + cw * 256 * 14 / 100;
+            if (tBase == 0 && (cx + w + hs / 10 + 2 * t < cutX0 * 256 || cx - 2 * t > cutX1 * 256)) {
+                pos += cw * 256;            // the cell is not near what is drawn
+                continue;
+            }
+            PathStart();
+            bool any = false;
+            for (int k = 0; k < 7; k++) {
+                bool on = (bits & (1 << k)) != 0;
+                if ((pass == 0 && !on) || (pass > 0 && on)) {
+                    SegmentPath(k, cx, y * 256, w, hs, t, pass == 1 ? t / 2 : 0);
+                    any = true;
+                }
+            }
+            if (any) {
+                Solid(pass == 0 ? look.unlit : look.lit);
+                if (pass == 1) pAlpha = 46;
+                FillPath();
+            }
+            pos += cw * 256;
+        }
+    }
+    WholeEnd();
+}
+
+static void Disc256(int cx, int cy, int r) {
+    PathStart();
+    CirclePath(cx, cy, r, 1);
+    FillPath();
+}
+
+// ---- dot-matrix text ----
+
+// The text as columns of dots, from the hand-drawn 5 x 7 letters below
+// (and a row under the baseline for g, j, p, q and y): each letter as wide
+// as its lit columns, then one clear column. 1024 columns at most; letters
+// past them are dropped. Bytes outside ' ' to '~' show as '?'.
+static byte[1024] dotLine;
+
+static int DotColumns(in byte[] s) {
+    int n = 0;
+    for (int i = 0; i < s.Length && s[i] != 0; i++) {
+        int c = s[i];
+        if (c < 32 || c > 126) c = '?';
+        int g = c - 32;
+        int first = DotSpan[g] >> 3;
+        int last = DotSpan[g] & 7;
+        if (n + last - first + 2 > dotLine.Length) break;
+        for (int x = first; x <= last; x++) {
+            dotLine[n] = c == 32 ? (byte)0 : DotCols[g * 5 + x];
+            n++;
+        }
+        dotLine[n] = 0;
+        n++;
+    }
+    return n;
+}
+
+static void DotText(in byte[] s, int x, int y, int w, int rows, int pitch, int st) {
+    int cols = Max(1, w / pitch);
+    int tw = Max(1, DotColumns(s));
+    rows = Clamp(rows, 1, 8);
+    // scroll: a step every 80 ms when the text is longer than the display
+    int off = 0;
+    int gap = 12;
+    if (tw > cols && st >= 0 && st < MaxStates) {
+        ulong now = Clock();
+        if (stB[st] == 0) {
+            stB[st] = (int)(now / 1000uL);
+            stA[st] = 0;
+        }
+        int ms = (int)(now / 1000uL) - stB[st];
+        off = (ms / 80) % (tw + gap);
+        stA[st] = off;
+        WakeIn(80 - ms % 80);
+    }
+    if (!paint) return;
+    int d = Max(1, pitch * 2 / 3);
+    if (WholeKey()) {
+        for (int c = 0; c < cols; c++) {
+            int sx = c + off;
+            if (tw > cols) sx = sx % (tw + gap);
+            Ink(sx < tw ? dotLine[sx] : 0);
+        }
+        Ink(((long)x << 32) | (long)(uint)y);
+        Ink(((long)rows << 32) | (long)(uint)pitch);
+        Ink(((long)look.lit << 32) | (long)look.unlit);
+        Ink(look.classic ? 1 : 0);
+    }
+    if (!Whole(41)) return;
+    for (int c = 0; c < cols; c++) {
+        int sx = c + off;
+        if (tw > cols) sx = sx % (tw + gap);
+        int bits = sx < tw ? dotLine[sx] : 0;
+        for (int r = 0; r < rows; r++) {
+            int dx = x + c * pitch;
+            int dy = y + r * pitch;
+            if (((bits >> r) & 1) != 0) {
+                if (!look.classic) Box(dx - 1, dy - 1, d + 2, d + 2, look.lit, 60);
+                Box(dx, dy, d, d, look.lit, 255);
+            } else {
+                Box(dx, dy, d, d, look.unlit, 200);
+            }
+        }
+    }
+    WholeEnd();
+}
+
+// Columns of the 95 letters from ' ' to '~', 5 each, bit 0 the top row.
+const byte[475] DotCols = {0, 0, 0, 0, 0, 0, 0, 95, 0, 0, 0, 7, 0, 7, 0, 20, 127, 20, 127, 20, 36, 42, 127, 42, 18, 35, 19, 8, 100, 98,
+    54, 73, 85, 34, 80, 0, 4, 3, 0, 0, 0, 28, 34, 65, 0, 0, 65, 34, 28, 0, 20, 8, 62, 8, 20, 8, 8, 62, 8, 8, 0,
+    160, 96, 0, 0, 8, 8, 8, 8, 8, 0, 96, 96, 0, 0, 32, 16, 8, 4, 2, 62, 81, 73, 69, 62, 0, 66, 127, 64, 0, 66, 97,
+    81, 73, 70, 33, 65, 69, 75, 49, 24, 20, 18, 127, 16, 39, 69, 69, 69, 57, 60, 74, 73, 73, 48, 1, 113, 9, 5, 3,
+    54, 73, 73, 73, 54, 6, 73, 73, 41, 30, 0, 54, 54, 0, 0, 0, 86, 54, 0, 0, 8, 20, 34, 65, 0, 20, 20, 20, 20, 20,
+    0, 65, 34, 20, 8, 2, 1, 81, 9, 6, 62, 65, 93, 85, 94, 126, 9, 9, 9, 126, 127, 73, 73, 73, 54, 62, 65, 65, 65,
+    34, 127, 65, 65, 34, 28, 127, 73, 73, 73, 65, 127, 9, 9, 9, 1, 62, 65, 73, 73, 122, 127, 8, 8, 8, 127, 0, 65,
+    127, 65, 0, 32, 64, 65, 63, 1, 127, 8, 20, 34, 65, 127, 64, 64, 64, 64, 127, 2, 12, 2, 127, 127, 4, 8, 16,
+    127, 62, 65, 65, 65, 62, 127, 9, 9, 9, 6, 62, 65, 81, 33, 94, 127, 9, 25, 41, 70, 70, 73, 73, 73, 49, 1, 1,
+    127, 1, 1, 63, 64, 64, 64, 63, 31, 32, 64, 32, 31, 63, 64, 56, 64, 63, 99, 20, 8, 20, 99, 3, 4, 120, 4, 3, 97,
+    81, 73, 69, 67, 0, 127, 65, 65, 0, 2, 4, 8, 16, 32, 0, 65, 65, 127, 0, 4, 2, 1, 2, 4, 64, 64, 64, 64, 64, 0,
+    1, 2, 4, 0, 32, 84, 84, 84, 120, 127, 72, 68, 68, 56, 56, 68, 68, 68, 32, 56, 68, 68, 72, 127, 56, 84, 84, 84,
+    24, 8, 126, 9, 1, 2, 24, 164, 164, 164, 124, 127, 8, 4, 4, 120, 0, 68, 125, 64, 0, 64, 128, 132, 125, 0, 127,
+    16, 40, 68, 0, 0, 65, 127, 64, 0, 124, 4, 120, 4, 120, 124, 8, 4, 4, 120, 56, 68, 68, 68, 56, 252, 36, 36, 36,
+    24, 24, 36, 36, 36, 252, 124, 8, 4, 4, 8, 72, 84, 84, 84, 36, 4, 63, 68, 64, 32, 60, 64, 64, 32, 124, 28, 32,
+    64, 32, 28, 60, 64, 48, 64, 60, 68, 40, 16, 40, 68, 28, 160, 160, 160, 124, 68, 100, 84, 76, 68, 0, 8, 54, 65,
+    0, 0, 0, 127, 0, 0, 0, 65, 54, 8, 0, 8, 4, 8, 16, 8};
+// Each letter's first and last lit column, first * 8 + last.
+const byte[95] DotSpan = {2, 18, 11, 4, 4, 4, 4, 10, 11, 11, 4, 4, 10, 4, 10, 4, 4, 11, 4, 4, 4, 4, 4, 4, 4, 4, 10, 10, 3, 4, 12, 4, 4,
+    4, 4, 4, 4, 4, 4, 4, 4, 11, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 11, 4, 11, 4, 4, 11, 4, 4, 4,
+    4, 4, 4, 4, 4, 11, 3, 3, 11, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 11, 18, 11, 4};
+
+// ---- bars, meters and the trace ----
+
+static uint LevelColour(int k, int n) {
+    if (look.classic) return look.lit;
+    int f = n > 0 ? k * 1000 / n : 0;
+    if (f < 600) return look.lit;
+    if (f < 840) return 0xFFFFD84Au;
+    return 0xFFFF5A3Cu;
+}
+
+// n bars of segments in (x, y, w, h); peaks kept in state slot st.
+static void Bars(in int[] levels, int n, int x, int y, int w, int h, int st) {
+    if (n <= 0 || st < 0 || st >= MaxStates) return;
+    int gap = Max(1, Pt(2));
+    int bw = (w - (n - 1) * gap) / n;
+    int sh2 = Max(2, Pt(3));
+    int segs = Max(1, (h + 1) / (sh2 + 1));
+    ulong now = Clock();
+    int ms = (int)(now / 1000uL);
+    int dt = Clamp(ms - stC[st], 0, 1000);
+    stC[st] = ms;
+    bool falling = false;
+    for (int b = 0; b < n && b < 32; b++) {
+        int v = Clamp(b < levels.Length ? levels[b] : 0, 0, 1000);
+        int pk = st * 32 + b;
+        // a peak holds 400 ms, then falls a full height in 1.2 s
+        if (v >= peaks[pk]) {
+            peaks[pk] = v;
+            peakHold[pk] = 400;
+        } else if (peakHold[pk] > 0) {
+            peakHold[pk] -= dt;
+            falling = true;
+        } else {
+            peaks[pk] = Max(v, peaks[pk] - dt * 1000 / 1200);
+            falling = true;
+        }
+        if (!paint) continue;
+        int bx = x + b * (bw + gap);
+        int lit = v * segs / 1000;
+        int peak = peaks[pk] * segs / 1000;
+        if (WholeKey()) {
+            Ink(((long)bx << 32) | (long)(uint)y);
+            Ink(((long)bw << 32) | (long)(uint)h);
+            Ink(((long)lit << 32) | (long)(uint)peak);
+            Ink(((long)look.lit << 32) | (long)look.unlit);
+            Ink(((long)segs << 32) | (long)(uint)sh2);
+            Ink(look.classic ? 1 : 0);
+        }
+        if (!Whole(42)) continue;
+        for (int k = 0; k < segs; k++) {
+            int sy = y + h - (k + 1) * (sh2 + 1) + 1;
+            uint c = LevelColour(k, segs);
+            if (k < lit) {
+                if (!look.classic) Box(bx - 1, sy - 1, bw + 2, sh2 + 2, c, 50);
+                Box(bx, sy, bw, sh2, c, 255);
+            } else if (k == peak && peak > 0) {
+                Box(bx, sy, bw, sh2, c, 220);
+            } else {
+                Box(bx, sy, bw, sh2, look.unlit, 170);
+            }
+        }
+        WholeEnd();
+    }
+    if (falling) WakeIn(30);
+}
+
+// A bar of lit segments across (x, y, w, h): level and a peak (-1: none) of 1000.
+static void MeterBar(int x, int y, int w, int h, int level, int peak) {
+    int sw2 = Max(2, Pt(4));
+    int segs = Max(1, (w + 1) / (sw2 + 1));
+    int lit = Clamp(level, 0, 1000) * segs / 1000;
+    int pk = peak < 0 ? -1 : Clamp(peak, 0, 1000) * segs / 1000;
+    for (int k = 0; k < segs; k++) {
+        int sx = x + k * (sw2 + 1);
+        uint c = peak < 0 ? look.lit : LevelColour(k, segs);
+        if (k < lit) {
+            if (!look.classic) Box(sx - 1, y - 1, sw2 + 2, h + 2, c, 50);
+            Box(sx, y, sw2, h, c, 255);
+        } else if (k == pk && pk > 0) {
+            Box(sx, y, sw2, h, c, 220);
+        } else {
+            Box(sx, y, sw2, h, look.unlit, 170);
+        }
+    }
+}
+
+// The samples as a glowing line across (x, y, w, h), over a grid.
+static void Trace(in int[] s, int n, int x, int y, int w, int h) {
+    for (int k = 1; k < 8; k++) Box(x + w * k / 8, y, 1, h, look.unlit, 200);
+    for (int k = 1; k < 4; k++) Box(x, y + h * k / 4, w, 1, look.unlit, 200);
+    if (n < 2) return;
+    int cy = (y * 2 + h) * 128;
+    int glow = look.classic ? 0 : Pt(5) * 256;
+    int core = Max(256, Pt(3) * 256 / 2);
+    int m = Min(n, Min(s.Length, 256));
+    int reach = Max(glow, core) / 2 + 256;
+    for (int i = 0; i < m; i++) {
+        trX[i] = x * 256 + (int)((long)i * (long)w * 256L / (long)(m - 1));
+        trY[i] = cy - (int)((long)Clamp(s[i], -1000, 1000) * (long)(h * 256 / 2 - reach) / 1000L);
+    }
+    for (int i = 0; i + 1 < m; i++) {
+        long dx = (long)trX[i + 1] - (long)trX[i];
+        long dy = (long)trY[i + 1] - (long)trY[i];
+        trL[i] = (int)Root(dx * dx + dy * dy);
+        trLo[i] = Min(trY[i], trY[i + 1]);
+        trHi[i] = Max(trY[i], trY[i + 1]);
+        trI[i] = trL[i] > 0 ? (1L << 32) / (long)trL[i] : 0;
+    }
+    // in the key: the points, the widths and the colour
+    if (tBase == 0 && !inkOff) {
+        for (int i = 0; i < m; i++) Ink(trY[i]);
+        Ink((long)look.lit);
+    }
+    if (!Inked(11, m, glow, core, ((long)x << 32) | (long)(uint)w, 0)) return;
+    // the points go left to right at even steps: a column of pixels is near
+    // the steps either side of it only
+    if (!Cut()) return;
+    int x0 = Max(cutX0, x);
+    int x1 = Min(cutX1, x + w);
+    int seg = 0;
+    for (int px = x0; px < x1; px++) {
+        int cx = px * 256 + 128;
+        while (seg < m - 2 && trX[seg + 1] <= cx) seg++;
+        int a0 = Max(0, seg - 1);
+        int a1 = Min(m - 2, seg + 1);
+        int lo = trY[a0];
+        int hi = trY[a0];
+        for (int i = a0; i <= a1 + 1; i++) {
+            lo = Min(lo, trY[i]);
+            hi = Max(hi, trY[i]);
+        }
+        int y0 = Max(cutY0, FloorDiv(lo - reach, 256));
+        int y1 = Min(cutY1, FloorDiv(hi + reach, 256) + 1);
+        for (int py = y0; py < y1; py++) {
+            int cyp = py * 256 + 128;
+            long best = 0x7FFFFFFFFFFFFFFFL;
+            for (int i = a0; i <= a1; i++) {
+                // a step wholly more than the reach above or below is no nearer
+                if (cyp < trLo[i] - reach - 128 || cyp > trHi[i] + reach + 128) continue;
+                best = Min64Signed(best, SegDist2(cx, cyp, i));
+            }
+            long far = (long)(reach + 128);
+            if (best >= far * far) continue;
+            int d = (int)Root(best);
+            if (glow > 0) {
+                int g = Clamp(glow / 2 + 128 - d, 0, 256);
+                if (g > 0) Put(px, py, look.lit, g * 55 / 256);
+            }
+            int c = Clamp(core / 2 + 128 - d, 0, 256);
+            if (c > 0) Put(px, py, look.lit, c * 255 / 256);
+        }
+    }
+}
+
+static int[256] trX;
+static int[256] trY;
+
+// The square of the distance from (px, py) to step i, from (trX[i], trY[i])
+// to the next point (all in sub).
+static long SegDist2(int px, int py, int i) {
+    long len = trL[i];
+    long dx = (long)trX[i + 1] - (long)trX[i];
+    long dy = (long)trY[i + 1] - (long)trY[i];
+    long qx = (long)px - (long)trX[i];
+    long qy = (long)py - (long)trY[i];
+    long q2 = qx * qx + qy * qy;
+    if (len <= 0) return q2;
+    long t = qx * dx + qy * dy;
+    if (t <= 0) return q2;
+    if (t >= len * len) {
+        long ex = (long)px - (long)trX[i + 1];
+        long ey = (long)py - (long)trY[i + 1];
+        return ex * ex + ey * ey;
+    }
+    // t / len: by the kept 2^32 / len, which is at most one short of it for
+    // a step under 65536 long (256 pixels)
+    long along = 0;
+    if (len < 65536L) {
+        along = (t * trI[i]) >> 32;
+        if ((along + 1L) * len <= t) along++;
+    } else {
+        along = t / len;
+    }
+    long d2 = q2 - along * along;
+    return d2 < 0 ? 0 : d2;
+}
+
+static int[256] trL;                    // a step's length
+static int[256] trLo, trHi;             // its upper and lower ends
+static long[256] trI;                   // 2^32 / its length
+
+static long Max64(long a, long b) { return a > b ? a : b; }
+
+// ---- the transport's symbols ----
+
+// Symbol k (0 previous, 1 play, 2 pause, 3 stop, 4 next), s pixels across, around (cx, cy).
+static void Symbol(int k, int cx, int cy, int s, uint c) {
+    if (!paint) return;
+    Solid(c);
+    int u = s * 256 / 2;
+    int x = cx * 256;
+    int y = cy * 256;
+    PathStart();
+    if (k == 1) {
+        MoveTo(x - u * 2 / 3, y - u);
+        LineTo(x + u, y);
+        LineTo(x - u * 2 / 3, y + u);
+    } else if (k == 2) {
+        RoundRectPath(x - u * 3 / 4, y - u, u / 2, 2 * u, u / 8);
+        RoundRectPath(x + u / 4, y - u, u / 2, 2 * u, u / 8);
+    } else if (k == 3) {
+        RoundRectPath(x - u * 4 / 5, y - u * 4 / 5, u * 8 / 5, u * 8 / 5, u / 6);
+    } else {
+        int d = k == 0 ? -1 : 1;
+        // two triangles and a bar
+        MoveTo(x - d * u, y - u * 4 / 5);
+        LineTo(x, y);
+        LineTo(x - d * u, y + u * 4 / 5);
+        PathClose();
+        MoveTo(x, y - u * 4 / 5);
+        LineTo(x + d * u, y);
+        LineTo(x, y + u * 4 / 5);
+        PathClose();
+        int bx = x + d * u;
+        MoveTo(bx, y - u * 4 / 5);
+        LineTo(bx + d * u / 4, y - u * 4 / 5);
+        LineTo(bx + d * u / 4, y + u * 4 / 5);
+        LineTo(bx, y + u * 4 / 5);
+    }
+    FillPath();
+}
+
+// ---- a skinned window's frame ----
+//
+// The title bar takes a drag (the system moves the window), a double click
+// (maximized, and back), and its three buttons: minimize, maximize, close.
+// The window's edges, 5 points of them, take a drag that resizes it.
+
+static bool maximized;
+
+static void Chrome(int top) {
+    int p = look.textSize;
+    int bs = Pt(14);
+    int gapb = Pt(7);
+    int by = (top - bs) / 2;
+    int bx = sw - Pt(10) - 3 * bs - 2 * gapb;
+    // the buttons, right to left: close, maximize, minimize
+    for (int i = 0; i < 3; i++) {
+        uint id = IdNum(0x7171 + i);
+        int x = bx + i * (bs + gapb);
+        int st = Use(id, x, by, bs, bs, false);
+        if ((st & Click) != 0) {
+            if (i == 0 && gOpened && !hidden) Win.Minimize();
+            if (i == 1) {
+                maximized = !maximized;
+                if (gOpened && !hidden) Win.Maximize(maximized);
+            }
+            if (i == 2) closed = true;
+        }
+        if (paint) {
+            uint c = i == 2 ? 0xFFFF5F57u : i == 1 ? 0xFF2BC840u : 0xFFFFBD2Eu;
+            if (look.classic) {
+                ButtonFace(x, by, bs, bs, 0, StateOfUse(st), false);
+                Solid(0xFF000000u);
+                int u = bs * 256;
+                int ox = x * 256;
+                int oy = by * 256;
+                if (i == 0) {
+                    PathStart();
+                    RoundRectPath(ox + u * 3 / 10, oy + u * 64 / 100, u * 4 / 10, u * 12 / 100, 0);
+                    FillPath();
+                } else if (i == 1) {
+                    PathStart();
+                    RoundRectPath(ox + u / 4, oy + u / 4, u / 2, u / 2, 0);
+                    RoundRectPath(ox + u / 4 + 256, oy + u / 4 + 512, u / 2 - 512, u / 2 - 768, 0);
+                    FillPath();
+                } else {
+                    Stroke(ox + u * 3 / 10, oy + u * 3 / 10, ox + u * 7 / 10, oy + u * 7 / 10, Max(256, u / 8), false);
+                    Stroke(ox + u * 7 / 10, oy + u * 3 / 10, ox + u * 3 / 10, oy + u * 7 / 10, Max(256, u / 8), false);
+                }
+            } else {
+                Lamp(x + bs / 2, by + bs / 2, bs, c, true);
+                if ((st & Hover) != 0) {
+                    Solid(0xFF3A1010u);
+                    pAlpha = 180;
+                    int u = bs * 256;
+                    int ox = x * 256;
+                    int oy = by * 256;
+                    if (i == 0) Stroke(ox + u * 3 / 10, oy + u / 2, ox + u * 7 / 10, oy + u / 2, Max(256, u / 9), true);
+                    else if (i == 1) {
+                        Stroke(ox + u * 3 / 10, oy + u / 2, ox + u * 7 / 10, oy + u / 2, Max(256, u / 9), true);
+                        Stroke(ox + u / 2, oy + u * 3 / 10, ox + u / 2, oy + u * 7 / 10, Max(256, u / 9), true);
+                    } else {
+                        Stroke(ox + u * 32 / 100, oy + u * 32 / 100, ox + u * 68 / 100, oy + u * 68 / 100, Max(256, u / 9), true);
+                        Stroke(ox + u * 68 / 100, oy + u * 32 / 100, ox + u * 32 / 100, oy + u * 68 / 100, Max(256, u / 9), true);
+                    }
+                }
+            }
+        }
+    }
+    // the title
+    if (paint) {
+        ClipTo(Pt(12), 0, Max(0, bx - Pt(20)), top);
+        int n = Clamp(skinTitle.length, 0, 256);
+        int tw = (TextWidth(Bold, Size64(p), skinTitle.text, 0, n) + 255) / 256;
+        int tx = Pt(14);
+        if (look.etchA > 0) TextDraw(Bold, 1, Size64(p), tx * 256, Baseline(0, top, p) + Max(1, Pt(1)), skinTitle.text, 0, n,
+                                     look.etch, look.etchA);
+        TextDraw(Bold, 1, Size64(p), tx * 256, Baseline(0, top, p), skinTitle.text, 0, n, look.titleText, 255);
+        // a groove from the title to the buttons, as old players had
+        int gx = tx + tw + Pt(10);
+        int gw = bx - Pt(12) - gx;
+        if (gw > Pt(20) && !look.classic) {
+            for (int k = -1; k <= 1; k++) {
+                int ly = top / 2 + k * Pt(3);
+                Box(gx, ly, gw, 1, look.lo, 110);
+                Box(gx, ly + 1, gw, 1, look.hi, 50);
+            }
+        }
+        SetClip();
+    }
+    // a drag of the title moves the window; of an edge, resizes it
+    if (evKind == Win.EvDown && !evUsed && evButton == 1) {
+        int e = Pt(5);
+        int edge = 0;
+        if (evX < e) edge |= Win.EdgeLeft;
+        if (evX >= sw - e) edge |= Win.EdgeRight;
+        if (evY < e) edge |= Win.EdgeTop;
+        if (evY >= sh - e) edge |= Win.EdgeBottom;
+        if (edge != 0 && !maximized) {
+            evUsed = true;
+            if (gOpened && !hidden) Win.Resize(edge);
+        } else if (evY < top && ShownAt(evX, evY) == 0) {
+            evUsed = true;
+            if (doubled) {
+                maximized = !maximized;
+                if (gOpened && !hidden) Win.Maximize(maximized);
+            } else if (gOpened && !hidden) {
+                Win.Drag();
+            }
+        }
+    }
+}

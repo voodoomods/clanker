@@ -1,0 +1,154 @@
+// I2S (sound, as numbers, to a converter or an amplifier chip) on the
+// STM32H7: its first three SPIs are I2S devices too, one or the other at
+// a time.
+//
+// The format is the usual one (Philips): 16 bits a sample, a left and a
+// right, highest bit first; the bit clock rises in the middle of each bit;
+// the word wire is low for the left sample and changes one bit before a
+// sample's first. The chip gives both clocks. Samples are an array of
+// short: left, right, left, right.
+//
+// The device's clock is the SPIs' 100 MHz, divided by a whole number: the
+// rate is the nearest that gives (48,077 for 48,000), and I2sHz says
+// which. The device holds eight samples, so at 48,000 a second a program
+// that sends by I2sSend has 83 microseconds to come back with more.
+//
+// One I2S output at a time. The registers, their bits and the order are
+// ST's (stm32h743xx.h, stm32h7xx_hal_i2s.c).
+
+namespace Chip;
+
+registers I2s {
+    uint CR1 at 0x00 {
+        bool SPE at 0;          // on
+        bool CSTART at 9;       // written 1: the clocks run and samples go out
+    }
+    uint CFG1 at 0x08;          // bit 15: a DMA stream gives what goes out
+    uint CFG2 at 0x0C;          // bit 31: its pins stay its own while it is off
+    uint SR at 0x14 {
+        bool TXP at 1;          // there is room for a sample
+        bool UDR at 5;          // it wanted a sample and had none
+    }
+    uint IFCR at 0x18;          // written 1, a flag is taken back
+    ushort TXDR at 0x20;
+    uint I2SCFGR at 0x50 {
+        bool I2SMOD at 0;       // it is an I2S, not an SPI
+        uint I2SCFG at 3:1;     // 2: it gives the clocks and sends
+        uint I2SSTD at 5:4;     // 0: the usual format
+        uint DATLEN at 9:8;     // 0: 16 bits a sample
+        bool CHLEN at 10;       // in 32 bit clocks, not 16
+        uint I2SDIV at 23:16;   // the device's clock divided by twice this,
+        bool ODD at 24;         // and one more
+        bool MCKOE at 25;       // a master clock on a pin too
+    }
+}
+
+I2s I2S1 at 0x40013000;
+I2s I2S2 at 0x40003800;
+I2s I2S3 at 0x40003C00;
+
+static int i2sPort;             // 1 to 3
+static int i2sChannel;          // the DMA channel of an array I2sStart began; -1 none
+static uint i2sHz;
+static uint i2sStarts;         // how many times it started afresh
+
+static I2s I2sOf(int port) {
+    if (port == 1) return I2S1;
+    if (port == 2) return I2S2;
+    return I2S3;
+}
+
+// hz is samples of each side a second. The pins are given with PinTo: for
+// I2S1, PA5 the bit clock, PA4 the word wire and PA7 the data, function 5.
+static void I2sOn(I2s s, uint hz)
+    requires hz > 0
+{
+    i2sPort = s == I2S1 ? 1 : s == I2S2 ? 2 : 3;
+    i2sChannel = -1;
+    atomic {
+        if (s == I2S1) RCC.APB2ENR.SPI1EN = true;
+        else if (s == I2S2) RCC.APB1LENR.SPI2EN = true;
+        else RCC.APB1LENR.SPI3EN = true;
+        uint settle = RCC.APB1LENR;
+    }
+    s.CR1 = 0;
+    // 32 bit clocks a pair of samples.
+    uint by = (SpiClockHz / 32 + hz / 2) / hz;
+    if (by < 4) by = 4;
+    if (by > 511) by = 511;
+    i2sHz = (SpiClockHz / 32 + by / 2) / by;
+    s.CFG1 = 0x00078007;        // as after reset, and a DMA stream may give the samples
+    s.CFG2 = 0x80000000;
+    s.I2SCFGR.Write(I2SMOD: true, I2SCFG: 2, I2SDIV: by >> 1, ODD: (by & 1) != 0);
+    s.IFCR = 0xFF8;
+}
+
+// The rate it really makes: the nearest the device's clock divides to.
+static uint I2sHz() {
+    return i2sHz;
+}
+
+// Whether the device is at rest: it never ran, or ran dry. If so it is
+// set to start afresh, at a left sample.
+static bool I2sAfresh(I2s s) {
+    if (s.CR1.CSTART && !s.SR.UDR) return false;
+    s.CR1.SPE = false;
+    s.IFCR = 0xFF8;
+    s.CR1.SPE = true;
+    i2sStarts++;
+    return true;
+}
+
+// Whether an array I2sStart began is still being given to the device.
+static bool I2sBusy() {
+    if (i2sChannel < 0) return false;
+    if (DmaBusy(i2sChannel)) return true;
+    i2sChannel = -1;
+    return false;
+}
+
+// Whether everything given to it has gone out.
+static bool I2sDone() {
+    if (I2sBusy()) return false;
+    I2s s = I2sOf(i2sPort);
+    return !s.CR1.CSTART || s.SR.UDR;
+}
+
+// Sends an array of samples, left then right, and returns when the last
+// is in the device's queue: the next I2sSend follows without a gap if it
+// comes before the queue is empty.
+static void I2sSend(in short[] samples) {
+    I2s s = I2sOf(i2sPort);
+    while (I2sBusy()) { }
+    int i = 0;
+    if (I2sAfresh(s)) {
+        while (i < samples.Length && s.SR.TXP) {
+            s.TXDR = (ushort)samples[i];
+            i++;
+        }
+        s.CR1.CSTART = true;
+    }
+    for (; i < samples.Length; i++) {
+        while (!s.SR.TXP) { }
+        s.TXDR = (ushort)samples[i];
+    }
+}
+
+// Starts sending an array through a DMA channel, 65,535 samples at most,
+// and returns while it goes: I2sBusy says when the device has the last
+// sample. The array is left alone until then.
+static void I2sStart(int channel, in short[] samples)
+    requires 0 <= channel && channel < DmaChannels
+{
+    I2s s = I2sOf(i2sPort);
+    while (I2sBusy()) { }
+    uint n = (uint)samples.Length;
+    if (n > DmaMost) n = DmaMost;
+    if (n == 0) return;
+    bool afresh = I2sAfresh(s);
+    CacheStore(samples.Address, n * 2);
+    DeviceMemory();
+    DmaGo(channel, s == I2S1 ? (uint)38 : s == I2S2 ? (uint)40 : 62, 1, s.TXDR.Address, samples.Address, n, 1);
+    if (afresh) s.CR1.CSTART = true;
+    i2sChannel = channel;
+}

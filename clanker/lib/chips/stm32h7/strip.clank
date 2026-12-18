@@ -1,0 +1,152 @@
+// LED strips (WS2812 and the like: one wire, 800,000 bits a second) on the
+// STM32H743: a timer's PWM at 800,000 periods a second, with a DMA stream
+// giving it a new level every period.
+//
+// A strip takes three bytes a LED, green, red, blue for most; StripSet
+// puts a colour where the strip wants it. A bit is one period of 1.25
+// microseconds: high for 0.4 of them for a 0, for 0.8 for a 1. The stream
+// goes round 48 levels, and StripShow writes the next 24 while the other
+// 24 go out, so it has 30 microseconds each time: an interrupt handler
+// shorter than that does not disturb a frame.
+//
+// One strip at a time, on timer 2, 3 or 4. The timer makes nothing else
+// meanwhile, since its period is the strip's. The request numbers are ST's
+// (stm32h7xx_hal_dma.h); the method is the usual one, with a ring of
+// levels in place of a frame of them.
+
+namespace Chip;
+
+using Core;
+
+[Dma] static uint[48] stripLevels;
+
+static int stripTimer;
+static int stripChannel;
+static int stripStream;
+static uint stripZero;          // the level of a 0 and of a 1, in the timer's steps
+static uint stripOne;
+static uint stripEnded;         // when the last frame's last bit was out
+
+static Timer StripTimer() {
+    if (stripTimer == 2) return TIM2;
+    if (stripTimer == 3) return TIM3;
+    return TIM4;
+}
+
+// The strip's data wire is the pin of this channel (1 to 4) of timer 2, 3
+// or 4, given to the timer with PinTo; `stream` is the DMA channel (0 to
+// 7) that feeds it. The wire is low from now on.
+static void StripOn(Timer t, int channel, int stream)
+    requires 1 <= channel && channel <= 4
+    requires 0 <= stream && stream < DmaChannels
+{
+    TimerClockOn(t);
+    DmaOn();
+    stripTimer = t == TIM2 ? 2 : t == TIM3 ? 3 : 4;
+    stripChannel = channel;
+    stripStream = stream;
+    uint steps = TimerHz / 800000;
+    stripZero = steps * 8 / 25;
+    stripOne = steps * 16 / 25;
+    t.CR1 = 0;
+    t.SMCR = 0;
+    t.DIER = 0;
+    t.PSC = 0;
+    t.ARR = steps - 1;
+    PwmLevel(t, channel, 0);
+    TimerChannel(t, channel, 0x68);                     // PWM: high below the level; a new level waits for the period's end
+    t.CCER |= (uint)1 << (channel - 1) * 4;
+    t.EGR = 1;
+    stripEnded = Micros();
+}
+
+// A LED's colour, where the usual strip wants it.
+static void StripSet(ref byte[] colours, int led, byte red, byte green, byte blue)
+    requires 0 <= led && led < colours.Length
+{
+    int at = led * 3;
+    colours[at + 2] = blue;         // the last of the three first: its test is the others' too
+    colours[at] = green;
+    colours[at + 1] = red;
+}
+
+// The next levels of the ring from the frame's next bits, a byte's highest
+// bit first; past the frame's end, lows. Says which bit is next after.
+static uint StripFill(in byte[] colours, uint bits, uint next, int from) {
+    for (int i = from; i < from + 24; i++) {
+        if (next < bits) {
+            uint b = colours[(int)(next >> 3)];
+            stripLevels[i] = (b << (int)(next & 7) & 0x80) != 0 ? stripOne : stripZero;
+            next++;
+        } else {
+            stripLevels[i] = 0;
+        }
+    }
+    CacheStore(stripLevels.Address + (uint)from * 4, 96);
+    DeviceMemory();
+    return next;
+}
+
+// Sends the first bytes of an array, and returns when the last bit is out
+// and the wire low. It waits first, if the frame before ended less than
+// 300 microseconds ago: a strip takes a frame only after that.
+static void StripShowPart(in byte[] colours, uint count)
+    requires count <= (uint)colours.Length
+{
+    Timer t = StripTimer();
+    int s = stripStream;
+    uint bits = count * 8;
+    while (Micros() - stripEnded < 300) { }
+    uint next = StripFill(colours, bits, 0, 0);
+    bool firstEnds = next >= bits;              // the frame's last bit is in the first half, or before it
+    next = StripFill(colours, bits, next, 24);
+    bool secondEnds = next >= bits;
+
+    DMA1.S[s].CR = 0;
+    while (DMA1.S[s].CR.EN) { }
+    DMAMUX1.CCR[s] = stripTimer == 2 ? (uint)22 : stripTimer == 3 ? (uint)27 : 32;    // the timer's update
+    DmaTakeBack(s, 0x3F);
+    DMA1.S[s].NDTR = 48;
+    DMA1.S[s].PAR = stripChannel == 1 ? t.CCR1.Address : stripChannel == 2 ? t.CCR2.Address
+                    : stripChannel == 3 ? t.CCR3.Address : t.CCR4.Address;
+    DMA1.S[s].M0AR = stripLevels.Address;
+    DMA1.S[s].CR.Write(DIR: 1, CIRC: true, MINC: true, PSIZE: 2, MSIZE: 2, PL: 3);
+    DMA1.S[s].CR.EN = true;
+    PwmLevel(t, stripChannel, 0);
+    t.EGR = 1;                                  // the count is 0 and the level low
+    t.DIER |= 0x100;                            // each period's end asks the stream for the next level
+    t.CR1 = 1;
+
+    // The stream says when it is half way round (flag 0x10) and when it
+    // starts again (0x20): the half it left is written anew, or the frame
+    // is over when its last bit was in that half.
+    for (;;) {
+        uint flags = DmaFlags(s);
+        if ((flags & 0x10) != 0) {
+            DmaTakeBack(s, 0x10);
+            if (firstEnds) break;
+            next = StripFill(colours, bits, next, 0);
+            firstEnds = next >= bits;
+        }
+        if ((flags & 0x20) != 0) {
+            DmaTakeBack(s, 0x20);
+            if (secondEnds) break;
+            next = StripFill(colours, bits, next, 24);
+            secondEnds = next >= bits;
+        }
+    }
+    // A level is out a period after the stream gave it: three lows more,
+    // and the wire is low for good.
+    uint left = DMA1.S[s].NDTR;
+    while (left - DMA1.S[s].NDTR < 3) { }
+    t.DIER &= ~(uint)0x100;
+    DMA1.S[s].CR.EN = false;
+    while (DMA1.S[s].CR.EN) { }
+    t.CR1 = 0;
+    stripEnded = Micros();
+}
+
+// Sends an array: three bytes a LED.
+static void StripShow(in byte[] colours) {
+    StripShowPart(colours, (uint)colours.Length);
+}

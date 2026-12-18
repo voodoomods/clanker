@@ -1,0 +1,45 @@
+// Erasing and writing the ESP32-P4's flash chip, for what a program keeps
+// there (settings.clank): three routines of the chip's ROM, the ones it
+// loaded the firmware with (chip.toml's [firmware.rom]). A firmware here
+// runs from RAM, so nothing stops while they work, and interrupts stay on.
+//
+// A flash chip that was set to refuse writes is left so: the write then
+// fails, and SettingsSave says so.
+
+namespace Chip;
+
+// Two areas of 4 KB for the settings. A firmware's image starts at 0x2000
+// and is under half a megabyte (all of it is loaded into the chip's RAM),
+// so nothing of clanker's reaches here; and it is past everything ESP-IDF's
+// usual layout keeps (its settings at 0x9000, its program from 0x10000 to
+// 0x110000), inside the first 2 MB, which every board's flash chip has.
+const uint SettingsFlash = 0x001F0000;
+const uint SettingsArea = 4096;
+
+extern uint RomFlashRead(uint at, uint into, uint bytes);
+extern uint RomFlashWrite(uint at, uint from, uint bytes);
+extern uint RomFlashEraseSector(uint sector);
+
+// Erases bytes of flash from the offset at: whole sectors of 4 KB.
+static bool FlashErase(uint at, uint bytes) {
+    if ((at & 4095) != 0 || (bytes & 4095) != 0) return false;
+    bool ok = true;
+    for (uint sector = at >> 12; sector < (at + bytes) >> 12; sector++) {
+        if (RomFlashEraseSector(sector) != 0) ok = false;
+    }
+    return ok;
+}
+
+// Writes words to flash at the offset at, which were erased.
+static bool FlashProgram(uint at, in uint[] words) {
+    if ((at & 3) != 0) return false;
+    return RomFlashWrite(at, words.Address, (uint)words.Length * 4) == 0;
+}
+
+// Reads words of flash from the offset at. If the chip does not answer
+// they are all 0: neither a record nor erased.
+static void FlashRead(uint at, ref uint[] into) {
+    if (RomFlashRead(at, into.Address, (uint)into.Length * 4) != 0) {
+        for (int i = 0; i < into.Length; i++) into[i] = 0;
+    }
+}

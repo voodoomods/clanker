@@ -1,0 +1,24 @@
+// Hello: the chip says what it is, and whether its clock came up.
+//
+// Wire a 3.3 V USB-serial adapter's RX to PD5 and its GND to the chip's
+// GND, and open its port at 115,200 baud.
+//
+//     clanker build examples/mcu/ch32v003/hello.clank --chip ch32v003 --elf hello.elf
+//
+// The console is USART1's sender on PD5, set up before Main starts. The
+// library also sets the clock before Main: the chip's 24 MHz oscillator,
+// doubled to 48 MHz. ClockOk says whether that worked. If it didn't, the
+// chip runs at 24 MHz and the console at half its baud rate, so this line
+// would come out as noise: a clean "true" is itself the answer.
+//
+// `$"..."` puts values in a text, and the compiler turns it into one call
+// for each piece. The chip has no divide instruction: `ClockHz / 1000000`
+// is worked out by the compiler, because both are constants.
+//
+// There is no board file for this chip, so pins go by the chip's names
+// (PD5), and a build names the chip, not a board.
+
+void Main() {
+    Print("hello from a CH32V003\n");
+    Print($"clock {ClockHz / 1000000} MHz: {ClockOk()}\n");
+}

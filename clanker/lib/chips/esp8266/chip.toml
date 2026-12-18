@@ -1,0 +1,68 @@
+# ESP8266 (the ESP-12 modules marked ESP8266MOD, on a NodeMCU or a D1
+# mini): one Xtensa LX106 core at 80 MHz and WiFi. No float unit and no
+# divide instruction: clanker's runtime has the routines (clanker/lib/rt).
+name = "ESP8266"
+family = "xtensa"   # whose startup code, linker script and link
+
+# What LLVM is told. The CPU name says what the processor has and has not:
+# calls without register windows, no loop instructions, no float unit.
+[processor]
+llvm = "Xtensa"
+triple = "xtensa-none-elf"
+cpu = "esp8266"
+features = ""
+
+# nsau: the processor counts leading zeros in one instruction.
+[compiler]
+nsau = true
+own_sections = true     # each function in a section of its own (clanker/llvm.py)
+
+# The chip's ROM loads the whole firmware into RAM: code into the 32 KB
+# the processor fetches instructions from, variables into the 80 KB of
+# data memory below what the ROM itself uses. code and ram: [first
+# address, bytes]. abi: calls without register windows (the LX106 has
+# none). level1: the processor's interrupt lines a handler can have.
+# flash_at: where in flash the ROM looks for the image. flash_mode (3: one
+# data line each way, which every module's flash chip can do) and
+# flash_size_speed (4 MB, 40 MHz) go in the image's header; image_plain:
+# the header is the short one this chip's ROM knows, with no SHA-256
+# after the image. ld: the linker of Espressif's toolchain (the ESP32's:
+# the toolchain has none set for this processor, and the link needs
+# nothing of the processor's).
+#
+# console_baud: the console is at the speed the ROM's own messages come
+# at (it sets 115,200 for a 40 MHz crystal, and the chip has a 26 MHz
+# one), so they can be read too. loader_baud: the speed the ROM's loader
+# is spoken to at.
+[firmware]
+runtime = "xtensa.ll"
+abi = "call0"
+level1 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+code = [0x4010_0000, 0x8000]
+ram = [0x3FFE_8000, 0x1_4000]
+flash_at = 0
+flash_mode = 3
+flash_size_speed = 0x40
+image_plain = true
+# The megabyte of flash the processor reads where it lies, once the ROM's
+# Cache_Read_Enable (flash_map: its address) has mapped it: code that
+# doesn't fit in RAM runs from there.
+flash_code = [0x4020_0000, 0x10_0000]
+flash_map = 0x4000_4678
+console_baud = 74880
+loader_baud = 115200
+ld = "xtensa-esp32-elf-ld"
+
+# The ROM's write to a register of an analog part, which the clock's
+# setup uses (the address is the one Espressif's SDK links against,
+# eagle.rom.addr.v6.ld): name = [address, what it gives, its parameters].
+[firmware.rom]
+RomAnalogWrite = [0x4000_72D8, "void", ["block", "host", "reg", "data"]]
+
+# The files of every firmware for this chip, in the order they are compiled.
+# A bare name is in this folder; one with a folder is from clanker/lib.
+# tasks: added for a program with tasks.
+[library]
+files = ["chip.clank", "pins.clank", "time.clank", "core/print.clank", "core/text.clank", "core/json.clank", "core/queue.clank",
+         "rt/small.clank", "rt/long.clank", "rt/fmod.clank", "rt/double.clank", "rt/single.clank", "rt/float.clank"]
+tasks = ["core/tasks.clank", "arch/xtensa/tasks.clank"]

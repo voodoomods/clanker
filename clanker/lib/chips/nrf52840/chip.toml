@@ -1,0 +1,42 @@
+# nRF52840: a Cortex-M4 with a single-precision float unit at 64 MHz, 1 MB
+# of flash, 256 KB of RAM, a 2.4 GHz radio and a USB port of its own. The
+# chip of the nice!nano and the other boards in a Pro Micro's shape.
+name = "nRF52840"
+family = "arm"      # whose startup code, linker script and link
+
+# What LLVM is told. The triple is in full, four parts (see the STM32H7's
+# chip.toml for why). The float unit does `float`; a `double` is the
+# runtime's (rt/double.clank).
+[processor]
+llvm = "ARM"
+triple = "thumbv7em-unknown-none-eabihf"
+cpu = "cortex-m4"
+features = ""
+
+# flash and ram: [first address, bytes]. A firmware here is started by
+# the board's boot loader (Adafruit's, which takes a UF2 file), behind
+# Nordic's first stage (4 KB) and its radio code (to 0x26000), neither of
+# which is touched. flash stops where the settings' two pages and the
+# console's two begin (chip.clank); the boot loader's drive takes a file
+# up to 0xAD000. ram starts past 8 KB the code before this firmware
+# writes to on a restart and 8 KB where the console's text is collected.
+# irqs: the interrupt lines after the core's own sixteen vectors.
+# usb_console: the chip has a USB port of its own that can be the console.
+[firmware]
+runtime = "arm.ll"
+flash = [0x0002_6000, 0x8_3000]
+ram = [0x2000_4000, 0x3_C000]
+irqs = 48
+usb_console = true
+
+# The files of every firmware for this chip, in the order they are compiled.
+# A bare name is in this folder; one with a folder is from clanker/lib.
+# console_uart, console_usb: the console's file, by the build's `console`.
+# tasks: added for a program with tasks; the chip's own, since the core's
+# tick stops while the processor sleeps here.
+[library]
+files = ["arch/cortex_m/core.clank", "core/print.clank", "core/text.clank", "core/json.clank", "core/queue.clank", "chip.clank", "pins.clank",
+         "time.clank", "adc.clank", "spi.clank", "i2c.clank", "uart.clank", "pwm.clank", "core/settings.clank", "rt/long.clank", "rt/shift.clank", "rt/fmod.clank", "rt/double.clank"]
+console_uart = ["kept.clank"]
+console_usb = ["usb.clank"]
+tasks = ["core/tasks.clank", "tasks.clank"]

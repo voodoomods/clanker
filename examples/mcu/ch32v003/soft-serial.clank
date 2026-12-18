@@ -1,0 +1,75 @@
+// A second serial port made by hand: bytes sent on PC4 at 9,600 baud, a
+// bit at a time, timed to the clock's cycle, and `$"..."` texts going to
+// it as they go to Print.
+//
+// Wire a second 3.3 V USB-serial adapter's RX to PC4 (9,600 baud), or
+// the same adapter moved between PD5 and PC4. The console on PD5, at
+// 115,200, says how long each line took.
+//
+//     clanker build examples/mcu/ch32v003/soft-serial.clank --chip ch32v003 --elf soft-serial.elf
+//
+// A serial byte is ten bits of the same length: a start bit (low), the
+// eight bits of the byte from the lowest, and a stop bit (high). At 9,600
+// baud a bit is 48,000,000 / 9,600 = 5,000 cycles of the clock, exactly.
+//
+// Each bit's edge is timed from the byte's start, not from the bit before
+// it: the program works out where the edge is (`edge += BitCycles`) and
+// waits for the processor's cycle counter to get there. The instructions
+// between two waits then don't add up over the ten bits, and the last
+// edge is as late as the first, a few cycles. Nothing else runs here (the
+// program has no interrupt handler), so nothing can come in between.
+//
+// `$"..."` is not only for Print. A text given to SoftPrint calls
+// SoftPrint for its words and SoftPrintUInt for a `uint` in it: the
+// compiler picks the function named for the value's type beside the one
+// the text is given to. The program writes the two it uses.
+//
+// The three are [Small]: a byte takes 50,000 cycles to send, so a call
+// costs nothing worth having, and copies of them in each place they are
+// called cost flash the chip has little of. Built as above (-O 2) the
+// firmware is 1,698 bytes with [Small] and 4,389 without; with `-O z`,
+// 1,242.
+
+const int SoftTx = PC4;
+const uint Baud = 9600;
+const uint BitCycles = ClockHz / Baud;      // 5,000
+
+[Small] static void SoftByte(byte b) {
+    uint frame = (uint)b << 1 | 0x200;      // start bit 0, the byte, stop bit 1
+    uint start = Ticks();
+    uint edge = 0;
+    for (int i = 0; i < 10; i++) {
+        PinSet(SoftTx, (frame & 1) != 0);
+        frame >>= 1;
+        edge += BitCycles;
+        while (Ticks() - start < edge) { }
+    }
+}
+
+[Small] static void SoftPrint(in byte[] s) {
+    for (int i = 0; i < s.Length; i++) SoftByte(s[i]);
+}
+
+[Small] static void SoftPrintUInt(uint v) {
+    byte[10] digits;
+    int k = 10;
+    do {
+        k--;
+        digits[k] = (byte)('0' + v % 10);
+        v /= 10;
+    } while (v != 0 && k > 0);
+    for (int i = k; i < digits.Length; i++) SoftByte(digits[i]);
+}
+
+void Main() {
+    PinOut(SoftTx);
+    PinHigh(SoftTx);                        // a serial line rests high
+    Delay(1000);
+    for (uint n = 1; ; n++) {
+        uint from = Ticks();
+        SoftPrint($"line {n}, at {Baud} baud\n");
+        uint took = Ticks() - from;
+        Print($"line {n}: {took} cycles\n");
+        DelayMs(1000);
+    }
+}

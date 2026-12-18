@@ -1,0 +1,74 @@
+// Time on the CH32V003: the processor's own counter (SysTick), which Boot
+// starts counting the clock's cycles, 48 million a second. It is 32 bits
+// and wraps after 89 seconds; a wait is the difference of two readings,
+// which a wrap between them doesn't spoil.
+//
+// The registers are the QingKe V2 processor manual's and ch32fun's; tried
+// on the model in tools/ch32v003.py only.
+
+namespace Chip;
+
+registers STK at 0xE000F000 {
+    uint CTLR at 0x00;          // bit 0 counts, bit 1 asks for interrupt 12 at CMP, bit 2 the clock undivided,
+                                // bit 3 starts again from 0 at CMP
+    uint SR at 0x04;            // bit 0: the count reached CMP; written 0 to take it back
+    uint CNT at 0x08;
+    uint CMP at 0x10;
+}
+
+static void TimeOn() {
+    STK.CNT = 0;
+    STK.CTLR = 5;
+}
+
+// Cycles of the clock since Boot, wrapping.
+static uint Ticks() {
+    return STK.CNT;
+}
+
+// Microseconds since Boot, wrapping with the counter after 89 seconds.
+// The chip has no divide instruction: this costs a few hundred cycles.
+static uint Micros() {
+    return STK.CNT / (ClockHz / 1000000);
+}
+
+// Waits us microseconds, 89 seconds at most.
+// [Inline]: with the time in the call (Delay(100)) the cycles are worked
+// out by the compiler, and the chip, which has no multiply instruction,
+// is not asked to.
+[Inline] static void Delay(uint us)
+    requires us <= 89000000
+{
+    WaitCycles(us * (ClockHz / 1000000));
+}
+
+static void WaitCycles(uint cycles) {
+    uint start = STK.CNT;
+    while (STK.CNT - start < cycles) { }
+}
+
+static void DelayMs(uint ms) {
+    for (uint n = 0; n < ms; n++) Delay(1000);
+}
+
+// Asks for interrupt 12 every `cycles` cycles of the clock, from now: the
+// function marked [Interrupt(IrqSysTick)] handles it and calls TickSeen.
+// The counter then starts again from 0 each time, so Ticks, Micros and
+// Delay are not for a program that uses this.
+static void TickEvery(uint cycles) {
+    STK.CTLR = 0;
+    STK.CMP = cycles - 1;
+    STK.CNT = 0;
+    STK.SR = 0;
+    InterruptOn(IrqSysTick);
+    STK.CTLR = 15;
+}
+
+static void TickSeen() {
+    STK.SR = 0;
+}
+
+static void TickOff() {
+    InterruptOff(IrqSysTick);
+    STK.CTLR = 5;
+}

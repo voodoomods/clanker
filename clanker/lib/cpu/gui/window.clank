@@ -1,0 +1,224 @@
+// ---- a window, the part both systems share (clanker/lib/cpu/gui/window.clank) ----
+//
+// What clanker/lib/cpu/gui/gui.clank asks of the system: a window, its
+// events, a place to copy pixels to, the clipboard. A program that says
+// `using Gui;` carries this file and its system's (x11.clank on Linux,
+// win32.clank on Windows), which give the functions of namespace Win:
+//
+//     bool Open(string title, int w, int h)      in 96-dpi points; false: no display
+//     bool Wait(int ms)                          until an event or ms (-1: for ever); false: none came
+//     bool Next(ref Event e)                     the next event, false when there are no more
+//     void Show(in uint[] px, int stride, int x, int y, int w, int h)   0x00RRGGBB, that rectangle of it
+//     int Width(), Height(), Scale()             pixels; the scale in 1/256 (256: 96 dpi)
+//     void Title(string t), Cursor(int shape), End()
+//     void Copy(in byte[] s, int n), int Paste(ref byte[] into)          UTF-8 clipboard text
+//
+// Programs don't call these: the Gui library does.
+
+namespace Win;
+
+struct Event {
+    public int kind;       // EvSize ... EvScale
+    public int x, y;       // the mouse, in the window's pixels; Size: the new width and height; Wheel: 120 a notch
+    public int button;     // 1 left, 2 middle, 3 right
+    public int key;        // KeyDown, KeyUp: Gui.Key's number, 0 for a key with none
+    public int mods;       // ModShift | ModCtrl | ModAlt | ModSuper, as they were at the event
+    public int code;       // Char: a Unicode scalar value; Scale: the new scale
+}
+
+const int EvSize = 1;       // x, y: the window's new size in pixels
+const int EvMove = 2;       // the mouse moved to x, y
+const int EvDown = 3;       // button pressed at x, y
+const int EvUp = 4;         // button let go at x, y
+const int EvWheel = 5;      // x, y: 120 a notch; y > 0 away from the user, x > 0 to the right
+const int EvKeyDown = 6;    // key; again while it is held (repeat)
+const int EvKeyUp = 7;
+const int EvChar = 8;       // code: a character typed; none for control characters
+const int EvFocus = 9;      // the window has the keyboard
+const int EvBlur = 10;      // ... and lost it
+const int EvLeave = 11;     // the mouse left the window
+const int EvExpose = 12;    // the window must be drawn again, all of it
+const int EvClose = 13;     // the user asked to close it (the X, Alt+F4, the session's end, the display gone)
+const int EvScale = 14;     // code: the new scale, in 1/256
+
+const int ModShift = 1;
+const int ModCtrl = 2;
+const int ModAlt = 4;
+const int ModSuper = 8;
+
+const int CursorArrow = 0;
+const int CursorText = 1;
+const int CursorHand = 2;
+const int CursorWE = 3;     // resize left and right
+const int CursorNS = 4;     // resize up and down
+
+// Gui.Key's numbers, which the systems' keys are made into.
+const int KBackspace = 8;
+const int KTab = 9;
+const int KEnter = 13;
+const int KEscape = 27;
+const int KSpace = 32;
+const int KDelete = 127;
+const int KLeft = 256;
+const int KRight = 257;
+const int KUp = 258;
+const int KDown = 259;
+const int KHome = 260;
+const int KEnd = 261;
+const int KPageUp = 262;
+const int KPageDown = 263;
+const int KInsert = 264;
+const int KF1 = 270;        // F1 to F12: 270 to 281
+const int KShift = 290;
+const int KControl = 291;
+const int KAlt = 292;
+const int KSuper = 293;
+
+const int Unicode = 0xFFFD;     // what a byte that is not UTF-8 or a lone surrogate becomes
+
+// ---- the events that have come and not yet been taken ----
+//
+// A ring of 1024. A move of the mouse, or a new size, that follows one of
+// the same kind not yet taken takes its place, so a slow pass sees where
+// the mouse is now and not where it was. When the ring is full the newest
+// is dropped, except a Close, which takes the place of the newest.
+
+const int QueueSize = 1024;
+static Event[1024] queue;
+static int qAt;             // the oldest
+static int qN;              // how many
+
+static void Push(int kind, int x, int y, int button, int key, int mods, int code) {
+    if (qN > 0 && (kind == EvMove || kind == EvSize)) {
+        int last = (qAt + qN - 1) % QueueSize;
+        if (queue[last].kind == kind) {
+            queue[last].x = x;
+            queue[last].y = y;
+            queue[last].mods = mods;
+            return;
+        }
+    }
+    int at = (qAt + qN) % QueueSize;
+    if (qN == QueueSize) {
+        if (kind != EvClose) {
+            return;
+        }
+        at = (qAt + qN - 1) % QueueSize;
+    } else {
+        qN += 1;
+    }
+    queue[at].kind = kind;
+    queue[at].x = x;
+    queue[at].y = y;
+    queue[at].button = button;
+    queue[at].key = key;
+    queue[at].mods = mods;
+    queue[at].code = code;
+}
+
+// How many events wait.
+static int Pending() {
+    return qN;
+}
+
+// The next event, false when there are no more.
+static bool Next(ref Event e) {
+    if (qN == 0) {
+        return false;
+    }
+    e = queue[qAt];
+    qAt = (qAt + 1) % QueueSize;
+    qN -= 1;
+    return true;
+}
+
+// ---- UTF-8, both ways ----
+
+// The character at s[at] of the first n bytes: its value, and in `length`
+// how many bytes it took (1 for a byte that is not UTF-8, which is U+FFFD).
+static int Decode(in byte[] s, int at, int n, out int length)
+    requires 0 <= at && at < n && n <= s.Length
+{
+    int b = s[at];
+    length = 1;
+    if (b < 0x80) {
+        return b;
+    }
+    int want = 0;
+    int c = 0;
+    int least = 0x80;
+    int most = 0xBF;
+    if (b >= 0xC2 && b <= 0xDF) {
+        want = 2;
+        c = b & 0x1F;
+    } else if (b >= 0xE0 && b <= 0xEF) {
+        want = 3;
+        c = b & 0x0F;
+        if (b == 0xE0) {
+            least = 0xA0;
+        }
+        if (b == 0xED) {
+            most = 0x9F;
+        }
+    } else if (b >= 0xF0 && b <= 0xF4) {
+        want = 4;
+        c = b & 0x07;
+        if (b == 0xF0) {
+            least = 0x90;
+        }
+        if (b == 0xF4) {
+            most = 0x8F;
+        }
+    } else {
+        return Unicode;
+    }
+    for (int k = 1; k < want; k++) {
+        if (at + k >= n) {
+            return Unicode;
+        }
+        int d = s[at + k];
+        int lo = k == 1 ? least : 0x80;
+        int hi = k == 1 ? most : 0xBF;
+        if (d < lo || d > hi) {
+            return Unicode;
+        }
+        c = (c << 6) | (d & 0x3F);
+    }
+    length = want;
+    return c;
+}
+
+// Character c written at into[at]: how many bytes, 0 where it doesn't fit.
+static int Encode(int c, ref byte[] into, int at)
+    requires 0 <= at
+{
+    if (c < 0 || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) {
+        c = Unicode;
+    }
+    int n = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    if (at > into.Length - n) {
+        return 0;
+    }
+    if (n == 1) {
+        into[at] = (byte)c;
+    } else if (n == 2) {
+        into[at] = (byte)(0xC0 | (c >> 6));
+        into[at + 1] = (byte)(0x80 | (c & 0x3F));
+    } else if (n == 3) {
+        into[at] = (byte)(0xE0 | (c >> 12));
+        into[at + 1] = (byte)(0x80 | ((c >> 6) & 0x3F));
+        into[at + 2] = (byte)(0x80 | (c & 0x3F));
+    } else {
+        into[at] = (byte)(0xF0 | (c >> 18));
+        into[at + 1] = (byte)(0x80 | ((c >> 12) & 0x3F));
+        into[at + 2] = (byte)(0x80 | ((c >> 6) & 0x3F));
+        into[at + 3] = (byte)(0x80 | (c & 0x3F));
+    }
+    return n;
+}
+
+// Win.Resize's edge: one of these, or two of them for a corner (EdgeLeft | EdgeTop).
+const int EdgeLeft = 1;
+const int EdgeRight = 2;
+const int EdgeTop = 4;
+const int EdgeBottom = 8;

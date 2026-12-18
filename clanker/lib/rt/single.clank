@@ -1,0 +1,332 @@
+// clanker's runtime for a chip with no float unit at all (the Cortex-M0+
+// in the RP2040, the ESP8266's Xtensa): the routines LLVM's code generator
+// calls for arithmetic on a `float`.
+//
+// Each works on the float's own 32 bits, as a uint, with 32-bit sums and
+// multiplies only: a sum is a shift, an add and a rounding; a product is
+// four multiplies of 12 bits by 12. The results are rounded to the
+// nearest float, ties to the even one, as IEEE 754 says and as a float
+// unit does: tests/cases/soft_single.clank checks them against a PC's
+// floats. The division is float.clank's.
+//
+// (They went through double.clank's routines until 2026-12-14: both
+// floats as doubles, the operation there, the result rounded back. Right
+// to the last bit too, and six times the work: bench/rp2040/README.md.)
+//
+// Each routine is in a section of its own (the compiler does that for a
+// name that starts with __), so a firmware carries only the ones it calls.
+
+namespace Runtime;
+
+// A float from its sign, its exponent as stored (at least 1) and its
+// digits with three more below the last one kept, the lowest of them
+// standing for everything further down. The digits' leading 1 is at bit
+// 26, or lower when e is 1: a number below the smallest normal float.
+[Inline]
+static uint SingleRound(uint sign, uint e, uint m) {
+    uint below = m & 7;
+    m >>= 3;
+    if (below > 4 || (below == 4 && (m & 1) != 0)) m++;
+    // The leading 1, at bit 23, adds one to the exponent under it; a carry
+    // out of the rounding adds one more, and leaves the digits 0.
+    uint bits = ((e - 1) << 23) + m;
+    if (bits >= 0x7F800000) return sign | 0x7F800000;
+    return sign | bits;
+}
+
+[Export("__aeabi_fadd")]
+public static uint SingleAdd(uint x, uint y) {
+    // a is the larger of the two, by size.
+    uint a = x;
+    uint b = y;
+    uint sizeA = a << 1;
+    uint sizeB = b << 1;
+    if (sizeA < sizeB) {
+        a = y;
+        b = x;
+        sizeA = y << 1;
+        sizeB = x << 1;
+    }
+    uint ea = sizeA >> 24;
+    uint eb = sizeB >> 24;
+    if (ea == 255) {
+        if (sizeA > 0xFF000000) return a | 0x400000;        // not a number stays one
+        // a is an infinity, and b is no larger: the other infinity, or a number.
+        if (sizeB == 0xFF000000 && (int)(a ^ b) < 0) return 0x7FC00000;
+        return a;
+    }
+    if (sizeB == 0) {
+        // 0 added: a itself, but -0 only when both are.
+        if (sizeA == 0) return a & b;
+        return a;
+    }
+    uint ma = a & 0x7FFFFF;
+    uint mb = b & 0x7FFFFF;
+    if (ea == 0) ea = 1; else ma |= 0x800000;
+    if (eb == 0) eb = 1; else mb |= 0x800000;
+    // Three more bits under each, and b moved down to a's exponent: what
+    // falls off its end is kept as the lowest bit.
+    ma <<= 3;
+    mb <<= 3;
+    uint down = ea - eb;
+    if (down != 0) {
+        if (down < 27) {
+            uint lost = mb & (((uint)1 << down) - 1);
+            mb >>= down;
+            if (lost != 0) mb |= 1;
+        } else {
+            mb = 1;
+        }
+    }
+    uint sign = a & 0x80000000;
+    uint m = 0;
+    if ((int)(a ^ b) >= 0) {
+        m = ma + mb;
+        if (m >= 0x8000000) {
+            m = (m >> 1) | (m & 1);
+            ea++;
+        }
+    } else {
+        m = ma - mb;
+        if (m == 0) return 0;               // x - x is +0
+        // Digits cancelled at the top: the rest moved up, as far as the
+        // smallest exponent lets them.
+        while (m < 0x4000000 && ea > 1) {
+            m <<= 1;
+            ea--;
+        }
+    }
+    return SingleRound(sign, ea, m);
+}
+
+[Export("__aeabi_fsub")]
+public static uint SingleSubtract(uint a, uint b) {
+    return SingleAdd(a, b ^ 0x80000000);
+}
+
+// A number below the smallest normal float, as its digits with the
+// leading 1 at bit 23 and how far they moved to get there.
+[Export("__clanker_fsmall")]
+public static uint SingleSmall(uint digits, ref int e) {
+    uint m = digits;
+    e = 1;
+    while ((m & 0x800000) == 0) {
+        m <<= 1;
+        e--;
+    }
+    return m;
+}
+
+[Export("__aeabi_fmul")]
+public static uint SingleMultiply(uint a, uint b) {
+    uint sign = (a ^ b) & 0x80000000;
+    int ea = (int)((a >> 23) & 0xFF);
+    int eb = (int)((b >> 23) & 0xFF);
+    uint ma = a & 0x7FFFFF;
+    uint mb = b & 0x7FFFFF;
+    if ((uint)(ea - 1) >= 254 || (uint)(eb - 1) >= 254) {
+        // A zero, an infinity, not-a-number or a number below the smallest
+        // normal float, in either place.
+        if (ea == 255) {
+            if (ma != 0) return a | 0x400000;
+            if (eb == 255 && mb != 0) return b | 0x400000;
+            if (eb == 0 && mb == 0) return 0x7FC00000;      // infinity times 0 is none
+            return sign | 0x7F800000;
+        }
+        if (eb == 255) {
+            if (mb != 0) return b | 0x400000;
+            if (ea == 0 && ma == 0) return 0x7FC00000;
+            return sign | 0x7F800000;
+        }
+        if (ea == 0) {
+            if (ma == 0) return sign;
+            ma = SingleSmall(ma, ref ea);
+        } else {
+            ma |= 0x800000;
+        }
+        if (eb == 0) {
+            if (mb == 0) return sign;
+            mb = SingleSmall(mb, ref eb);
+        } else {
+            mb |= 0x800000;
+        }
+    } else {
+        ma |= 0x800000;
+        mb |= 0x800000;
+    }
+    // 24 digits by 24, as four products of 12 by 12: each fits 32 bits,
+    // and so does every sum below. top is the product's upper 24 bits and
+    // rest its lower 24.
+    uint ah = ma >> 12;
+    uint al = ma & 0xFFF;
+    uint bh = mb >> 12;
+    uint bl = mb & 0xFFF;
+    uint low = al * bl;
+    uint mid = ah * bl + al * bh + (low >> 12);
+    uint top = ah * bh + (mid >> 12);
+    uint rest = ((mid & 0xFFF) << 12) | (low & 0xFFF);
+    int e = ea + eb - 127;
+    if (top >= 0x800000) {
+        e++;
+    } else {
+        top = (top << 1) | (rest >> 23);
+        rest = (rest << 1) & 0xFFFFFF;
+    }
+    // top has the leading 1 at bit 23; rest is what lies under it, its
+    // half at bit 23.
+    if (e >= 1) {
+        if (rest > 0x800000 || (rest == 0x800000 && (top & 1) != 0)) top++;
+        uint bits = ((uint)(e - 1) << 23) + top;
+        if (bits >= 0x7F800000) return sign | 0x7F800000;
+        return sign | bits;
+    }
+    // Below the smallest normal float: digits fall off the end.
+    int down = 1 - e;
+    if (down > 24) return sign;
+    uint half = (uint)1 << (down - 1);
+    uint lost = top & ((half << 1) - 1);
+    top >>= down;
+    if (lost > half || (lost == half && (rest != 0 || (top & 1) != 0))) top++;
+    return sign | top;
+}
+
+[Export("__aeabi_fdiv")]
+public static uint SingleDivide(uint a, uint b) {
+    return FloatDivide(a, b);
+}
+
+// From and to whole numbers. A uint's leading 1 is moved to bit 31 in at
+// most five steps; the 8 bits under the 24 kept round it.
+[Export("__aeabi_ui2f")]
+public static uint UIntToSingle(uint whole) {
+    if (whole == 0) return 0;
+    uint v = whole;
+    uint e = 158;
+    if ((v >> 16) == 0) { v <<= 16; e -= 16; }
+    if ((v >> 24) == 0) { v <<= 8; e -= 8; }
+    if ((v >> 28) == 0) { v <<= 4; e -= 4; }
+    if ((v >> 30) == 0) { v <<= 2; e -= 2; }
+    if ((v >> 31) == 0) { v <<= 1; e -= 1; }
+    uint m = v >> 8;
+    uint below = v & 0xFF;
+    if (below > 0x80 || (below == 0x80 && (m & 1) != 0)) m++;
+    return ((e - 1) << 23) + m;
+}
+
+[Export("__aeabi_i2f")]
+public static uint IntToSingle(int v) {
+    if (v < 0) return 0x80000000 | UIntToSingle((uint)0 - (uint)v);
+    return UIntToSingle((uint)v);
+}
+
+// A float as an int: the fraction dropped; the nearest int when it is out
+// of range, and 0 for not-a-number (as double.clank's DoubleToInt).
+[Export("__aeabi_f2iz")]
+public static int SingleToInt(uint f) {
+    uint e = (f >> 23) & 0xFF;
+    bool negative = (int)f < 0;
+    if (e < 127) return 0;
+    if (e == 255 && (f & 0x7FFFFF) != 0) return 0;
+    if (e > 157) return negative ? -2147483647 - 1 : 2147483647;
+    uint m = (f & 0x7FFFFF) | 0x800000;
+    uint v = e >= 150 ? m << (e - 150) : m >> (150 - e);
+    return negative ? -(int)v : (int)v;
+}
+
+[Export("__aeabi_f2uiz")]
+public static uint SingleToUInt(uint f) {
+    uint e = (f >> 23) & 0xFF;
+    if (e == 255 && (f & 0x7FFFFF) != 0) return 0;
+    if ((int)f < 0 || e < 127) return 0;
+    if (e > 158) return 0xFFFFFFFF;
+    uint m = (f & 0x7FFFFF) | 0x800000;
+    return e >= 150 ? m << (e - 150) : m >> (150 - e);
+}
+
+// The comparisons: 1 for yes. With a not-a-number every one is no, but
+// "unordered".
+[Export("__aeabi_fcmpeq")]
+public static int SingleEqual(uint a, uint b) { return SingleOrder(a, b) == 0 ? 1 : 0; }
+[Export("__aeabi_fcmplt")]
+public static int SingleLess(uint a, uint b) { return SingleOrder(a, b) == -1 ? 1 : 0; }
+[Export("__aeabi_fcmple")]
+public static int SingleLessOrEqual(uint a, uint b) { return SingleOrder(a, b) <= 0 ? 1 : 0; }
+[Export("__aeabi_fcmpgt")]
+public static int SingleGreater(uint a, uint b) { return SingleOrder(a, b) == 1 ? 1 : 0; }
+[Export("__aeabi_fcmpge")]
+public static int SingleGreaterOrEqual(uint a, uint b) {
+    int order = SingleOrder(a, b);
+    return order == 0 || order == 1 ? 1 : 0;
+}
+[Export("__aeabi_fcmpun")]
+public static int SingleUnordered(uint a, uint b) { return SingleOrder(a, b) == 2 ? 1 : 0; }
+
+// What the Xtensa code generator calls for a processor with no float unit
+// (the ESP8266's), by GCC's names: the caller compares the answer with 0
+// the way the program compared the numbers. So not-a-number answers 1
+// where less, less or equal, equal or not equal is asked, and -1 where
+// greater or greater or equal is.
+//
+// -1 when a is less than b, 0 when they are equal, 1 when a is greater,
+// and 2 when either is not a number: on the numbers' bits, with no double
+// in between.
+[Export("__clanker_forder")]
+public static int SingleOrder(uint a, uint b) {
+    uint topA = a << 1;                     // without its sign
+    uint topB = b << 1;
+    // Not a number: above infinity, which is 0xFF000000 here.
+    if (topA > 0xFF000000) return 2;
+    if (topB > 0xFF000000) return 2;
+    if ((int)(a ^ b) < 0) {
+        // Signs differ: the negative one is less, but 0 and -0 are equal.
+        if ((topA | topB) == 0) return 0;
+        if ((int)a < 0) return -1;
+        return 1;
+    }
+    // Same sign: the larger size is greater, or less when they are negative.
+    if (a == b) return 0;
+    if (a < b) {
+        if ((int)a < 0) return 1;
+        return -1;
+    }
+    if ((int)a < 0) return -1;
+    return 1;
+}
+
+[Export("__lesf2")]
+public static int SingleOrderLow(uint a, uint b) {
+    int order = SingleOrder(a, b);
+    return order == 2 ? 1 : order;
+}
+
+[Export("__gesf2")]
+public static int SingleOrderHigh(uint a, uint b) {
+    int order = SingleOrder(a, b);
+    return order == 2 ? -1 : order;
+}
+
+[Export("__ltsf2")]
+public static int SingleOrderLt(uint a, uint b) {
+    int order = SingleOrder(a, b);
+    return order == 2 ? 1 : order;
+}
+
+[Export("__eqsf2")]
+public static int SingleOrderEq(uint a, uint b) {
+    int order = SingleOrder(a, b);
+    return order == 2 ? 1 : order;
+}
+
+[Export("__nesf2")]
+public static int SingleOrderNe(uint a, uint b) {
+    int order = SingleOrder(a, b);
+    return order == 2 ? 1 : order;
+}
+
+[Export("__gtsf2")]
+public static int SingleOrderGt(uint a, uint b) {
+    int order = SingleOrder(a, b);
+    return order == 2 ? -1 : order;
+}
+
+[Export("__unordsf2")] public static int SingleOrderUn(uint a, uint b) { return SingleOrder(a, b) == 2 ? 1 : 0; }

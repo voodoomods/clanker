@@ -1,0 +1,66 @@
+// What clanker/lib/core/tasks.clank needs from an nRF52840: the exception
+// that changes tasks made the least urgent, and a timer for the tasks
+// that sleep.
+//
+// The timer is the clock's (time.clank): its fourth compare, at a count of
+// microseconds, and not the core's system tick, as on the other
+// Cortex-Ms: the tick's clock stops while the processor sleeps here, and
+// a program whose tasks all sleep would never wake. A program with tasks
+// can't have a handler of its own for IrqTimer0.
+namespace Tasks;
+using Chip;
+using Core;
+
+// Tasks are changed in PendSV. At the least
+// urgent level it runs when every handler has returned, so it never
+// changes tasks under a handler.
+static void Setup() {
+    InterruptPriority(IrqPendSV, (1 << PriorityBits) - 1);
+    TIMER0.INTENCLR = 0x00080000;
+}
+
+// What runs when no task can.
+static void Idle() {
+    Wait();
+}
+
+// Stored registers are the lowest thing on a task's stack, and the known
+// word is the one below them at the least.
+const uint StoredUnder = 4;
+
+// OnTime runs in so many microseconds, or sooner: TimeCame looks at the
+// time itself and asks again. None or less: at once. A time the count has
+// already passed when the compare is set would not come for 71 minutes:
+// it is asked for at once instead.
+static void TimerIn(int us) {
+    atomic {
+        TIMER0.INTENCLR = 0x00080000;
+        uint wait = us <= 0 ? 1 : (uint)us;
+        uint now = Micros();
+        TIMER0.CC[3] = now + wait;
+        TIMER0.COMPARE[3] = 0;
+        uint settle = TIMER0.COMPARE[3];
+        TIMER0.INTENSET = 0x00080000;
+        if (Micros() - now >= wait) InterruptPend(IrqTimer0);
+    }
+    InterruptOn(IrqTimer0);
+}
+
+static void TimerOff() {
+    atomic {
+        TIMER0.INTENCLR = 0x00080000;
+        TIMER0.COMPARE[3] = 0;
+        uint settle = TIMER0.COMPARE[3];
+    }
+}
+
+[Interrupt(IrqTimer0)]
+void OnTime() {
+    // Once: the compare would come again when the count is around.
+    atomic {
+        TIMER0.INTENCLR = 0x00080000;
+        TIMER0.COMPARE[3] = 0;
+        uint settle = TIMER0.COMPARE[3];
+    }
+    TimeCame();
+}

@@ -1,0 +1,478 @@
+// The nRF52840's console on the chip's own USB port: the board is a
+// serial port to the computer (USB's CDC class, "ACM"), with no other chip
+// between them (`console = "usb"`).
+//
+// What the computer asks on endpoint 0 (what the device is, the port's
+// speed and lines) is answered in the USB's interrupt handler, so it is
+// answered whatever the program is doing: a firmware with this console
+// has a handler, on line 39. What the program prints goes to endpoint 3
+// from Write, with no interrupt.
+//
+// Nothing is sent until a program on the computer has opened the port
+// (it raises the DTR line when it does): until then what is written is
+// only kept, as it is when the board runs from a battery. `--set
+// console_wait=open` makes the firmware wait for that before Main, so that
+// nothing a program says is lost.
+//
+// A port opened at 1200 baud and closed is how the computer asks for the
+// boot loader, as with these boards' own firmwares: the next program is
+// loaded that way, with no pin touched.
+//
+// What is printed is kept as well (chip.clank), so a program that hangs
+// with its guard set still leaves its text in flash.
+//
+// The USB is turned on in Boot if the socket has power then. A board
+// that is plugged into a computer later, running from a battery, has no
+// console until its next restart.
+//
+// The device's numbers (1209:0001) are pid.codes' for tests. A board that
+// is sold needs its own.
+//
+// The registers are Nordic's product specification for the chip (v1.7,
+// section 6.35). The chip moves a packet between memory and an endpoint
+// by itself (its "EasyDMA"), one packet at a time over all endpoints, and
+// from RAM only: so what is in flash is copied first, and each move is
+// made with the interrupts off, for the microseconds it takes. Two of the
+// chip's known faults are worked around as Nordic says to (errata 171 and
+// 187: writes to unnamed registers around turning the USB on).
+namespace Chip;
+
+registers USBD at 0x40027000 {
+    uint[8] STARTEPIN at 0x004;     // a 1: the packet at EPIN's address goes into the endpoint
+    uint[8] STARTEPOUT at 0x028;    // a 1: the endpoint's packet goes to EPOUT's address
+    uint EP0RCVOUT at 0x04C;        // endpoint 0 takes the request's data from the computer
+    uint EP0STATUS at 0x050;        // the request is done: its last stage is answered
+    uint EP0STALL at 0x054;         // the request is refused
+    uint USBRESET at 0x100;         // events: the computer reset the bus,
+    uint[8] ENDEPIN at 0x108;       // a packet is in the endpoint,
+    uint EP0DATADONE at 0x128;      // endpoint 0's packet crossed the wire,
+    uint[8] ENDEPOUT at 0x130;      // a packet is in memory,
+    uint EP0SETUP at 0x15C;         // and a request came
+    uint INTENSET at 0x304;         // which of them interrupt: bit 0 the reset, bit 23 a request
+    uint INTENCLR at 0x308;
+    uint EVENTCAUSE at 0x400;       // bit 11: the USB part is ready after being turned on
+    uint EPDATASTATUS at 0x46C;     // bit n: endpoint n's packet has gone to the computer; a 1 written takes it back
+    uint[8] SETUP at 0x480;         // the request's eight bytes, a register each
+    uint[8] SIZEOUT at 0x4A0;       // the bytes of the packet that came on each endpoint
+    uint ENABLE at 0x500;
+    uint USBPULLUP at 0x504;        // 1: the computer sees a device
+    uint DTOGGLE at 0x50C;
+    uint EPINEN at 0x510;           // the endpoints that are on, a bit each
+    uint EPOUTEN at 0x514;
+    uint EPSTALL at 0x518;
+    uint[40] EPIN at 0x600;         // for each endpoint: the address, the bytes, the bytes moved, and two words unused
+    uint[40] EPOUT at 0x700;
+}
+
+// The unnamed registers of the two workarounds.
+registers USBD_FIX at 0x4006EC00 {
+    uint KEY at 0x000;
+    uint FIRST at 0x014;
+    uint SECOND at 0x114;
+}
+
+// The compiler's own: whether the build
+// said `console_wait=open`.
+extern bool ConsoleWaits();
+
+// A device of the "miscellaneous" class whose two interfaces one
+// association ties into a serial port: laid out as the ATmega32U4's
+// (atmega32u4/usb.clank), which Windows, Linux and macOS open as a serial
+// port without a driver of the board's.
+const byte[18] UsbDevice = {
+    18, 1, 0x00, 0x02, 0xEF, 0x02, 0x01, 64,
+    0x09, 0x12, 0x01, 0x00,             // 1209:0001
+    0x00, 0x01, 0, 0, 0, 1 };
+
+const byte[75] UsbConfiguration = {
+    9, 2, 75, 0, 2, 1, 0, 0x80, 50,                 // one configuration of 75 bytes, two interfaces, 100 mA
+    8, 11, 0, 2, 2, 2, 0, 0,                        // interfaces 0 and 1 are one function: a serial port
+    9, 4, 0, 0, 1, 2, 2, 0, 0,                      // interface 0: the port's control, one endpoint
+    5, 0x24, 0, 0x10, 0x01,                         //   CDC 1.10
+    5, 0x24, 1, 1, 1,                               //   calls: none; the data is interface 1's
+    4, 0x24, 2, 6,                                  //   it takes a line's speed and lines, and a break
+    5, 0x24, 6, 0, 1,                               //   interface 0 controls interface 1
+    7, 5, 0x81, 3, 16, 0, 64,                       //   endpoint 1 to the computer, interrupt: never used
+    9, 4, 1, 0, 2, 10, 0, 0, 0,                     // interface 1: the data, two endpoints
+    7, 5, 0x02, 2, 64, 0, 0,                        //   endpoint 2 from the computer, bulk, 64 bytes
+    7, 5, 0x83, 2, 64, 0, 0 };                      //   endpoint 3 to the computer, bulk, 64 bytes
+
+static byte[8] usbSetup;        // the request being answered
+static byte[8] usbLine;         // the port's speed (four bytes, low first), stop bits, parity, bits: as the computer set them
+static byte[2] usbTwo;          // a short answer
+static byte[64] usbZero;        // endpoint 0's packet, in memory
+static byte[64] usbText;        // endpoint 3's
+static uint usbZeroAt;          // where the two are, as the chip is told
+static uint usbTextAt;
+static byte usbConfigured;      // the configuration the computer chose: 0 before it has
+static byte usbLines;           // bit 0: DTR, raised by a program that has the port open
+static bool usbOn;              // the socket had power in Boot: the chip is a device
+static bool usbBusy;            // endpoint 3 holds a packet the computer has not taken yet
+static bool usbStuck;           // the computer stopped taking what is sent: nothing waits for it until it does
+static bool usbLeaving;         // the boot loader was asked for
+
+// One of the two workarounds' registers written, behind its key.
+static void Fix(bool second, uint value) {
+    atomic {
+        bool locked = USBD_FIX.KEY == 0;
+        if (locked) USBD_FIX.KEY = 0x9375;
+        if (second) USBD_FIX.SECOND = value;
+        else USBD_FIX.FIRST = value;
+        if (locked) USBD_FIX.KEY = 0x9375;
+    }
+}
+
+// The chip as a USB device, if the socket has power and the crystal
+// runs (the USB needs its exactness). A USB a boot loader left on is
+// turned off first.
+static void ConsoleOn() {
+    usbConfigured = 0;
+    usbLines = 0;
+    usbOn = false;
+    usbBusy = false;
+    usbStuck = false;
+    usbLeaving = false;
+    usbLine[0] = 0x00; usbLine[1] = 0xC2; usbLine[2] = 0x01; usbLine[3] = 0;     // 115200
+    usbLine[4] = 0; usbLine[5] = 0; usbLine[6] = 8;
+    atomic {
+        usbZeroAt = usbZero.Address;
+        usbTextAt = usbText.Address;
+    }
+    USBD.INTENCLR = 0xFFFFFFFF;
+    if (USBD.ENABLE != 0) {
+        USBD.USBPULLUP = 0;
+        USBD.ENABLE = 0;
+        DelayMs(5);             // the computer sees it gone before it comes back as another
+    }
+    if (!POWER.USBREGSTATUS.VBUSDETECT || !ClockOk()) return;
+    USBD.EVENTCAUSE = 0x800;
+    Fix(true, 3);
+    Fix(false, 0xC0);
+    USBD.ENABLE = 1;
+    for (int n = 0; n < 2000000 && (USBD.EVENTCAUSE & 0x800) == 0; n++) { }
+    USBD.EVENTCAUSE = 0x800;
+    Fix(false, 0);
+    Fix(true, 0);
+    for (int n = 0; n < 2000000 && !POWER.USBREGSTATUS.OUTPUTRDY; n++) { }
+    USBD.USBRESET = 0;
+    USBD.EP0SETUP = 0;
+    USBD.EP0DATADONE = 0;
+    USBD.EPDATASTATUS = 0xFFFFFFFF;
+    USBD.INTENSET = 0x00800001;
+    usbOn = true;
+    InterruptOn(IrqUsb);
+    USBD.USBPULLUP = 1;
+}
+
+// Before Main: with `console_wait=open`, until a program on the computer
+// has opened the port, and 10 milliseconds more. A computer says the port
+// is open (DTR) a moment before it starts to listen, and Windows throws
+// away what arrived in between.
+static void ConsoleReady() {
+    if (ConsoleWaits() && usbOn) {
+        while ((usbLines & 1) == 0) Wait();
+        DelayMs(10);
+    }
+}
+
+// A packet of count bytes at the address from, into an endpoint.
+static void Load(int endpoint, uint from, uint count)
+    requires 0 <= endpoint && endpoint < 8
+{
+    atomic {
+        DeviceMemory();
+        USBD.EPIN[endpoint * 5] = from;
+        USBD.EPIN[endpoint * 5 + 1] = count;
+        USBD.ENDEPIN[endpoint] = 0;
+        USBD.STARTEPIN[endpoint] = 1;
+        for (int n = 0; n < 200000 && USBD.ENDEPIN[endpoint] == 0; n++) { }
+        USBD.ENDEPIN[endpoint] = 0;
+    }
+}
+
+// Until endpoint 0's packet has crossed the wire; false if the computer
+// started another request instead, or none of it came in 30 milliseconds
+// (the computer went away in the middle).
+static bool Crossed() {
+    uint t0 = Micros();
+    while (USBD.EP0DATADONE == 0) {
+        if (USBD.EP0SETUP != 0 || USBD.USBRESET != 0) return false;
+        if (Micros() - t0 > 30000) return false;
+    }
+    USBD.EP0DATADONE = 0;
+    return true;
+}
+
+// What Answer sends.
+enum Reply : byte { Device, Configuration, Line, Two }
+
+// Answers a request with the first count bytes of one of the four, or as
+// many as the computer asked for if that is fewer: in packets of 64, the
+// last one short (empty, if the data ended on a full one and the computer
+// had asked for more). The bytes are named here, one at a time, and not
+// handed over as an array: the interrupts stay on while the computer
+// takes them.
+static void Answer(Reply what, int count)
+    requires 0 <= count && count <= 75
+    requires what == Reply.Configuration || count <= 18
+    requires what == Reply.Configuration || what == Reply.Device || count <= 7
+    requires what != Reply.Two || count <= 2
+{
+    int asked = usbSetup[6] | (usbSetup[7] << 8);
+    int n = asked < count ? asked : count;
+    int at = 0;
+    bool more = n > 0;
+    while (more) {
+        int k = n - at;
+        if (k > 64) k = 64;
+        for (int i = 0; i < k; i++) {
+            int j = at + i;
+            byte b = 0;
+            if (what == Reply.Device) b = UsbDevice[j];
+            else if (what == Reply.Configuration) b = UsbConfiguration[j];
+            else if (what == Reply.Line) b = usbLine[j];
+            else b = usbTwo[j];
+            usbZero[i] = b;
+        }
+        USBD.EP0DATADONE = 0;
+        Load(0, usbZeroAt, (uint)k);
+        if (!Crossed()) return;
+        at += k;
+        more = k == 64 && (at < n || n < asked);
+    }
+    USBD.EP0STATUS = 1;
+}
+
+// A request with nothing to send back.
+static void Done() {
+    USBD.EP0STATUS = 1;
+}
+
+// The boot loader. The computer gets its answers for a twentieth of a
+// second more, so that the program that asked, by opening the port at 1200
+// baud, finishes with the port and is told of no error; then the device
+// leaves the bus and the chip restarts into its boot loader.
+static void ToBootLoader() {
+    InterruptsOff();
+    usbLeaving = true;
+    uint t0 = Micros();
+    while (Micros() - t0 < 50000) UsbPoll();
+    USBD.USBPULLUP = 0;
+    UsbMode();
+}
+
+// A port at 1200 baud that no program holds open: the computer's way of
+// asking for the boot loader.
+static void UsbLineChanged() {
+    if (usbLeaving) return;
+    if (usbLine[0] == 0xB0 && usbLine[1] == 0x04 && usbLine[2] == 0 && usbLine[3] == 0 && (usbLines & 1) == 0) {
+        ToBootLoader();
+    }
+}
+
+// The computer reset the bus (it does when it finds the device, and to
+// start over): the chip has turned every endpoint but 0 off by itself,
+// and the rest is as before the computer knew the device.
+static void UsbReset() {
+    USBD.EPINEN = 1;
+    USBD.EPOUTEN = 1;
+    usbConfigured = 0;
+    usbLines = 0;
+    usbBusy = false;
+    usbStuck = false;
+}
+
+// An endpoint's next packet is the first of a sequence again, and it is
+// not refusing. address: its number, and 0x80 if it is to the computer.
+static void Fresh(uint address) {
+    USBD.DTOGGLE = address;
+    USBD.DTOGGLE = 0x100 | address;
+    USBD.EPSTALL = address;
+}
+
+// The request that came on endpoint 0: read and answered.
+static void UsbSetup() {
+    for (int i = 0; i < 8; i++) usbSetup[i] = (byte)USBD.SETUP[i];
+    byte kind = usbSetup[0];
+    byte request = usbSetup[1];
+    usbTwo[0] = 0;
+    usbTwo[1] = 0;
+    if ((kind & 0x60) == 0) {
+        // The requests every device answers.
+        if (request == 5) {
+            // Its address: the chip has taken it, and answered, by itself.
+        } else if (request == 6) {
+            if (usbSetup[3] == 1) Answer(Reply.Device, 18);
+            else if (usbSetup[3] == 2) Answer(Reply.Configuration, 75);
+            else USBD.EP0STALL = 1;         // no texts, and no other speed
+        } else if (request == 9) {
+            usbConfigured = usbSetup[2];
+            if (usbConfigured != 0) {
+                USBD.EPINEN = 0x0B;         // 0, 1 and 3
+                USBD.EPOUTEN = 0x05;        // 0 and 2
+                Fresh(0x81);
+                Fresh(0x02);
+                Fresh(0x83);
+                USBD.EPDATASTATUS = 0xFFFFFFFF;
+            } else {
+                USBD.EPINEN = 1;
+                USBD.EPOUTEN = 1;
+            }
+            usbBusy = false;
+            usbStuck = false;
+            Done();
+        } else if (request == 0) {
+            Answer(Reply.Two, 2);           // its status: nothing to say
+        } else if (request == 8) {
+            usbTwo[0] = usbConfigured;
+            Answer(Reply.Two, 1);
+        } else if (request == 10) {
+            Answer(Reply.Two, 1);           // the interface's setting: its only one
+        } else if (request == 1 || request == 3 || request == 11) {
+            Done();
+        } else {
+            USBD.EP0STALL = 1;
+        }
+        return;
+    }
+    if ((kind & 0x7F) == 0x21) {
+        // The serial port's own.
+        if (request == 0x20) {
+            // The speed and the bits, in a packet of 7 that follows: let
+            // in, then moved from the endpoint to memory.
+            USBD.EP0DATADONE = 0;
+            USBD.EP0RCVOUT = 1;
+            if (!Crossed()) return;
+            atomic {
+                uint size = USBD.SIZEOUT[0];
+                USBD.EPOUT[0] = usbZeroAt;
+                USBD.EPOUT[1] = size > 64 ? 64 : size;
+                USBD.ENDEPOUT[0] = 0;
+                USBD.STARTEPOUT[0] = 1;
+                for (int n = 0; n < 200000 && USBD.ENDEPOUT[0] == 0; n++) { }
+                USBD.ENDEPOUT[0] = 0;
+                DeviceMemory();
+            }
+            for (int i = 0; i < 7; i++) usbLine[i] = usbZero[i];
+            Done();
+            UsbLineChanged();
+        } else if (request == 0x21) {
+            Answer(Reply.Line, 7);
+        } else if (request == 0x22) {
+            usbLines = usbSetup[2];
+            usbStuck = false;
+            Done();
+            UsbLineChanged();
+        } else if (request == 0x23) {
+            Done();                         // a break: nothing to do with it
+        } else {
+            USBD.EP0STALL = 1;
+        }
+        return;
+    }
+    USBD.EP0STALL = 1;
+}
+
+// What the handler does, for a program that has stopped with its
+// interrupts off as well: the computer still gets its answers, and can
+// still ask for the boot loader.
+static void UsbPoll() {
+    if (USBD.USBRESET != 0) {
+        USBD.USBRESET = 0;
+        UsbReset();
+    }
+    if (USBD.EP0SETUP != 0) {
+        USBD.EP0SETUP = 0;
+        UsbSetup();
+    }
+}
+
+[Interrupt(IrqUsb)]
+static void OnUsb() {
+    UsbPoll();
+    uint settled = USBD.EP0SETUP;       // read back: the line has dropped before the handler returns
+}
+
+// Whether endpoint 3 can take a packet: with the interrupts off.
+static bool Room() {
+    if (!usbBusy) return true;
+    if ((USBD.EPDATASTATUS & 8) == 0) return false;
+    USBD.EPDATASTATUS = 8;
+    usbBusy = false;
+    return true;
+}
+
+// One packet of k bytes of s, from s[from] on, to the computer: waited
+// for up to a quarter of a second, while the packet before it leaves.
+static bool Send(in byte[] s, int from, int k)
+    requires 0 <= k && k <= 64
+    requires 0 <= from && from + k <= s.Length
+{
+    uint t0 = Micros();
+    while (true) {
+        bool gone = false;
+        // A handler may print in the middle of this: a packet is one's or the other's.
+        atomic {
+            if (Room()) {
+                for (int i = 0; i < k; i++) usbText[i] = s[from + i];
+                Load(3, usbTextAt, (uint)k);
+                usbBusy = true;
+                gone = true;
+            }
+        }
+        if (gone) return true;
+        if (usbConfigured == 0 || Micros() - t0 > 250000) {
+            usbStuck = true;
+            return false;
+        }
+    }
+}
+
+// Writes count bytes of s, from s[start] on: kept (chip.clank), and sent
+// to the computer in packets of 64. A Write that ends on a full packet
+// sends an empty one after it, which is how the computer knows nothing
+// more is coming just now.
+//
+// Not sent if no program has the port open. If the computer stops taking
+// the bytes, one Write waits a quarter of a second and the next ones not
+// at all, until it takes them again.
+static void Write(in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length
+    requires start + count <= s.Length
+{
+    Keep(s, start, count);
+    if (count == 0 || usbConfigured == 0 || (usbLines & 1) == 0) return;
+    if (usbStuck) {
+        bool room = false;
+        atomic { room = Room(); }
+        if (!room) return;
+        usbStuck = false;
+    }
+    int at = 0;
+    while (at < count) {
+        int k = count - at;
+        if (k > 64) k = 64;
+        if (!Send(s, start + at, k)) return;
+        at += k;
+    }
+    if ((count & 63) == 0) Send(s, start, 0);
+}
+
+// Until what was written has left the chip, or a quarter of a second.
+static void ConsoleFlush() {
+    uint t0 = Micros();
+    bool room = false;
+    while (!room && Micros() - t0 < 250000) {
+        atomic { room = Room(); }
+    }
+}
+
+// Where a program that has ended or stopped stays: its guard taken back,
+// its interrupts off, and the USB still answered, so the computer keeps
+// the port and can ask for the boot loader.
+static void ConsoleEnd(bool first) {
+    GuardOff();
+    InterruptsOff();
+    while (true) UsbPoll();
+}

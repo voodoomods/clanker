@@ -1,0 +1,499 @@
+// Checking an ECDSA signature (FIPS 186-5, SEC 1) on NIST's P-256 or
+// P-384: what a certificate signed by an EC key carries, and what a TLS 1.3
+// server signs its handshake with when its key is one.
+//
+//     if (Ecdsa.Verify(Ecdsa.P256, key, 0, 65, hash, 0, 32, rs, 0)) ...
+//
+// key is the public key as SEC 1 writes it uncompressed (04, x, y); hash
+// the message's digest (its leftmost bytes are used, as many as the
+// curve's, when it is longer); rs the signature as r then s, each as long
+// as the curve's numbers (32 or 48 bytes): FromDer makes that from the
+// DER a certificate or TLS carries.
+//
+// All of it is public, so its time doesn't matter (clanker/lib/crypto/bignum.clank):
+// u1 * G + u2 * Q is made with both numbers in windowed NAF form at once,
+// G's odd multiples from a table in flash (ecdsa.bin)
+// and Q's made first; points in Jacobian coordinates, numbers mod p in
+// Montgomery's form; x checked without an inverse.
+
+namespace Ecdsa;
+
+const byte[] Tables = File("ecdsa.bin");
+const int P256 = 256;
+const int P384 = 384;
+const int Most = 12;                // words of the largest curve's numbers
+const int GWidth = 6;               // G's NAF window: its 16 odd multiples in the table
+const int QWidth = 5;               // Q's: 8 odd multiples, made each time
+const int Digits = 32 * Most + 1;   // a NAF's digits, at most
+
+struct Curve {
+    public uint[Most] p;
+    public uint[Most] n;
+    public uint[Most] b;                   // b, the curve's constant (a is -3), in Montgomery's form
+    public uint[Most] one;                 // 1 in Montgomery's form: R mod p
+    public uint[Most] r2p;                 // R^2 mod p
+    public uint[Most] r2n;                 // R^2 mod n
+    public uint p0;                        // Inv0(p[0])
+    public uint n0;                        // Inv0(n[0])
+    public int k;                          // words
+    public int table;                      // where G's multiples start in Tables
+}
+
+// The work of the point operations: their numbers in between.
+struct Work {
+    public uint[Most + 2] t;
+    public uint[Most] a;
+    public uint[Most] b;
+    public uint[Most] c;
+    public uint[Most] d;
+    public uint[Most] e;
+    public uint[Most] f;
+    public uint[Most] g;
+    public uint[Most] h;
+}
+
+// A point in Jacobian coordinates (x / z^2, y / z^3), Montgomery's form;
+// z zero for the point at infinity.
+struct Point {
+    public uint[Most] x;
+    public uint[Most] y;
+    public uint[Most] z;
+}
+
+// The word at Tables[at .. at + 4], low byte first.
+static uint Word(int at)
+    requires 0 <= at && at <= Tables.Length - 4
+{
+    return (uint)Tables[at] | ((uint)Tables[at + 1] << 8) | ((uint)Tables[at + 2] << 16) | ((uint)Tables[at + 3] << 24);
+}
+
+static void Load(ref uint[] a, int k, int at)
+    requires 0 <= k && k <= a.Length
+{
+    for (int i = 0; i < k; i++) {
+        int w = at + 4 * i;
+        if (w >= 0 && w <= Tables.Length - 4) a[i] = Word(w);
+    }
+}
+
+// The curve's numbers from the table: P-256's block first, then P-384's,
+// each p, n, b, one, R^2 mod p, R^2 mod n, then G's 16 odd multiples
+// (x, y), each a number of k words.
+static bool LoadCurve(ref Curve c, int which) {
+    int at;
+    int k;
+    if (which == P256) {
+        k = 8;
+        at = 0;
+    } else if (which == P384) {
+        k = 12;
+        at = 6 * 32 + 16 * 64;
+    } else {
+        return false;
+    }
+    c.k = k;
+    int size = 4 * k;
+    Load(ref c.p, k, at);
+    Load(ref c.n, k, at + size);
+    Load(ref c.b, k, at + 2 * size);
+    Load(ref c.one, k, at + 3 * size);
+    Load(ref c.r2p, k, at + 4 * size);
+    Load(ref c.r2n, k, at + 5 * size);
+    c.table = at + 6 * size;
+    c.p0 = Big.Inv0(c.p[0]);
+    c.n0 = Big.Inv0(c.n[0]);
+    return true;
+}
+
+// ---- numbers mod p, in Montgomery's form ----
+
+static void Mul(ref uint[] r, in uint[] a, in uint[] b, in Curve c, ref uint[] t)
+    requires r.Length == Most && a.Length == Most && b.Length == Most && t.Length == Most + 2
+{
+    int k = c.k;
+    if (k < 1 || k > Most) return;          // never
+    Big.MontMul(ref r, a, b, c.p, c.p0, k, ref t);
+}
+
+static void Add(ref uint[] r, in uint[] a, in uint[] b, in Curve c)
+    requires r.Length == Most && a.Length == Most && b.Length == Most
+{
+    int k = c.k;
+    if (k < 1 || k > Most) return;
+    Big.ModAdd(ref r, a, b, c.p, k);
+}
+
+static void Sub(ref uint[] r, in uint[] a, in uint[] b, in Curve c)
+    requires r.Length == Most && a.Length == Most && b.Length == Most
+{
+    int k = c.k;
+    if (k < 1 || k > Most) return;
+    Big.ModSub(ref r, a, b, c.p, k);
+}
+
+// ---- points ----
+
+// p = 2p (dbl-2001-b, a = -3: 3 multiplies, 5 squares).
+static void Double(ref Point p, in Curve c, ref Work w) {
+    Mul(ref w.d, p.z, p.z, c, ref w.t);         // delta = z^2
+    Mul(ref w.g, p.y, p.y, c, ref w.t);         // gamma = y^2
+    Mul(ref w.b, p.x, w.g, c, ref w.t);         // beta = x gamma
+    Sub(ref w.e, p.x, w.d, c);
+    Add(ref w.f, p.x, w.d, c);
+    Mul(ref w.a, w.e, w.f, c, ref w.t);
+    Add(ref w.e, w.a, w.a, c);
+    Add(ref w.c, w.e, w.a, c);                  // alpha = 3 (x - delta)(x + delta)
+    Add(ref w.e, p.y, p.z, c);
+    Mul(ref w.f, w.e, w.e, c, ref w.t);
+    Sub(ref w.e, w.f, w.g, c);
+    Sub(ref p.z, w.e, w.d, c);                  // z3 = (y + z)^2 - gamma - delta
+    Add(ref w.e, w.b, w.b, c);
+    Add(ref w.f, w.e, w.e, c);                  // 4 beta
+    Add(ref w.e, w.f, w.f, c);                  // 8 beta
+    Mul(ref w.a, w.c, w.c, c, ref w.t);
+    Sub(ref p.x, w.a, w.e, c);                  // x3 = alpha^2 - 8 beta
+    Sub(ref w.e, w.f, p.x, c);
+    Mul(ref w.a, w.c, w.e, c, ref w.t);         // alpha (4 beta - x3)
+    Mul(ref w.e, w.g, w.g, c, ref w.t);
+    Add(ref w.f, w.e, w.e, c);
+    Add(ref w.e, w.f, w.f, c);
+    Add(ref w.f, w.e, w.e, c);                  // 8 gamma^2
+    Sub(ref p.y, w.a, w.f, c);                  // y3
+}
+
+static bool IsZero(in uint[] a, in Curve c)
+    requires a.Length == Most
+{
+    int k = c.k;
+    if (k < 1 || k > Most) return true;
+    return Big.IsZero(a, k);
+}
+
+// p += (x2, y2), an affine point (madd-2007-bl: 7 multiplies, 4 squares).
+static void AddAffine(ref Point p, in uint[] x2, in uint[] y2, in Curve c, ref Work w)
+    requires x2.Length == Most && y2.Length == Most
+{
+    if (IsZero(p.z, c)) {
+        for (int i = 0; i < Most; i++) {
+            p.x[i] = x2[i];
+            p.y[i] = y2[i];
+            p.z[i] = c.one[i];
+        }
+        return;
+    }
+    Mul(ref w.a, p.z, p.z, c, ref w.t);         // z1z1
+    Mul(ref w.b, x2, w.a, c, ref w.t);          // u2
+    Mul(ref w.c, p.z, w.a, c, ref w.t);
+    Mul(ref w.d, y2, w.c, c, ref w.t);          // s2
+    Sub(ref w.e, w.b, p.x, c);                  // h = u2 - x1
+    Sub(ref w.f, w.d, p.y, c);                  // s2 - y1
+    if (IsZero(w.e, c)) {
+        if (IsZero(w.f, c)) Double(ref p, c, ref w);
+        else Big.Zero(ref p.z, Most);
+        return;
+    }
+    Add(ref w.b, w.f, w.f, c);                  // r
+    Mul(ref w.g, w.e, w.e, c, ref w.t);         // hh
+    Add(ref w.c, w.g, w.g, c);
+    Add(ref w.d, w.c, w.c, c);                  // i = 4 hh
+    Mul(ref w.f, w.e, w.d, c, ref w.t);         // j = h i
+    Mul(ref w.c, p.x, w.d, c, ref w.t);         // v = x1 i
+    Add(ref w.d, p.z, w.e, c);
+    Mul(ref w.h, w.d, w.d, c, ref w.t);
+    Sub(ref w.d, w.h, w.a, c);
+    Sub(ref p.z, w.d, w.g, c);                  // z3 = (z1 + h)^2 - z1z1 - hh
+    Mul(ref w.a, w.b, w.b, c, ref w.t);
+    Sub(ref w.d, w.a, w.f, c);
+    Add(ref w.a, w.c, w.c, c);
+    Sub(ref p.x, w.d, w.a, c);                  // x3 = r^2 - j - 2v
+    Sub(ref w.d, w.c, p.x, c);
+    Mul(ref w.a, w.b, w.d, c, ref w.t);
+    Mul(ref w.d, p.y, w.f, c, ref w.t);
+    Add(ref w.h, w.d, w.d, c);
+    Sub(ref p.y, w.a, w.h, c);                  // y3 = r (v - x3) - 2 y1 j
+}
+
+// p += q, both Jacobian (add-2007-bl: 11 multiplies, 5 squares).
+static void AddPoint(ref Point p, in Point q, in Curve c, ref Work w) {
+    if (IsZero(q.z, c)) return;
+    if (IsZero(p.z, c)) {
+        for (int i = 0; i < Most; i++) {
+            p.x[i] = q.x[i];
+            p.y[i] = q.y[i];
+            p.z[i] = q.z[i];
+        }
+        return;
+    }
+    Mul(ref w.a, p.z, p.z, c, ref w.t);         // z1z1
+    Mul(ref w.b, q.z, q.z, c, ref w.t);         // z2z2
+    Mul(ref w.c, p.x, w.b, c, ref w.t);         // u1
+    Mul(ref w.d, q.x, w.a, c, ref w.t);         // u2
+    Mul(ref w.e, q.z, w.b, c, ref w.t);
+    Mul(ref w.f, p.y, w.e, c, ref w.t);         // s1
+    Mul(ref w.e, p.z, w.a, c, ref w.t);
+    Mul(ref w.g, q.y, w.e, c, ref w.t);         // s2
+    Sub(ref w.h, w.d, w.c, c);                  // h
+    Sub(ref w.e, w.g, w.f, c);
+    if (IsZero(w.h, c)) {
+        if (IsZero(w.e, c)) Double(ref p, c, ref w);
+        else Big.Zero(ref p.z, Most);
+        return;
+    }
+    Add(ref w.g, w.e, w.e, c);                  // r
+    Add(ref w.d, p.z, q.z, c);
+    Mul(ref w.e, w.d, w.d, c, ref w.t);
+    Sub(ref w.d, w.e, w.a, c);
+    Sub(ref w.e, w.d, w.b, c);
+    Mul(ref p.z, w.e, w.h, c, ref w.t);         // z3 = ((z1 + z2)^2 - z1z1 - z2z2) h
+    Add(ref w.a, w.h, w.h, c);
+    Mul(ref w.b, w.a, w.a, c, ref w.t);         // i = (2h)^2
+    Mul(ref w.a, w.h, w.b, c, ref w.t);         // j = h i
+    Mul(ref w.d, w.c, w.b, c, ref w.t);         // v = u1 i
+    Mul(ref w.b, w.g, w.g, c, ref w.t);
+    Sub(ref w.c, w.b, w.a, c);
+    Add(ref w.b, w.d, w.d, c);
+    Sub(ref p.x, w.c, w.b, c);                  // x3 = r^2 - j - 2v
+    Sub(ref w.c, w.d, p.x, c);
+    Mul(ref w.b, w.g, w.c, c, ref w.t);
+    Mul(ref w.c, w.f, w.a, c, ref w.t);
+    Add(ref w.d, w.c, w.c, c);
+    Sub(ref p.y, w.b, w.d, c);                  // y3 = r (v - x3) - 2 s1 j
+}
+
+// ---- scalars ----
+
+// u in windowed NAF form, digits[i] for bit i: each odd or zero, below
+// 2^(width-1) in size, and of any width bits in a row at most one not
+// zero. The number of digits, the last not zero.
+static int Naf(ref sbyte[] digits, in uint[] u, int k, int width)
+    requires digits.Length == Digits && u.Length == Most && 1 <= k && k <= Most
+    requires 2 <= width && width <= 7
+{
+    uint[Most + 1] d;
+    for (int i = 0; i < k; i++) d[i] = u[i];
+    for (int i = 0; i < Digits; i++) digits[i] = 0;
+    int whole = 1 << width;
+    int half = whole >> 1;
+    int last = 0;
+    int at = 0;
+    while (at < Digits) {
+        bool any = false;
+        for (int j = 0; j <= k; j++) {
+            if (d[j] != 0) any = true;
+        }
+        if (!any) break;
+        if ((d[0] & 1) != 0) {
+            int v = (int)(d[0] & (uint)(whole - 1));
+            if (v >= half) v -= whole;
+            digits[at] = (sbyte)v;
+            last = at + 1;
+            // d -= v
+            long carry = -(long)v;
+            for (int j = 0; j <= k; j++) {
+                carry += (long)d[j];
+                d[j] = (uint)carry;
+                carry >>= 32;
+            }
+        }
+        // d >>= 1
+        for (int j = 0; j < k; j++) d[j] = (d[j] >> 1) | (d[j + 1] << 31);
+        d[k] >>= 1;
+        at++;
+    }
+    return last;
+}
+
+// r = a^-1 mod n for a in 1 .. n - 1, n prime: a^(n - 2), all in
+// Montgomery's form mod n; r comes out in it too.
+static void InverseN(ref uint[] r, in uint[] am, in Curve c, ref uint[] t)
+    requires r.Length == Most && am.Length == Most && t.Length == Most + 2
+{
+    int k = c.k;
+    if (k < 1 || k > Most) return;
+    uint[Most] e;
+    uint[Most] x;
+    uint[Most] two;
+    two[0] = 2;
+    Big.Sub(ref e, c.n, two, k);                // n - 2
+    int top = Big.Bits(e, k) - 1;
+    Big.Copy(ref r, am, k);
+    for (int i = top - 1; i >= 0; i--) {
+        Big.MontMul(ref x, r, r, c.n, c.n0, k, ref t);
+        if (Big.Bit(e, k, i) != 0) Big.MontMul(ref r, x, am, c.n, c.n0, k, ref t);
+        else Big.Copy(ref r, x, k);
+    }
+}
+
+// ---- the signature ----
+
+// r then s, each size bytes, into rs[at ..], from the DER a certificate or
+// TLS carries: SEQUENCE { INTEGER r, INTEGER s }, nothing after it, each
+// length and number in its shortest form and not negative. False for
+// anything else.
+static bool FromDer(ref byte[] rs, int rsAt, in byte[] der, int at, int count, int size)
+    requires 0 <= at && at <= der.Length && 0 <= count && count <= der.Length && at + count <= der.Length
+    requires 0 <= rsAt && 1 <= size && size <= 64 && rsAt <= rs.Length - 2 * size
+{
+    if (count < 8 || count > 2 + 2 * (2 + size + 1)) return false;
+    int end = at + count;
+    if (end > der.Length) return false;
+    int p = at;
+    if (p > end - 2) return false;
+    if (der[p] != 0x30 || der[p + 1] != count - 2) return false;     // short form only: never 128 or more here
+    p += 2;
+    for (int which = 0; which < 2; which++) {
+        if (p > end - 2 || der[p] != 0x02) return false;
+        int len = der[p + 1];
+        p += 2;
+        if (len < 1 || len > size + 1) return false;
+        int stop = p + len;
+        if (stop > end) return false;
+        if ((der[p] & 0x80) != 0) return false;                         // negative
+        if (len > 1 && der[p] == 0) {
+            int next = p + 1;
+            if (next < stop && (der[next] & 0x80) == 0) return false;   // not the shortest
+        }
+        int first = p;
+        if (len == size + 1) {
+            if (der[p] != 0) return false;                              // too large
+            first = p + 1;
+        }
+        int to = rsAt + which * size;
+        int last = to + size;
+        if (to < 0 || last > rs.Length) return false;
+        for (int i = 0; i < size; i++) rs[to + i] = 0;
+        // the number's bytes, from its low end, to rs[to .. last]'s low end
+        int q = stop;
+        int d = last;
+        while (q > first && d > to) {
+            q--;
+            d--;
+            rs[d] = der[q];
+        }
+        p = stop;
+    }
+    return p == end;
+}
+
+// Whether rs[rsAt ..] (r then s) is a signature of hash by key (04 x y) on
+// the curve which (P256 or P384).
+[Small] static bool Verify(int which, in byte[] key, int keyAt, int keyCount, in byte[] hash, int hashAt, int hashCount,
+                   in byte[] rs, int rsAt)
+    requires 0 <= keyAt && keyAt <= key.Length && 0 <= keyCount && keyCount <= key.Length && keyAt + keyCount <= key.Length
+    requires 0 <= hashAt && hashAt <= hash.Length && 0 <= hashCount && hashCount <= hash.Length && hashAt + hashCount <= hash.Length
+    requires 0 <= rsAt && rsAt <= rs.Length
+{
+    Curve c;
+    if (!LoadCurve(ref c, which)) return false;
+    int k = c.k;
+    if (k < 1 || k > Most) return false;
+    int size = 4 * k;
+    if (keyCount != 1 + 2 * size || keyAt >= key.Length || key[keyAt] != 4) return false;
+    int sAt = rsAt + size;
+    if (sAt + size > rs.Length) return false;
+    int xAt = keyAt + 1;
+    int yAt = xAt + size;
+    if (yAt + size > key.Length) return false;
+    Work w;
+    uint[Most] r;
+    uint[Most] s;
+    uint[Most] e;
+    Big.FromBe(ref r, k, rs, rsAt, size);
+    Big.FromBe(ref s, k, rs, sAt, size);
+    if (Big.IsZero(r, k) || Big.IsZero(s, k)) return false;
+    if (Big.Cmp(r, c.n, k) >= 0 || Big.Cmp(s, c.n, k) >= 0) return false;
+    // Q, in Montgomery's form, on the curve: y^2 = x^3 - 3x + b
+    uint[Most] qx;
+    uint[Most] qy;
+    Big.FromBe(ref w.a, k, key, xAt, size);
+    Big.FromBe(ref w.b, k, key, yAt, size);
+    if (Big.Cmp(w.a, c.p, k) >= 0 || Big.Cmp(w.b, c.p, k) >= 0) return false;
+    Mul(ref qx, w.a, c.r2p, c, ref w.t);
+    Mul(ref qy, w.b, c.r2p, c, ref w.t);
+    Mul(ref w.a, qx, qx, c, ref w.t);
+    Mul(ref w.b, w.a, qx, c, ref w.t);          // x^3
+    Add(ref w.c, qx, qx, c);
+    Add(ref w.d, w.c, qx, c);                   // 3x
+    Sub(ref w.a, w.b, w.d, c);
+    Add(ref w.b, w.a, c.b, c);                  // x^3 - 3x + b
+    Mul(ref w.a, qy, qy, c, ref w.t);
+    if (Big.Cmp(w.a, w.b, k) != 0) return false;
+    // e: the hash's leftmost bytes, as many as n's, mod n (n is 8k bits here)
+    int used = hashCount < size ? hashCount : size;
+    Big.FromBe(ref e, k, hash, hashAt, used);
+    if (Big.Cmp(e, c.n, k) >= 0) Big.SubIn(ref e, c.n, k);
+    // w = s^-1 mod n; u1 = e w, u2 = r w (out of Montgomery's form: one
+    // factor in it, the other not)
+    uint[Most] u1;
+    uint[Most] u2;
+    Big.MontMul(ref w.a, s, c.r2n, c.n, c.n0, k, ref w.t);
+    InverseN(ref w.b, w.a, c, ref w.t);
+    Big.MontMul(ref u1, e, w.b, c.n, c.n0, k, ref w.t);
+    Big.MontMul(ref u2, r, w.b, c.n, c.n0, k, ref w.t);
+    sbyte[Digits] n1;
+    sbyte[Digits] n2;
+    int len1 = Naf(ref n1, u1, k, GWidth);
+    int len2 = Naf(ref n2, u2, k, QWidth);
+    // Q's odd multiples: q[i] = (2i + 1) Q
+    Point[8] q;
+    for (int i = 0; i < Most; i++) {
+        q[0].x[i] = qx[i];
+        q[0].y[i] = qy[i];
+        q[0].z[i] = c.one[i];
+    }
+    Point twice;
+    Big.Copy(ref twice.x, qx, Most);
+    Big.Copy(ref twice.y, qy, Most);
+    Big.Copy(ref twice.z, c.one, Most);
+    Double(ref twice, c, ref w);
+    for (int i = 1; i < 8; i++) {
+        q[i] = q[i - 1];
+        AddPoint(ref q[i], twice, c, ref w);
+    }
+    // u1 G + u2 Q, from the top digit down
+    Point acc;
+    Point neg;
+    uint[Most] gx;
+    uint[Most] gy;
+    int len = len1 > len2 ? len1 : len2;
+    for (int i = len - 1; i >= 0; i--) {
+        if (!IsZero(acc.z, c)) Double(ref acc, c, ref w);
+        int d1 = n1[i];
+        if (d1 != 0) {
+            int m = (d1 < 0 ? -d1 : d1) >> 1;
+            int at = c.table + m * 2 * size;
+            Load(ref gx, k, at);
+            Load(ref gy, k, at + size);
+            if (d1 < 0) {
+                Big.Copy(ref w.a, gy, k);
+                Sub(ref gy, c.p, w.a, c);       // -y: p - y (y isn't 0 on these curves)
+            }
+            AddAffine(ref acc, gx, gy, c, ref w);
+        }
+        int d2 = n2[i];
+        if (d2 != 0) {
+            int m = (d2 < 0 ? -d2 : d2) >> 1;
+            if (m >= 0 && m < 8) {
+                if (d2 > 0) {
+                    AddPoint(ref acc, q[m], c, ref w);
+                } else {
+                    neg = q[m];
+                    Big.Copy(ref w.a, neg.y, Most);
+                    Big.Sub(ref neg.y, c.p, w.a, k);
+                    AddPoint(ref acc, neg, c, ref w);
+                }
+            }
+        }
+    }
+    if (IsZero(acc.z, c)) return false;
+    // x = X / Z^2 mod p, and x mod n must be r: r Z^2 = X, or (r + n) Z^2 = X
+    // when r + n is below p.
+    Mul(ref w.a, acc.z, acc.z, c, ref w.t);
+    Mul(ref w.b, r, c.r2p, c, ref w.t);
+    Mul(ref w.c, w.b, w.a, c, ref w.t);
+    if (Big.Cmp(w.c, acc.x, k) == 0) return true;
+    if (Big.Add(ref w.d, r, c.n, k) != 0 || Big.Cmp(w.d, c.p, k) >= 0) return false;
+    Mul(ref w.b, w.d, c.r2p, c, ref w.t);
+    Mul(ref w.c, w.b, w.a, c, ref w.t);
+    return Big.Cmp(w.c, acc.x, k) == 0;
+}

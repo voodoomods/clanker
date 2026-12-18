@@ -1,0 +1,285 @@
+// The ESP32-P4's first converter from a voltage to a number (ADC1), and
+// its temperature sensor.
+//
+// A reading is 12 bits. With the attenuation it starts with, 4,095 is
+// about 3.1 volts. The inputs are pins 16 to 23 (the converter's inputs 0
+// to 7). The converter is the low-power part's (LP_ADC), started by the
+// program; its zero is found by AdcOn, which reads the chip's own ground
+// as ESP-IDF does on a chip with no numbers burnt in. ESP-IDF's further
+// correction of a reading into millivolts is not applied, so two chips
+// differ by a few percent.
+//
+// The converter's analog settings are written over the chip's analog
+// bus (its "regi2c"), which the P4's ROM has no routine for: AnalogWrite
+// does it as ESP-IDF's regi2c_impl.c does. The registers, their bits and
+// the order of the steps are ESP-IDF 6.1's (soc/lp_adc_reg.h,
+// soc/lp_i2c_ana_mst_reg.h, soc/lpperi_reg.h, soc/pmu_reg.h,
+// soc/tsens_reg.h, soc/regi2c_saradc.h, hal/adc_ll.h, hal/sar_ctrl_ll.h,
+// hal/regi2c_ctrl_ll.h, hal/temperature_sensor_ll.h, regi2c_impl.c,
+// adc_oneshot.c, adc_oneshot_hal.c, adc_hal_common.c, sar_periph_ctrl.c,
+// sar_tsens_ctrl.c).
+
+namespace Chip;
+
+const int AdcBits = 12;
+const int AdcFirstPin = 16;     // the converter's input 0; inputs 1 to 7 are the pins after it
+
+// The low-power part's clocks and resets.
+registers LPPERI at 0x50120000 {
+    uint CLK_EN at 0x00 {
+        bool CK_EN_LP_TSENS at 17;
+        bool CK_EN_LP_ADC at 23;
+        bool CK_EN_LP_I2CMST at 27;     // the analog bus
+    }
+    uint RESET_EN at 0x08 {
+        bool RST_EN_LP_TSENS at 18;
+    }
+}
+
+// The master of the analog bus.
+registers ANA_I2C at 0x50124000 {
+    uint I2C0_CTRL at 0x00 {
+        uint SLAVE_ID at 7:0;           // the analog block
+        uint ADDRESS at 15:8;           // its register
+        uint DATA at 23:16;
+        bool WRITE at 24;               // 0: a read
+        bool BUSY at 25;
+    }
+    uint ANA_CONF1 at 0x1C {
+        uint CONF at 23:0;
+    }
+    uint ANA_CONF2 at 0x20 {
+        uint CONF at 23:0;              // which analog blocks the bus reaches: bit 7 the converters'
+    }
+    uint CLK160M at 0x34 {
+        bool CLK_I2C_MST_SEL_160M at 0;
+    }
+}
+
+registers PMU at 0x50115000 {
+    uint RF_PWC at 0x15C {
+        bool PERIF_I2C_RSTB at 26;      // 0: the converters' end of the analog bus held in reset
+        bool XPD_PERIF_I2C at 27;       // that end powered
+    }
+}
+
+registers LP_ADC at 0x50127000 {
+    uint READER1_CTRL at 0x00 {
+        uint SAR1_CLK_DIV at 7:0;
+        bool SAR1_DATA_INV at 28;
+    }
+    uint MEAS1_CTRL2 at 0x0C {
+        uint MEAS1_DATA_SAR at 15:0;    // the reading
+        bool MEAS1_DONE_SAR at 16;
+        bool MEAS1_START_SAR at 17;     // written 1: convert
+        bool MEAS1_START_FORCE at 18;   // the program starts conversions
+        uint SAR1_EN_PAD at 30:19;      // one bit an input
+        bool SAR1_EN_PAD_FORCE at 31;   // the program chooses the input
+    }
+    uint MEAS1_MUX at 0x10 {
+        bool SAR1_DIG_FORCE at 31;      // the digital controller has the converter
+    }
+    uint ATTEN1 at 0x14;                // two bits an input: 0 is no attenuation, 3 the most
+    uint FORCE_WPD_SAR at 0x3C {
+        uint FORCE_XPD_SAR1 at 1:0;     // 3: powered
+        uint FORCE_XPD_SAR2 at 3:2;
+    }
+}
+
+// The converters' digital controller, which ESP-IDF also powers the
+// converter through.
+registers ADC_DIG at 0x500DE000 {
+    uint CTRL at 0x00 {
+        bool SAR_CLK_GATED at 5;
+        uint XPD_SAR1_FORCE at 27:26;
+        uint XPD_SAR2_FORCE at 29:28;
+    }
+}
+
+registers LP_TSENS at 0x5012F000 {
+    uint CTRL at 0x00 {
+        uint OUT at 7:0;
+        bool SAMPLE_EN at 9;
+        bool POWER_UP at 22;
+    }
+}
+
+// The converters' analog block on the analog bus, and its registers.
+const uint AnalogSar = 0x69;
+const uint AnalogCodeLow = 0;       // the code a conversion starts from, its low 8 bits
+const uint AnalogCodeHigh = 1;      // and its high 4, in bits 3 to 0
+const uint AnalogDref = 2;          // the converter's reference, bits 6 to 4
+const uint AnalogTsensDac = 6;      // the temperature sensor's range, bits 3 to 0
+const uint AnalogGround = 7;        // bit 5: ADC1's input put to ground inside the chip
+
+// Bits msb to lsb of one of the converters' analog registers become value.
+static void AnalogWrite(uint address, int msb, int lsb, uint value)
+    requires 0 <= lsb && lsb <= msb && msb < 8
+{
+    ANA_I2C.ANA_CONF2.CONF = 0;
+    ANA_I2C.ANA_CONF1.CONF = 0;
+    ANA_I2C.ANA_CONF2.CONF = 1 << 7;
+    while (ANA_I2C.I2C0_CTRL.BUSY) { }
+    ANA_I2C.I2C0_CTRL.Write(SLAVE_ID: AnalogSar, ADDRESS: address);
+    while (ANA_I2C.I2C0_CTRL.BUSY) { }
+    uint mask = ((uint)2 << msb) - ((uint)1 << lsb);
+    uint now = ANA_I2C.I2C0_CTRL.DATA & ~mask | value << lsb & mask;
+    ANA_I2C.I2C0_CTRL.Write(SLAVE_ID: AnalogSar, ADDRESS: address, DATA: now, WRITE: true);
+    while (ANA_I2C.I2C0_CTRL.BUSY) { }
+}
+
+// The analog bus's clock on, and the converters' end of it powered and
+// out of reset: once.
+static void AnalogOn() {
+    if (PMU.RF_PWC.XPD_PERIF_I2C && PMU.RF_PWC.PERIF_I2C_RSTB && LPPERI.CLK_EN.CK_EN_LP_I2CMST) return;
+    atomic {
+        LPPERI.CLK_EN.CK_EN_LP_I2CMST = true;
+        ANA_I2C.CLK160M.CLK_I2C_MST_SEL_160M = true;
+        PMU.RF_PWC.PERIF_I2C_RSTB = false;
+    }
+    Delay(1);
+    atomic {
+        PMU.RF_PWC.XPD_PERIF_I2C = true;
+        PMU.RF_PWC.PERIF_I2C_RSTB = true;
+    }
+}
+
+// The code the converter starts each conversion from, which is where its
+// zero is: one for each attenuation, 0 until it has been found.
+static uint[4] adcZero;
+static uint adcZeroNow = 4;     // the attenuation whose code the converter has
+
+static void AdcCode(uint code) {
+    AnalogWrite(AnalogCodeHigh, 3, 0, code >> 8);
+    AnalogWrite(AnalogCodeLow, 7, 0, code & 0xFF);
+}
+
+// One conversion of the input chosen.
+static uint AdcConvert() {
+    LP_ADC.MEAS1_CTRL2.MEAS1_START_SAR = false;
+    LP_ADC.MEAS1_CTRL2.MEAS1_START_SAR = true;
+    while (!LP_ADC.MEAS1_CTRL2.MEAS1_DONE_SAR) { }
+    return LP_ADC.MEAS1_CTRL2.MEAS1_DATA_SAR & 0xFFF;
+}
+
+// Finds the code for an attenuation: the converter's input is put to
+// ground inside the chip, and the code sought at which it just reads 0,
+// ten times; the least and the most are left out of the average. About
+// 130 conversions.
+static void AdcFindZero(uint attenuation)
+    requires attenuation < 4
+{
+    uint kept = LP_ADC.ATTEN1;
+    LP_ADC.ATTEN1 = kept & ~(uint)3 | attenuation;      // with no input chosen the chip takes input 0's
+    LP_ADC.MEAS1_CTRL2.SAR1_EN_PAD = 0;
+    AnalogWrite(AnalogGround, 5, 5, 1);
+    uint sum = 0;
+    uint least = 4096;
+    uint most = 0;
+    for (int n = 0; n < 10; n++) {
+        uint high = 4096;
+        uint low = 0;
+        uint code = 2048;
+        AdcCode(code);
+        uint read = AdcConvert();
+        while (high - low > 1) {
+            if (read == 0) high = code;
+            else low = code;
+            code = (high + low) / 2;
+            AdcCode(code);
+            read = AdcConvert();
+            if (high - low == 1) {
+                code++;
+                AdcCode(code);
+                read = AdcConvert();
+            }
+        }
+        sum += code;
+        if (code < least) least = code;
+        if (code > most) most = code;
+    }
+    AnalogWrite(AnalogGround, 5, 5, 0);
+    LP_ADC.ATTEN1 = kept;
+    uint rest = sum - least - most;
+    adcZero[(int)attenuation] = rest % 8 < 4 ? rest / 8 : rest / 8 + 1;
+    adcZeroNow = 4;
+}
+
+// The converter on, and its zero found for the attenuation the inputs
+// start with: a few milliseconds.
+static void AdcOn() {
+    AnalogOn();
+    atomic {
+        HP_SYS_CLKRST.SOC_CLK_CTRL2.ADC_APB_CLK_EN = true;
+        HP_SYS_CLKRST.HP_RST_EN2.RST_EN_ADC = true;
+        HP_SYS_CLKRST.HP_RST_EN2.RST_EN_ADC = false;
+        LPPERI.CLK_EN.CK_EN_LP_ADC = true;
+    }
+    LP_ADC.FORCE_WPD_SAR.Write(FORCE_XPD_SAR1: 3, FORCE_XPD_SAR2: 3);
+    ADC_DIG.CTRL.Update(SAR_CLK_GATED: true, XPD_SAR1_FORCE: 3);
+    LP_ADC.READER1_CTRL.Update(SAR1_CLK_DIV: 1, SAR1_DATA_INV: false);
+    LP_ADC.MEAS1_MUX.SAR1_DIG_FORCE = false;
+    LP_ADC.MEAS1_CTRL2.Update(MEAS1_START_FORCE: true, SAR1_EN_PAD_FORCE: true);
+    AnalogWrite(AnalogDref, 6, 4, 4);       // its reference, as ESP-IDF sets it
+    AdcFindZero(3);
+}
+
+// The pin (16 to 23) is the converter's input and nothing else: no pull,
+// and nothing read of it as a pin.
+static void AdcPin(int pin)
+    requires AdcFirstPin <= pin && pin < AdcFirstPin + 8
+{
+    GPIO.ENABLE_W1TC = (uint)1 << pin;
+    atomic {
+        IO_MUX.PIN[pin].Update(MCU_SEL: 1, FUN_IE: false, FUN_WPU: false, FUN_WPD: false);
+    }
+}
+
+// How far a pin's voltage is brought down before it is converted, 0 to 3:
+// with 0 a reading of 4,095 is about 0.95 volts, with 3 (as it starts)
+// about 3.1. The first time an attenuation is asked for, its zero is
+// found: a few milliseconds.
+static void AdcRange(int pin, uint attenuation)
+    requires AdcFirstPin <= pin && pin < AdcFirstPin + 8
+    requires attenuation < 4
+{
+    if (adcZero[(int)attenuation] == 0) AdcFindZero(attenuation);
+    int at = (pin - AdcFirstPin) * 2;
+    atomic {
+        LP_ADC.ATTEN1 = LP_ADC.ATTEN1 & ~((uint)3 << at) | attenuation << at;
+    }
+}
+
+// A pin's voltage now: 0 to 4,095.
+static uint AdcRead(int pin)
+    requires AdcFirstPin <= pin && pin < AdcFirstPin + 8
+{
+    uint attenuation = LP_ADC.ATTEN1 >> (pin - AdcFirstPin) * 2 & 3;
+    if (attenuation != adcZeroNow) {
+        AdcCode(adcZero[(int)attenuation]);
+        adcZeroNow = attenuation;
+    }
+    LP_ADC.MEAS1_CTRL2.SAR1_EN_PAD = (uint)1 << (pin - AdcFirstPin);
+    return AdcConvert();
+}
+
+// The chip's own temperature, in tenths of a degree Celsius, good from 10
+// below zero to 80. Without the correction burnt into each chip: a degree
+// or two off. The sensor measures all the time once it is on; its first
+// reading is ready 300 microseconds after.
+static int AdcTemperature() {
+    if (!LP_TSENS.CTRL.POWER_UP) {
+        AnalogOn();
+        atomic {
+            LPPERI.CLK_EN.CK_EN_LP_TSENS = true;
+            LPPERI.RESET_EN.RST_EN_LP_TSENS = true;
+            LPPERI.RESET_EN.RST_EN_LP_TSENS = false;
+        }
+        LP_TSENS.CTRL.POWER_UP = true;
+        AnalogWrite(AnalogTsensDac, 3, 0, 15);      // its range: -10 to 80 degrees
+        LP_TSENS.CTRL.SAMPLE_EN = true;
+        Delay(300);
+    }
+    int raw = (int)LP_TSENS.CTRL.OUT;
+    return (4386 * raw - 205200) / 1000;
+}

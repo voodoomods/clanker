@@ -1,0 +1,170 @@
+// The nRF52840's converter from a voltage to a number (its SAADC), and
+// its temperature sensor.
+//
+// A reading of a pin is 12 bits: 0 is 0 volts, 4,095 the chip's supply
+// (VDD: about 3.3 V on a board with a regulator). The pins it can read
+// are eight, fixed by the chip: P0.02 to P0.05 and P0.28 to P0.31. It can
+// also read, with nothing wired, the supply itself and the chip's high
+// voltage supply divided by five (VDDH, the USB socket's 5 V on a board
+// that runs the chip from it, or the same as VDD on one that does not):
+// AdcSupply and AdcHighSupply, in millivolts, against the chip's own
+// 0.6 V reference.
+//
+// The converter writes its result to memory by itself (EasyDMA). The
+// registers and their values are Nordic's product specification for the
+// chip (v1.7): section 6.23 (SAADC) and 6.28 (TEMP).
+namespace Chip;
+using Core;
+
+const int AdcBits = 12;
+
+registers SAADC at 0x40007000 {
+    uint START at 0x000;
+    uint SAMPLE at 0x004;
+    uint STOP at 0x008;
+    uint CALIBRATE at 0x00C;        // its offset measured and taken off from then on
+    uint[6] EVENT at 0x100;         // 1 once it happened (AdcStarted...), written 0 to take it back
+    uint ENABLE at 0x500;
+    uint PSELP at 0x510;            // channel 0's + input: what is converted
+    uint PSELN at 0x514;
+    uint CONFIG at 0x518 {
+        uint GAIN at 10:8;          // 0: a sixth, 2: a quarter
+        bool VDD4 at 12;            // the reference is VDD/4, not the chip's 0.6 V
+        uint TACQ at 18:16;         // the time the input is looked at: 0 is 3 microseconds, 2 is 10
+    }
+    uint[28] MORE at 0x520;         // channels 1 to 7, four words each: the first is the + input, 0 for none
+    uint RESOLUTION at 0x5F0;       // 2: 12 bits
+    uint OVERSAMPLE at 0x5F4;
+    uint SAMPLERATE at 0x5F8;       // 0: a SAMPLE converts once
+    uint RESULT_PTR at 0x62C;       // where in memory the results go
+    uint RESULT_MAXCNT at 0x630;    // how many, of 16 bits each
+    uint RESULT_AMOUNT at 0x634;
+}
+
+// The converter's events, by their place in EVENT.
+const int AdcStarted = 0;
+const int AdcEnd = 1;           // the results asked for are in memory
+const int AdcCalibrated = 4;
+const int AdcStopped = 5;
+
+// What a channel's + input can be (PSELP): AIN0 to AIN7 are 1 to 8.
+const uint AdcVdd = 9;
+const uint AdcVddhDiv5 = 13;
+
+registers TEMP at 0x4000C000 {
+    uint START at 0x000;
+    uint STOP at 0x004;
+    uint DATARDY at 0x100;
+    int TEMP at 0x508;              // quarters of a degree Celsius
+}
+
+static short[1] adcResult;
+
+// The input of the converter a pin is, 1 to 8, or 0 if it is not one.
+static uint AdcInputOf(int pin) {
+    if (2 <= pin && pin <= 5) return (uint)(pin - 1);
+    if (28 <= pin && pin <= 31) return (uint)(pin - 23);
+    return 0;
+}
+
+// Waits for an event of the converter's, and takes it back. It gives up
+// after 10 milliseconds: a conversion takes some tens of microseconds.
+static void AdcEvent(int which)
+    requires 0 <= which && which < 6
+{
+    uint t0 = Micros();
+    while (SAADC.EVENT[which] == 0 && Micros() - t0 < 10000) { }
+    SAADC.EVENT[which] = 0;
+}
+
+// The converter on, 12 bits, one conversion at a time, and its offset
+// measured (a few hundred microseconds), as the specification asks before
+// the first reading and again when the temperature has changed by much.
+static void AdcOn() {
+    SAADC.ENABLE = 1;
+    SAADC.RESOLUTION = 2;
+    SAADC.OVERSAMPLE = 0;
+    SAADC.SAMPLERATE = 0;
+    for (int ch = 0; ch < 7; ch++) SAADC.MORE[ch * 4] = 0;
+    SAADC.EVENT[AdcCalibrated] = 0;
+    SAADC.CALIBRATE = 1;
+    AdcEvent(AdcCalibrated);
+    // The converter is left running by the measurement: stopped, as
+    // Nordic's own driver does.
+    SAADC.EVENT[AdcStopped] = 0;
+    SAADC.STOP = 1;
+    AdcEvent(AdcStopped);
+}
+
+static void AdcOff() {
+    SAADC.ENABLE = 0;
+}
+
+// The pin is the converter's input and nothing else: no pull, and nothing
+// read of it as a pin.
+static void AdcPin(int pin)
+    requires 2 <= pin && pin <= 5 || 28 <= pin && pin <= 31
+{
+    P0.CNF[pin].Update(DRIVES: false, UNREAD: true, PULL: 0);
+}
+
+// One conversion of an input, with that gain and reference: the result as
+// the converter gives it (a little below 0 can come out of a 0 V input).
+static int AdcConvert(uint input, uint gain, bool vdd4) {
+    if (SAADC.ENABLE == 0) AdcOn();
+    SAADC.PSELP = input;
+    SAADC.PSELN = 0;
+    SAADC.CONFIG.Write(GAIN: gain, VDD4: vdd4, TACQ: 2);
+    SAADC.RESULT_PTR = adcResult.Address;
+    SAADC.RESULT_MAXCNT = 1;
+    DeviceMemory();
+    SAADC.START = 1;
+    AdcEvent(AdcStarted);
+    SAADC.SAMPLE = 1;
+    AdcEvent(AdcEnd);
+    SAADC.STOP = 1;
+    AdcEvent(AdcStopped);
+    DeviceMemory();
+    return adcResult[0];
+}
+
+// A pin's voltage now: 0 to 4,095 of the supply. The converter's gain of
+// a quarter against a reference of a quarter of the supply.
+static uint AdcRead(int pin)
+    requires 2 <= pin && pin <= 5 || 28 <= pin && pin <= 31
+{
+    int v = AdcConvert(AdcInputOf(pin), 2, true);
+    return v < 0 ? (uint)0 : v > 4095 ? (uint)4095 : (uint)v;
+}
+
+// An input against the chip's 0.6 V reference with a gain of a sixth:
+// 3.6 V is 4,096.
+static uint AdcMillivolts(uint input) {
+    int v = AdcConvert(input, 0, false);
+    return v < 0 ? (uint)0 : (uint)v * 3600 / 4096;
+}
+
+// The chip's supply, VDD, in millivolts.
+static uint AdcSupply() {
+    return AdcMillivolts(AdcVdd);
+}
+
+// The chip's high voltage supply, VDDH, in millivolts: read divided by
+// five, so to 18 V and in steps of 4.4 millivolts.
+static uint AdcHighSupply() {
+    return AdcMillivolts(AdcVddhDiv5) * 5;
+}
+
+// The chip's own temperature, in tenths of a degree Celsius: its sensor,
+// which Nordic calibrates (to within 2.5 degrees), read in a quarter of a
+// degree. A reading takes 36 microseconds.
+static int AdcTemperature() {
+    TEMP.DATARDY = 0;
+    TEMP.START = 1;
+    uint t0 = Micros();
+    while (TEMP.DATARDY == 0 && Micros() - t0 < 1000) { }
+    TEMP.DATARDY = 0;
+    int quarters = TEMP.TEMP;
+    TEMP.STOP = 1;
+    return quarters * 10 / 4;
+}

@@ -1,0 +1,96 @@
+{
+  "Main": {
+    "prefix": "main",
+    "description": "Where a program starts",
+    "body": ["void Main() {", "\t$0", "}"]
+  },
+  "Blink": {
+    "prefix": "blink",
+    "description": "A pin on and off, for ever",
+    "body": [
+      "const int Led = ${1:15};",
+      "",
+      "void Main() {",
+      "\tPinOut(Led);",
+      "\twhile (true) {",
+      "\t\tPinToggle(Led);",
+      "\t\tDelayMs(${2:500});",
+      "\t}",
+      "}"
+    ]
+  },
+  "Print a number": {
+    "prefix": "printn",
+    "description": "A label, a whole number and a new line on the console",
+    "body": ["Print(\"${1:value} \");", "PrintInt(${2:value});", "Print(\"\\n\");"]
+  },
+  "Interrupt handler": {
+    "prefix": "interrupt",
+    "description": "A function the chip calls for an interrupt",
+    "body": ["[Interrupt(${1:IrqAlarm})]", "void ${2:OnAlarm}() {", "\t$0", "}"]
+  },
+  "Task": {
+    "prefix": "task",
+    "description": "A task: starts when Main returns; a higher number is more urgent",
+    "body": ["[Task(${1:1})]", "void ${2:Worker}() {", "\twhile (true) {", "\t\t$0", "\t}", "}"]
+  },
+  "Channel": {
+    "prefix": "channel",
+    "description": "A channel that carries numbers between tasks and handlers",
+    "body": ["static Channel ${1:values};"]
+  },
+  "Registers": {
+    "prefix": "registers",
+    "description": "A device's registers and their named bits, and one device at an address",
+    "body": [
+      "registers ${1:Device} {",
+      "\tuint ${2:CR} at ${3:0x00} {",
+      "\t\tbool ${4:EN} at ${5:0};",
+      "\t}",
+      "}",
+      "",
+      "${1:Device} ${6:Device1} at ${7:0x40000000};"
+    ]
+  },
+  "Function with requires": {
+    "prefix": "requires",
+    "description": "A function that says what it needs from every call",
+    "body": [
+      "static ${1:int} ${2:At}(in ${3:int}[] ${4:values}, int ${5:i})",
+      "\trequires 0 <= ${5:i} && ${5:i} < ${4:values}.Length",
+      "{",
+      "\treturn ${4:values}[${5:i}];$0",
+      "}"
+    ]
+  },
+  "Struct": {
+    "prefix": "struct",
+    "description": "A struct with a method",
+    "body": ["struct ${1:Point} {", "\tpublic int ${2:x};", "", "\tpublic ${3:int} ${4:Twice}() {", "\t\treturn ${2:x} * 2;", "\t}", "}"]
+  },
+  "Enum": {
+    "prefix": "enum",
+    "description": "An enum",
+    "body": ["enum ${1:State} { ${2:Off}, ${3:On} }"]
+  },
+  "Switch": {
+    "prefix": "switch",
+    "description": "A switch: no case runs on into the next",
+    "body": ["switch (${1:value}) {", "\tcase ${2:0}:", "\t\t$0", "\tdefault:", "}"]
+  },
+  "For loop": {
+    "prefix": "for",
+    "description": "A counted loop",
+    "body": ["for (int ${1:i} = 0; ${1:i} < ${2:count}; ${1:i}++) {", "\t$0", "}"]
+  },
+  "For each index of an array": {
+    "prefix": "forarr",
+    "description": "A loop over an array: every index is proven inside it",
+    "body": ["for (int ${1:i} = 0; ${1:i} < ${2:values}.Length; ${1:i}++) {", "\t$0", "}"]
+  },
+  "Atomic block": {
+    "prefix": "atomic",
+    "description": "Statements no interrupt can come between",
+    "body": ["atomic {", "\t$0", "}"]
+  }
+}

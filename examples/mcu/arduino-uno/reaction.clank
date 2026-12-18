@@ -1,0 +1,119 @@
+// A reaction timer: the LED lights after a wait nobody can guess, and the
+// console says how many milliseconds the button took to answer it.
+//
+// Wire a push button from D2 to GND; the chip's pull-up holds the pin high.
+//
+//     clanker build examples/mcu/arduino-uno/reaction.clank --board arduino-uno --elf reaction.elf
+//     clanker build examples/mcu/arduino-uno/reaction.clank --board arduino-nano --elf reaction.elf
+//
+// The game is a state machine, and all of it runs in the timer's handler,
+// once a millisecond: an enum for where it is, and a `switch` that does
+// what each phase does with that millisecond.
+//
+//     Rest    the button must be up for half a second (its bounces, and a
+//             hand still on it, end here), then a random wait is drawn
+//     Pause   the wait counts down; a press now is too soon
+//     Lit     the LED is on, and the milliseconds count until the press
+//
+// A press is the pin seen up on one tick and down on the next. Main only
+// prints: it sleeps in an `atomic` block until the handler has a result,
+// and copies the result inside it, where no tick can come in the middle
+// of its two bytes.
+//
+// The wait is 1 to about 3 seconds, from a 16-bit xorshift that the
+// handler steps every millisecond: how long a person takes between rounds
+// decides where it is when the next wait is drawn.
+//
+// `Phase : byte` keeps the enum in one byte; the counts are `ushort`s. On
+// this processor a `uint` would be four registers to load, add and store
+// in a handler that runs a thousand times a second.
+
+const int Button = D2;
+const ushort RestMs = 500;
+
+enum Phase : byte { Rest, Pause, Lit }
+
+static Phase phase;
+static ushort left = RestMs;    // milliseconds to go, in Rest and Pause
+static ushort ms;               // milliseconds since the LED lit
+static bool wasDown;
+static ushort random = 1;       // xorshift never leaves 0, so it starts elsewhere
+
+static ushort result;           // what the handler leaves Main
+static bool early;
+static byte rounds;
+
+static void Step() {
+    random ^= (ushort)(random << 7);
+    random ^= (ushort)(random >> 9);
+    random ^= (ushort)(random << 8);
+}
+
+static void Done(bool tooSoon) {
+    PinLow(Led);
+    early = tooSoon;
+    result = ms;
+    rounds++;
+    phase = Phase.Rest;
+    left = RestMs;
+}
+
+[Interrupt(IrqTimer1Compare)]
+void OnTick() {
+    TickSeen();
+    Step();
+    bool down = !PinRead(Button);       // low while held
+    bool pressed = down && !wasDown;
+    wasDown = down;
+    switch (phase) {
+        case Phase.Rest:
+            if (down) {
+                left = RestMs;          // not let go yet: start the half second again
+            } else {
+                left--;
+                if (left == 0) {
+                    phase = Phase.Pause;
+                    left = (ushort)(1000 + random % 2048);
+                }
+            }
+        case Phase.Pause:
+            if (pressed) {
+                Done(true);
+            } else {
+                left--;
+                if (left == 0) {
+                    ms = 0;
+                    PinHigh(Led);
+                    phase = Phase.Lit;
+                }
+            }
+        case Phase.Lit:
+            if (ms != 65535) ms++;
+            if (pressed) Done(false);
+    }
+}
+
+void Main() {
+    PinOut(Led);
+    PinIn(Button, Pull.Up);
+    TickEvery(1000);
+    Print("press the button when the LED lights\n");
+    byte shown = 0;
+    ushort best = 65535;
+    while (true) {
+        ushort took;
+        bool tooSoon;
+        atomic {
+            while (rounds == shown) Wait();     // asleep until a round is over
+            shown = rounds;
+            took = result;
+            tooSoon = early;
+        }
+        if (tooSoon) {
+            Print("too soon\n");
+            continue;
+        }
+        if (took < best) best = took;
+        Print($"{took} ms (best {best} ms)\n");
+    }
+}

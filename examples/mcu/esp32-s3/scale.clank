@@ -1,0 +1,61 @@
+// Sound: a scale, C to C, through an I2S amplifier and a speaker.
+//
+//     clanker build examples/mcu/esp32-s3/scale.clank --chip esp32s3 --elf scale.elf
+//
+// Wired for a MAX98357A board: BCLK to GPIO 4, LRC to GPIO 5, DIN to
+// GPIO 6, VIN to 5 V, GND to GND, the speaker on its + and -. Any I2S
+// converter (a PCM5102, a UDA1334) takes the same three wires.
+//
+// I2S sends sound as numbers: here 16,000 samples a second, each a short,
+// left then right. The device takes them from DMA, so DmaOn comes first
+// and I2sOn is given a DMA channel. I2sSend returns when its samples are
+// queued, so the next block follows without a gap while this one is
+// still playing.
+//
+// Each note is a triangle wave, made as it plays: a phase that goes once
+// round (65,536 steps) per period, and the wave rising for the first half
+// and falling for the second. The notes' frequencies are a table of
+// constants: it is in the firmware's flash and takes no RAM.
+
+const int Bclk = 4;
+const int Lrc = 5;
+const int Din = 6;
+const uint Rate = 16000;
+const int Loud = 3000;              // of 32,767
+
+const uint[] Notes = { 262, 294, 330, 349, 392, 440, 494, 523 };    // in hertz: C4 to C5
+[Dma] static short[512] block;      // 256 samples, left and right
+
+static uint phase;
+
+static void Play(uint hz, int blocks) {
+    uint step = hz * 65536 / Rate;
+    for (int n = 0; n < blocks; n++) {
+        for (int i = 0; i < block.Length; i += 2) {
+            int p = (int)(phase & 0xFFFF);
+            int up = p < 32768 ? p : 65535 - p;         // 0 to 32,767 and back
+            short s = (short)((up - 16384) * Loud / 16384);
+            block[i] = s;
+            block[i + 1] = s;
+            phase += step;
+        }
+        I2sSend(block);
+    }
+}
+
+static void Quiet(int blocks) {
+    for (int i = 0; i < block.Length; i++) block[i] = 0;
+    for (int n = 0; n < blocks; n++) I2sSend(block);
+}
+
+void Main() {
+    DmaOn();
+    I2sOn(I2S0, 0, Bclk, Lrc, Din, Rate);
+    while (true) {
+        for (int i = 0; i < Notes.Length; i++) {
+            Play(Notes[i], 18);                         // 18 blocks of 256: about 0.3 s
+            Quiet(2);
+        }
+        Quiet(60);
+    }
+}

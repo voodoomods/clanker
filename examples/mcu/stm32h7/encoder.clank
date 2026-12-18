@@ -1,0 +1,31 @@
+// A rotary encoder, followed by one of the H7's timers in hardware: the
+// program only reads where it is.
+//
+//     clanker build examples/mcu/stm32h7/encoder.clank --chip stm32h7 --elf encoder.elf
+//
+// The encoder's A to PC6, B to PC7, its common leg to GND; the pins' pull-
+// ups hold A and B high. Timer 8 counts every edge of either, up one way
+// round and down the other: four to a click. PC6 and PC7 are given to it
+// by their alternate function 3 (TIM8_CH1, TIM8_CH2), a number from the
+// chip's datasheet.
+
+const int A = PC6;
+const int B = PC7;
+
+void Main() {
+    PinTo(A, 3);
+    PinTo(B, 3);
+    PinPull(A, Pull.Up);
+    PinPull(B, Pull.Up);
+    EncoderOn(TIM8);
+    int shown = 0;
+    Print("turn the knob\n");
+    while (true) {
+        int step = EncoderRead(TIM8) / 4;
+        if (step != shown) {
+            shown = step;
+            Print($"at {shown}\n");
+        }
+        DelayMs(10);
+    }
+}

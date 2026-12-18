@@ -1,0 +1,28 @@
+// Counts the lines, words and bytes of its input, as `wc` does.
+//
+//     clanker cpu build examples/cpu/count.clank -o count      (or -o count.exe)
+//
+//     ./count < book.txt
+
+static byte[65536] piece;
+
+static bool Blank(byte b) { return b == ' ' || b >= 9 && b <= 13; }
+
+void Main() {
+    long lines = 0;
+    long words = 0;
+    long bytes = 0;
+    bool inside = false;                        // in a word
+    int n = Read(ref piece, 0, piece.Length);
+    while (n > 0) {
+        for (int i = 0; i < n && i < piece.Length; i++) {
+            if (piece[i] == '\n') lines++;
+            bool blank = Blank(piece[i]);
+            if (!blank && !inside) words++;
+            inside = !blank;
+        }
+        bytes += n;
+        n = Read(ref piece, 0, piece.Length);
+    }
+    Print($"{lines} {words} {bytes}\n");
+}

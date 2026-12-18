@@ -1,0 +1,93 @@
+// The ATmega32U4's pins: PB0 to PB7, PC6 and PC7, PD0 to PD7, PE2 and PE6,
+// PF0, PF1 and PF4 to PF7. (The crystal, the reset and the USB have pins
+// of their own.)
+//
+// A pin's number is its port's place times 8 plus its number in the port:
+// PB0 is 0, PC6 14, PD0 16, PE6 30, PF0 32. An Arduino's own numbers are
+// its board's (boards/, beside this file): a Leonardo's pin 13, the LED's,
+// is PC7.
+//
+// PD3 is the console's when the console is USART1's; with the USB console
+// every pin here is the program's.
+//
+// The functions are every ATmega's (clanker/lib/arch/avr/ports.clank).
+// The registers are the datasheet's.
+
+namespace Chip;
+
+const int PB0 = 0; const int PB1 = 1; const int PB2 = 2; const int PB3 = 3;
+const int PB4 = 4; const int PB5 = 5; const int PB6 = 6; const int PB7 = 7;
+const int PC6 = 14; const int PC7 = 15;
+const int PD0 = 16; const int PD1 = 17; const int PD2 = 18; const int PD3 = 19;
+const int PD4 = 20; const int PD5 = 21; const int PD6 = 22; const int PD7 = 23;
+const int PE2 = 26; const int PE6 = 30;
+const int PF0 = 32; const int PF1 = 33; const int PF4 = 36; const int PF5 = 37; const int PF6 = 38; const int PF7 = 39;
+
+// Three registers a port, B's first: what is read (PIN), which pins drive
+// (DDR), and what they drive or whether an input is pulled up (PORT). A
+// 1 written to a PIN bit turns the pin over.
+registers GPIO at 0x23 {
+    byte[15] R at 0;
+}
+
+const int Pins = 40;
+
+// The UART (arch/avr/uart.clank): PD3 sends, PD2 receives.
+Uart UART1 at 0xC8;
+
+// SPI (arch/avr/spi.clank). SpiSelect is the pin the chip itself would be
+// selected by: see that file.
+const int SpiSelect = PB0;
+const int SpiClock = PB1;
+const int SpiOutput = PB2;
+const int SpiInput = PB3;
+Spi SPI0 at 0x4C;
+
+// I2C (arch/avr/i2c.clank).
+const int I2cClock = PD0;
+const int I2cData = PD1;
+I2c I2C0 at 0xB8;
+
+// PWM (arch/avr/pwm.clank): counter 0's two pins, and counter 3's one.
+const int PwmPinA = PB7;
+const int PwmPinB = PD0;
+const int PwmPinWide = PC6;
+
+// The converter's inputs (arch/avr/adc.clank): a pin's number in the
+// datasheet's table, -1 for a pin it can't read.
+[Inline] static int AdcInputOf(int pin) {
+    if (pin == PF0 || pin == PF1 || (pin >= PF4 && pin <= PF7)) return pin - PF0;
+    if (pin == PD4) return 0x20;
+    if (pin == PD6 || pin == PD7) return pin - PD6 + 0x21;
+    if (pin >= PB4 && pin <= PB6) return pin - PB4 + 0x23;
+    return -1;
+}
+
+const int AdcOwnVolts = 0x1E;       // the chip's own 1.1 V
+
+// ---- the pins whose changes can ask (arch/avr/watch.clank) ----
+
+// The ports whose pins ask together: B alone.
+const int PinPorts = 1;
+
+// The line of a pin with an edge detector of its own: PD0 to PD3 are INT0
+// to INT3 and PE6 is INT6. -1 for the others.
+[Inline] static int PinLine(int pin) {
+    if (pin >= PD0 && pin <= PD3) return pin - PD0;
+    return pin == PE6 ? 6 : -1;
+}
+
+// The handler marked [Interrupt(IrqPins)] runs when the pin changes that
+// way: port B's pins, PD0 to PD3 and PE6. (PD0 and PD1 are the I2C's, PD2
+// and PD3 the UART's.)
+static void PinWatch(int pin, Edge edge)
+    requires (0 <= pin && pin <= PB7) || (PD0 <= pin && pin <= PD3) || pin == PE6
+{
+    Watch(pin, edge);
+}
+
+static void PinUnwatch(int pin)
+    requires (0 <= pin && pin <= PB7) || (PD0 <= pin && pin <= PD3) || pin == PE6
+{
+    Watch(pin, Edge.None);
+}

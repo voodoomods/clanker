@@ -1,0 +1,52 @@
+# ATmega328P (the Arduino Uno's and Nano's chip): an 8-bit AVR at 16 MHz
+# with 32 KB of flash and 2 KB of RAM.
+name = "ATmega328P"
+family = "avr"      # whose startup code, linker script and link
+
+# What LLVM is told. layout: the data layout is put in front of the IR
+# before it is read, because it says that functions are in an address
+# space of their own, and the reader puts each `define` there only if it
+# knows.
+[processor]
+llvm = "AVR"
+triple = "avr-unknown-unknown"
+cpu = "atmega328p"
+features = ""
+layout = "e-P1-p:16:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-n8-a:8"
+
+# constants_apart: every constant is in a section of its own, so that the
+# linker leaves out each one that nothing kept uses.
+# atomic_free_alone: in a firmware with no interrupt handler and no task,
+# `atomic` is its body and nothing more: nothing can come in between.
+[compiler]
+constants_apart = true
+atomic_free_alone = true
+
+# flash and ram: [first address, bytes]. Flash is 32 KB less the 512 bytes
+# of the boot loader an Arduino loads programs through (optiboot), at its
+# top. RAM is 2 KB from 0x100, after the device registers. irqs: the
+# vectors of its table, the reset's included. pin_irqs: the vectors of the
+# pins with an edge detector of their own (INT0 and up), the first being
+# the library's IrqPins; pin_change_irqs: those of the ports whose pins
+# ask together. In a program that calls PinWatch one handler is all of
+# theirs.
+[firmware]
+runtime = "avr.ll"
+flash = [0x0000, 0x7E00]
+ram = [0x0100, 0x800]
+irqs = 26
+pin_irqs = [1, 2]
+pin_change_irqs = [3, 4, 5]
+switch_irq = 25         # SPM_READY: how tasks are changed
+
+# The files of every firmware for this chip, in the order they are compiled.
+# A bare name is in this folder; one with a folder is from clanker/lib.
+# 64-bit division is libgcc's on this chip, with the rest of its
+# arithmetic, and not rt/long.clank's: that is written for processors that
+# divide 32 bits in one instruction.
+[library]
+files = ["core/print.clank", "core/text.clank", "core/json.clank", "chip.clank", "pins.clank", "arch/avr/ports.clank", "arch/avr/watch.clank",
+         "arch/avr/time.clank", "arch/avr/uart.clank", "arch/avr/spi.clank",
+         "arch/avr/i2c.clank", "arch/avr/pwm.clank", "arch/avr/adc.clank", "arch/avr/eeprom.clank",
+         "arch/avr/settings.clank"]
+tasks = ["arch/avr/tasks.clank"]

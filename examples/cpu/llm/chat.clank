@@ -1,0 +1,481 @@
+// Chat: talk with a language model in a window. The processor draws every
+// pixel of it, and the graphics card does the model: while the card works on
+// a word, the window is drawn, so neither waits for the other.
+//
+//     clanker cpu build examples/cpu/llm/chat.clank -o chat         (or -o chat.exe)
+//
+//     chat                        the models of this folder, of `models` in your own, and ollama's
+//     chat model.gguf             that model, at once
+//     chat some/folder            that folder's models
+//
+// Enter sends, Shift+Enter makes a new line, Escape stops an answer. Text is
+// selected with the mouse and copied with Ctrl+C, and a block of code has its
+// own Copy button. The bars show the sixteen likeliest next tokens: one tall
+// bar is a model that is sure, many are one that hesitates.
+//
+// `chat picture N [model.gguf]` draws it off the screen in skin N, 0 to 3,
+// and prints the picture; with a model it answers a question first.
+
+using Gui;
+using Llm;
+
+// ---- the models there are ----
+
+static byte[16384] names;               // the list as List() wants it: lines
+static int namesN;
+static byte[131072] paths;
+static int pathsN;
+static int[256] pathAt, pathN;
+static int models;
+static int chosen = -1;
+static Field folder;
+
+static void AddModel(in byte[] name, int at, int n, in byte[] path, int m) {
+    if (models >= 256 || m < 1 || pathsN + m > 131072 || namesN + n + 1 > 16384) return;
+    if (models > 0) Text.AddChar(ref names, ref namesN, '\n');
+    Text.AddFrom(ref names, ref namesN, name, at, n);
+    pathAt[models] = pathsN;
+    pathN[models] = m;
+    Text.AddFrom(ref paths, ref pathsN, path, 0, m);
+    models++;
+    if (namesN >= 0 && namesN < 16384) names[namesN] = 0;
+}
+
+// The .gguf files of a folder.
+static void LookIn(in byte[] where, int n) {
+    if (n < 1 || !Files.List(where, 0, n)) return;
+    byte[512] name;
+    byte[4096] path;
+    while (true) {
+        bool isFolder = false;
+        int k = Files.Next(ref name, out isFolder);
+        if (k == 0) break;
+        if (isFolder || k < 6 || !Text.SameNoCaseAt(name, k - 5, 5, ".gguf")) continue;
+        int m = 0;
+        Text.AddFrom(ref path, ref m, where, 0, n);
+        Text.AddChar(ref path, ref m, '/');
+        Text.AddFrom(ref path, ref m, name, 0, k);
+        AddModel(name, 0, k - 5, path, m);
+    }
+}
+
+// ollama's models: a small file for each says which of its large files is the model.
+static void LookInOllama(in byte[] home, int homeN) {
+    byte[4096] lib;
+    int libN = 0;
+    Text.AddFrom(ref lib, ref libN, home, 0, homeN);
+    Text.Add(ref lib, ref libN, "/.ollama/models/manifests/registry.ollama.ai/library");
+    if (libN < 1 || !Files.List(lib, 0, libN)) return;
+    byte[8192] found;                   // the models' folders, one after another with a 0 at each end
+    int foundN = 0;
+    byte[512] name;
+    bool isFolder = false;
+    while (true) {
+        int k = Files.Next(ref name, out isFolder);
+        if (k == 0) break;
+        if (!isFolder || foundN + k + 1 > 8192) continue;
+        Text.AddFrom(ref found, ref foundN, name, 0, k);
+        Text.AddChar(ref found, ref foundN, (byte)0);
+    }
+    int at = 0;
+    while (at < foundN) {
+        int end = at;
+        while (end < foundN && found[end] != 0) end++;
+        byte[4096] dir;
+        int dirN = 0;
+        Text.AddFrom(ref dir, ref dirN, lib, 0, libN);
+        Text.AddChar(ref dir, ref dirN, '/');
+        Text.AddFrom(ref dir, ref dirN, found, at, end - at);
+        if (dirN > 0 && Files.List(dir, 0, dirN)) {
+            while (true) {
+                int k = Files.Next(ref name, out isFolder);
+                if (k == 0) break;
+                if (isFolder) continue;
+                byte[4096] path;
+                int m = 0;
+                Text.AddFrom(ref path, ref m, dir, 0, dirN);
+                Text.AddChar(ref path, ref m, '/');
+                Text.AddFrom(ref path, ref m, name, 0, k);
+                int blob = m > 0 ? BlobOf(ref path, m, home, homeN) : 0;
+                byte[600] shown;
+                int s = 0;
+                Text.AddFrom(ref shown, ref s, found, at, Min(end - at, 60));
+                Text.AddChar(ref shown, ref s, ':');
+                Text.AddFrom(ref shown, ref s, name, 0, Min(k, 60));
+                if (blob > 0 && s > 0) AddModel(shown, 0, s, path, blob);
+            }
+        }
+        at = end + 1;
+    }
+}
+
+// The model's file that ollama's note path[0 .. n) points to, into path: its length, or 0.
+static int BlobOf(ref byte[] path, int n, in byte[] home, int homeN) {
+    byte[8192] note;
+    long f = Files.OpenPart(path, 0, n);
+    if (f < 0) return 0;
+    int k = Files.Get(f, 0, ref note, 0, 8192);
+    Files.Close(f);
+    int a = Text.FindAt(note, 0, Max(k, 0), "ollama.image.model\"");
+    if (a < 0) return 0;
+    int d = Text.FindAt(note, a, k - a, "sha256:");
+    if (d < 0 || d + 71 > k) return 0;
+    int m = 0;
+    Text.AddFrom(ref path, ref m, home, 0, homeN);
+    Text.Add(ref path, ref m, "/.ollama/models/blobs/sha256-");
+    Text.AddFrom(ref path, ref m, note, d + 7, 64);
+    return Max(m, 0);
+}
+
+static void LookFor() {
+    namesN = 0;
+    names[0] = 0;
+    pathsN = 0;
+    models = 0;
+    chosen = -1;
+    if (folder.length > 0) {
+        LookIn(folder.text, folder.length);
+        return;
+    }
+    LookIn(".", 1);
+    byte[4096] home;
+    int n = Files.Home(ref home);
+    if (n < 1 || n > 3900) return;
+    int m = n;
+    Text.Add(ref home, ref m, "/models");
+    LookIn(home, m);
+    LookInOllama(home, n);
+}
+
+// ---- the model that is open ----
+
+static byte[4096] path;
+static int pathLength;
+static byte[128] modelName;
+static int modelNameN;
+static int wanted = 4;                  // the context, in thousands of tokens
+static int warmth = 7;                  // the temperature, in tenths
+
+static void Load() {
+    Llm.Forget();
+    for (int i = 0; i < 128; i++) modelName[i] = 0;
+    modelNameN = 0;
+    // what comes after the last / or \ of its path, without its ending
+    int from = 0;
+    for (int i = 0; i < pathLength && i < 4096; i++) {
+        if (path[i] == '/' || path[i] == '\\') from = i + 1;
+    }
+    int n = pathLength - from;
+    if (n > 5 && Text.SameNoCaseAt(path, pathLength - 5, 5, ".gguf")) n -= 5;
+    if (chosen >= 0) ChosenName();
+    else Text.AddFrom(ref modelName, ref modelNameN, path, from, Min(n, 120));
+    Llm.Open(path, 0, pathLength, wanted * 1024);
+}
+
+// The chosen line of the list as the model's name: one of ollama's has no name in its path.
+static void ChosenName() {
+    int at = 0;
+    for (int i = 0; i < chosen && at < namesN; at++) {
+        if (names[at] == '\n') i++;
+    }
+    int end = at;
+    while (end < namesN && names[end] != '\n') end++;
+    Text.AddFrom(ref modelName, ref modelNameN, names, at, Min(end - at, 120));
+}
+
+// ---- the conversation ----
+
+static byte[32768] typed;
+static Edit edit;
+static byte[8192] told;                 // what the model is told before the conversation
+static Edit toldEdit;
+static int skin;
+static int[16] bars;
+static float drawn;                     // seconds the processor took for the last pass
+
+static void Send() {
+    if (Llm.answering || Llm.stage != 2 || edit.length == 0) return;
+    Llm.sampler.temperature = (double)warmth / 10.0;
+    Llm.System(told, 0, toldEdit.length);
+    if (Llm.Ask(typed, 0, edit.length)) {
+        edit.Clear();
+        ScrollToEnd();
+    }
+}
+
+// The sixteen likeliest next tokens, the likeliest first, each as high as it is likely: the top is certain,
+// and each step of an eighth down is three times less so.
+static void Likely() {
+    float[16] best;
+    for (int k = 0; k < 16; k++) best[k] = -1.0e30f;
+    for (int i = 0; i < Llm.vocab && i < Llm.MostVocab; i++) {
+        float v = Llm.logits[i];
+        if (!(v > best[15])) continue;
+        int k = 15;
+        while (k > 0 && v > best[k - 1]) {
+            best[k] = best[k - 1];
+            k--;
+        }
+        best[k] = v;
+    }
+    for (int k = 0; k < 16; k++) bars[k] = Max(0, 1000 - (int)((best[0] - best[k]) * 114.0f));
+}
+
+// One step of whatever there is to do besides the window.
+static void Step() {
+    if (Llm.stage == 1) {
+        Llm.More();
+        Wake(0);
+    }
+    if (Llm.answering) {
+        if (Llm.Turn() && Llm.answering) Likely();
+        if (!Llm.answering) {
+            for (int k = 0; k < 16; k++) bars[k] = 0;
+        }
+        Wake(0);
+    }
+}
+
+// ---- the window ----
+
+const int Bar = 34;                     // the title bar, which At() begins below
+static byte[160] line;
+
+// v with one digit after the point and text round it, in `line`. A text in an array ends where a 0 is.
+static void Tenths(in byte[] before, float v, in byte[] after) {
+    int n = 0;
+    int t = (int)(v * 10.0f + 0.5f);
+    Text.Add(ref line, ref n, before);
+    Text.AddInt(ref line, ref n, t / 10);
+    Text.AddChar(ref line, ref n, '.');
+    Text.AddInt(ref line, ref n, t % 10);
+    Text.Add(ref line, ref n, after);
+    Text.AddChar(ref line, ref n, (byte)0);
+}
+
+static void Ui() {
+    if (skin == 0) Skin(Gunmetal());
+    else if (skin == 1) Skin(Chrome());
+    else if (skin == 2) Skin(Gel());
+    else Skin(Classic());
+    int w = Width(), h = Height() - Bar;
+    int side = 250;
+    int x = side + 20, rest = Max(w - x - 12, 100);
+
+    // the left: which model, and how it answers
+    Panel(8, 6, side, h - 14);
+    At(22, 18, side - 28, 36);
+    if (modelNameN > 0) Marquee(modelName);
+    else Marquee("NO MODEL YET");
+    int rows = Clamp((h - 470) / 24, 3, 14);
+    At(22, 62, side - 28, rows * 24 + 8);
+    bool busy = Llm.stage == 1 || Llm.answering;
+    int was = chosen;
+    Enabled(!busy);
+    if (List(names, ref chosen, rows) && chosen >= 0 && chosen < models && chosen != was) {
+        pathLength = 0;
+        Text.AddFrom(ref path, ref pathLength, paths, pathAt[chosen], pathN[chosen]);
+        Load();
+    }
+    int y = 62 + rows * 24 + 16;
+    At(22, y, side - 28, 26);
+    if (TextBox("Folder", ref folder)) { }
+    if (folder.enter) LookFor();
+    At(22, y + 34, side - 28, 28);
+    if (Button("Open a file...")) {
+        byte[4096] picked;
+        int n = Files.Ask("Open a model", "Models (GGUF)", "gguf", ref picked);
+        if (n > 0) {
+            pathLength = 0;
+            Text.AddFrom(ref path, ref pathLength, picked, 0, n);
+            chosen = -1;
+            Load();
+        }
+    }
+    At(22, y + 72, side - 28, 26);
+    Slider("Context, K", ref wanted, 1, 32);
+    Enabled(true);
+    At(22, y + 102, side - 28, 26);
+    Slider("Warmth", ref warmth, 0, 15);
+    At(22, y + 136, side - 28, 20);
+    Label("The model is told:");
+    Enabled(!busy);
+    At(22, y + 158, side - 28, 96);
+    TextArea("", ref told, ref toldEdit, 5);
+    int would = Min(wanted * 1024, Llm.longest) / 32 * 32;
+    if (Llm.stage == 2 && would != Llm.ctx && y + 300 < h - 86) {
+        At(22, y + 262, side - 28, 28);
+        if (Button("Open again with this context")) Load();
+    }
+    At(22, h - 86, side - 28, 28);
+    if (Button("New conversation")) Llm.Forget();
+    Enabled(true);
+    At(22, h - 50, side - 28, 28);
+    if (Button("Another look")) skin = (skin + 1) % 4;
+
+    // the top: what the card and the processor are doing
+    Panel(x, 6, rest, 92);
+    At(x + 14, 16, 128, 46);
+    Tenths("", Llm.AnswerSpeed(), "");
+    Digits(line, 4);
+    At(x + 16, 66, 128, 20);
+    Label("tokens a second");
+    At(x + 156, 16, 190, 70);
+    Spectrum(bars, 16);
+    int tx = x + 360, tw = Max(rest - 374, 60);
+    At(tx, 14, 60, 22);
+    Led("GPU", Llm.phase != 0 || Llm.stage == 1, 0x40FF60u);
+    At(tx + 64, 14, tw - 64, 22);
+    if (Gpu.opened) Label(Gpu.name);
+    else Label("starts with the model");
+    At(tx, 38, 60, 22);
+    Led("CPU", true, 0xFFB030u);
+    At(tx + 64, 38, tw - 64, 22);
+    Tenths("draws this in ", drawn * 1000.0f, " ms");
+    Label(line);
+    At(tx, 66, tw, 18);
+    Meter("Context", Llm.ctx > 0 && Llm.stage == 2 ? (int)((long)Llm.pos * 1000L / (long)Max(Llm.ctx, 1)) : 0);
+
+    // the conversation
+    int lines = Clamp(LinesTyped(), 1, 6);
+    int foot = lines * 21 + 16;
+    At(x, 106, rest, Max(h - 106 - foot - 22, 60));
+    ScrollFollow(Max(h - 106 - foot - 22, 60));
+    Talk();
+    EndScroll();
+
+    // what is being typed
+    At(x, h - foot - 8, rest - 96, foot);
+    edit.sends = true;
+    TextArea("", ref typed, ref edit, 6);
+    At(x + rest - 88, h - foot - 8, 88, 30);
+    if (Llm.answering) {
+        if (Button("Stop") || Pressed(Key.Escape)) Llm.Stop();
+    } else {
+        Enabled(Llm.stage == 2 && edit.length > 0);
+        if (Button("Send") || edit.enter) Send();
+        Enabled(true);
+    }
+}
+
+static int LinesTyped() {
+    int n = 1;
+    for (int i = 0; i < edit.length && i < 32768; i++) {
+        if (typed[i] == '\n') n++;
+    }
+    return n;
+}
+
+static void Say(in byte[] s) { Paragraph(s, 0, s.Length); }
+
+static void Talk() {
+    if (Llm.troubleN > 0) {
+        Heading("That did not work");
+        Paragraph(Llm.trouble, 0, Llm.troubleN);
+        return;
+    }
+    if (Llm.stage == 0) {
+        Heading("Choose a model on the left");
+        Say("A model is one `.gguf` file, as llama.cpp and ollama use them. Those in this folder, in `models` in your own folder, and the ones ollama has are in the list; type another folder under it, or open a file.");
+        Say("The families `llama` and `qwen2` run, on an NVIDIA card from the GTX 16 series on. The whole model has to fit in the card's memory: a file of 4 GB wants a card with 6 or more.");
+        return;
+    }
+    if (Llm.stage == 1) {
+        Heading("Putting the model on the graphics card");
+        Progress(Llm.loaded, Llm.toLoad);
+        return;
+    }
+    if (Llm.says == 0) {
+        Heading("Ready");
+        Label("Type below, and press Enter.");
+    }
+    for (int i = 0; i < Llm.says && i < Llm.MostSays; i++) {
+        PushId(i);
+        bool mine = Llm.sayRole[i] == Llm.User;
+        if (i == Llm.sayFirst && i > 0) {
+            Separator();
+            Label("(what is above no longer fits in the model's context)");
+        }
+        if (mine) {
+            if (i > 0) Separator();
+            Heading("You");
+            ParagraphPlain(Llm.talkText, Llm.sayAt[i], Llm.sayN[i]);
+        } else {
+            Heading("Model");
+            bool now = Llm.answering && i == Llm.says - 1;
+            if (now && Llm.sayN[i] == 0) Label("reading...");
+            else Paragraph(Llm.talkText, Llm.sayAt[i], now ? Llm.Shown(i) : Llm.sayN[i]);
+        }
+        PopId();
+    }
+    if (Llm.saidN > 0) Paragraph(Llm.said, 0, Llm.saidN);
+}
+
+void Main() {
+    edit.Hint("Ask something");
+    toldEdit.Hint("(what its file says)");
+    Llm.Usual(0.7);
+    byte[4096] word;
+    int n = Args() > 1 ? Min(Arg(1, ref word), 4096) : 0;
+    bool picture = Text.SameAt(word, 0, n, "picture");
+    if (picture) {
+        n = Arg(2, ref word);
+        skin = n > 0 && word[0] >= '0' && word[0] <= '3' ? word[0] - '0' : 0;
+        n = Args() > 3 ? Min(Arg(3, ref word), 4096) : 0;
+        Llm.Usual(0.0);
+        warmth = 0;
+    }
+    if (n > 5 && Text.SameNoCaseAt(word, n - 5, 5, ".gguf")) {
+        Text.AddFrom(ref path, ref pathLength, word, 0, n);
+    } else if (n > 0 && n <= 256) {
+        for (int i = 0; i < n; i++) folder.text[i] = word[i];
+        folder.length = n;
+    }
+    if (picture) {
+        Picture();
+        return;
+    }
+    LookFor();
+    if (!OpenSkinned("Clanker Chat", 1000, 680)) {
+        Print("no display\n");
+        Exit(1);
+    }
+    if (pathLength > 0) Load();
+    ulong from = Uptime();
+    while (Frame()) {
+        if (Llm.answering) drawn = drawn * 0.9f + (float)(uint)(Uptime() - from) * 1.0e-7f;
+        Step();
+        from = Uptime();
+        Ui();
+    }
+    Llm.Close();
+}
+
+static void Drawing() {
+    ulong from = Uptime();
+    while (Frame()) Ui();
+    drawn = drawn * 0.9f + (float)(uint)(Uptime() - from) * 1.0e-7f;
+}
+
+// Off the screen, for tests and pictures.
+static void Picture() {
+    OpenHiddenSkinned(1000, 680);
+    if (pathLength > 0) {
+        Load();
+        while (Llm.stage == 1) Llm.More();
+        Text.Add(ref typed, ref edit.length, "Write a C function that counts the bits set in a word, and say how it works.");
+        Send();
+        // as it stands in the middle of the answer
+        while (Llm.answering && Llm.answerN < 160) {
+            if (!Llm.Turn() || !Llm.answering) continue;
+            Likely();
+            Wake(1);
+            SendTime(2);                        // (off the screen, time goes by as it is told to)
+            Drawing();
+        }
+    }
+    Drawing();
+    PrintPicture();
+    Llm.Stop();
+    Llm.Close();
+}

@@ -1,0 +1,551 @@
+// A media player's face: the Gui library's showpiece.
+//
+//     clanker cpu build examples/cpu/gui/player.clank -o player        (and -o player.exe)
+//
+// It plays three tunes that it makes by arithmetic as it goes (it opens no
+// files), in stereo, through a ten-band equalizer, to the computer's sound
+// (the Sound library). The spectrum, the meters and the trace are worked out
+// from the sound that is heard at that moment. On a computer with no sound
+// it plays the same, unheard.
+//
+// A bare skinned window, no frame and no title bar, shaped by what is drawn
+// on it: one sculpted body (Outline and Body) with a dome for the volume
+// knob, and the equalizer and the playlist tucked under it when they are out
+// (the EQ and PL buttons). A drag of the body moves the window.
+
+using Gui;
+using Sound;
+
+const int Rate = 44100;                 // frames a second
+const int Window = 1024;                // frames the spectrum is worked out from
+const int Bands = 16;
+
+static bool playing = true;
+static bool eq = true;
+static bool pl = true;
+static bool eqOn = true;
+static int volume = 70;
+static int balance = 0;
+static int track;
+static int[10] gains;                   // the equalizer's bands, -12 to 12 dB
+static int preamp;
+static long at;                         // the frame of the tune that is heard now
+static int[16] levels;
+static int[128] trace;
+static int left, right;
+static byte[96] line;
+static byte[16] clock;
+static bool sounds;                     // this computer has sound
+
+// ---- the tune ----
+
+// sin of a quarter turn in 64 steps, in 1/65536.
+const int[65] SinQ = {0, 1608, 3216, 4821, 6424, 8022, 9616, 11204, 12785, 14359, 15924, 17479, 19024, 20557,
+    22078, 23586, 25080, 26558, 28020, 29466, 30893, 32303, 33692, 35062, 36410, 37736, 39040, 40320, 41576,
+    42806, 44011, 45190, 46341, 47464, 48559, 49624, 50660, 51665, 52639, 53581, 54491, 55368, 56212, 57022,
+    57798, 58538, 59244, 59914, 60547, 61145, 61705, 62228, 62714, 63162, 63572, 63944, 64277, 64571, 64827,
+    65043, 65220, 65358, 65457, 65516, 65536};
+
+// sin of p (a turn is 65536), in 1/65536, the table's steps joined by straight lines.
+static int Sine(int p) {
+    p = p & 65535;
+    int q = p >> 14;                    // the quarter
+    int i = (p >> 8) & 63;
+    int f = p & 255;
+    int a = 0;
+    int b = 0;
+    if (q == 0 || q == 2) {
+        a = SinQ[i];
+        b = SinQ[i + 1];
+    } else {
+        a = SinQ[64 - i];
+        b = SinQ[63 - i];
+    }
+    int v = a + (b - a) * f / 256;
+    return q < 2 ? v : -v;
+}
+
+// Three tunes, each a melody over a bass, in semitones from A 220. The
+// second is in three-four time: six steps a bar.
+const int[32] Melody0 = {0, 4, 7, 12, 11, 7, 4, 2, 0, 4, 7, 9, 7, 4, 2, -1, 0, 3, 7, 10, 12, 10, 7, 3, 5, 9, 12, 14, 12, 9, 7, 4};
+const int[36] Melody1 = {0, 4, 7, 12, 7, 4, 2, 5, 9, 14, 9, 5, 4, 7, 11, 16, 11, 7, 5, 9, 12, 17, 12, 9, 2, 5, 11, 14, 11, 5,
+    0, 4, 7, 12, 16, 12};
+const int[32] Melody2 = {0, 2, 3, 5, 7, 5, 3, 2, 0, -2, -4, -2, 0, 3, 7, 12, 10, 8, 7, 5, 3, 5, 7, 8, 7, 5, 3, 2, 0, 0, -5, 0};
+const int[8] Bass = {-12, -12, -7, -7, -9, -9, -5, -5};
+const int[6] Bass1 = {-12, -10, -8, -7, -5, -12};
+const int Rounds = 4;                   // how often a tune goes round
+
+static int Steps() { return track == 1 ? 36 : 32; }
+static int StepFrames() { return track == 1 ? 10300 : track == 2 ? 12400 : 9200; }
+static long Length() { return (long)Steps() * (long)StepFrames() * (long)Rounds; }
+
+// A semitone's frequency ratio, 2^(k/12), for k from 0 to 11, in 1/65536.
+const int[12] Semis = {65536, 69433, 73562, 77936, 82570, 87480, 92682, 98193, 104032, 110218, 116772, 123715};
+
+// The phase, n frames into note k (semitones from A 220): 65536 is a turn.
+static int PhaseOf(int k, int n) {
+    int oct = 0;
+    while (k < 0) { k += 12; oct--; }
+    while (k >= 12) { k -= 12; oct++; }
+    long f = 220L * (long)Semis[k];     // Hz in 1/65536
+    if (oct > 0) f = f << oct;
+    if (oct < 0) f = f >> -oct;
+    return (int)((f * (long)n / (long)Rate) & 65535L);
+}
+
+// How loud, n frames into a sound of len: up in 2 ms, then falling away to 0
+// at its end; 65536 at most.
+static int Fade(int n, int len) {
+    if (n >= len) return 0;
+    long d = (long)(len - n) * 65536L / (long)len;
+    long up = n < 88 ? (long)n * 65536L / 88L : 65536L;
+    return (int)(d * d / 65536L * up / 65536L);
+}
+
+static int Times(int v, int by) { return (int)((long)v * (long)by / 65536L); }
+
+// Noise: a number from -32768 to 32767 for frame n, the same each time.
+static int Noise(int n) {
+    uint h = (uint)n * 0x9E3779B1u;
+    h ^= h >> 15;
+    h *= 0x85EBCA77u;
+    h ^= h >> 13;
+    return (int)(h & 65535u) - 32768;
+}
+
+// Frame n of the tune, left and right, dry (no echo), in about 16 bits.
+static int dryL, dryR;
+
+static void Voices(long n) {
+    int len = StepFrames();
+    int s = (int)(n / (long)len) % Steps();
+    int w = (int)(n % (long)len);
+    int k = track == 1 ? Melody1[s % 36] : track == 2 ? Melody2[s % 32] : Melody0[s % 32];
+    // the lead: a note with overtones that die away sooner than it does
+    int e = Fade(w, len);
+    int p = PhaseOf(k + 12, w);
+    int lead = Times(Sine(p), e) / 2 + Times(Times(Sine(p * 2), e), e) / 4 + Times(Times(Times(Sine(p * 3), e), e), e) / 5;
+    // the bass: a note a bar, or half a bar
+    int group = track == 1 ? 6 : 4;
+    int bw = (s % group) * len + w;
+    int bk = track == 1 ? Bass1[(s / 6) % 6] : Bass[(s / 4) % 8];
+    int bp = PhaseOf(bk, bw);
+    int be = Fade(bw, group * len);
+    int bass = Times(Sine(bp), be) / 2 + Times(Times(Sine(bp * 2), be), be) / 5 + Times(Sine(bp * 3), be) / 14;
+    // drums: a kick on the beat, a snare between, a hat on every step
+    int kick = 0;
+    int snare = 0;
+    bool onKick = track == 1 ? s % 6 == 0 : s % 4 == 0;
+    bool onSnare = track == 1 ? s % 6 == 2 || s % 6 == 4 : s % 8 == 4;
+    if (onKick && w < 7000) {
+        // from 125 Hz down to 40
+        long turns = 125L * (long)w - 85L * (long)w * (long)w / 14000L;
+        kick = Times(Sine((int)((turns * 65536L / (long)Rate) & 65535L)), Fade(w, 7000));
+    }
+    if (onSnare && w < 5200) {
+        int f = Fade(w, 5200);
+        snare = Times(Noise(w), Times(f, f)) / (track == 1 ? 5 : 2) + Times(Sine(PhaseOf(-2, w)), f) / 6;
+    }
+    int hat = w < 1800 ? Times(Noise(w + 1) - Noise(w), Times(Fade(w, 1800), Fade(w, 1800))) / (s % 2 == 0 ? 12 : 7) : 0;
+    int mid = bass * 5 / 16 + kick * 6 / 16 + snare * 4 / 16;
+    dryL = (mid + lead * 4 / 16 + hat * 2 / 16) / 2;
+    dryR = (mid + lead * 6 / 16 + hat * 4 / 16) / 2;
+}
+
+// ---- the equalizer ----
+//
+// Ten filters one after another, each lifting or lowering the sound round
+// its own frequency (Robert Bristow-Johnson's peaking filter), on each side.
+
+const double[10] EqHz = {31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0};
+static double[10] b0, b1, b2, a1, a2;
+static double[20] z1, z2;               // what each filter remembers, left and then right
+static int[10] made;                    // the gain each was worked out for
+static bool eqReady;
+
+static double Cosine(double x) {        // x from 0 to pi
+    double q = x * x;
+    double t = 1.0;
+    double sum = 1.0;
+    for (int i = 1; i < 14; i++) {
+        t = -t * q / (double)((2 * i - 1) * (2 * i));
+        sum += t;
+    }
+    return sum;
+}
+
+static void Tune(int b) {
+    double w = 6.283185307179586 * EqHz[b] / (double)Rate;
+    double c = Cosine(w);
+    double sine = Cosine(Absolute(w - 1.5707963267948966));
+    double alpha = sine / 2.4;          // a little wider than an octave
+    double a = 1.0;                     // 10^(dB / 40)
+    for (int i = 0; i < Abs(gains[b]); i++) a = a * 1.0592537251772889;
+    if (gains[b] < 0) a = 1.0 / a;
+    double n = 1.0 + alpha / a;
+    b0[b] = (1.0 + alpha * a) / n;
+    b1[b] = -2.0 * c / n;
+    b2[b] = (1.0 - alpha * a) / n;
+    a1[b] = b1[b];
+    a2[b] = (1.0 - alpha / a) / n;
+    made[b] = gains[b];
+}
+
+static double Absolute(double x) { return x < 0.0 ? -x : x; }
+
+// ---- making the sound ----
+
+const int Keep = 32768;                 // frames kept: those on their way to the ear, and the echo's
+static short[32768] keptL, keptR;       // after the equalizer, before the volume
+static int[32768] echoL, echoR;
+static long next;                       // the frame of the tune to be made next
+static long count;                      // frames made, all told: where in the rings
+static int ahead;                       // of them, not heard yet
+static short[4096] block;
+
+static int Short(double v) { return v > 32767.0 ? 32767 : v < -32768.0 ? -32768 : (int)v; }
+
+// The next n frames (2048 at most) into block, as they are to be heard.
+static void Make(int n) {
+    for (int b = 0; b < 10; b++) if (!eqReady || made[b] != gains[b]) Tune(b);
+    eqReady = true;
+    double lift = 1.0;
+    if (eqOn) {
+        for (int i = 0; i < Abs(preamp); i++) lift = lift * 1.1220184543019633;     // 1 dB
+        if (preamp < 0) lift = 1.0 / lift;
+    }
+    // the knob's half is a quarter of the power: as loudness is heard
+    double v = (double)(volume * volume) / 10000.0;
+    double vl = v * (double)(100 - Max(0, balance)) / 100.0;
+    double vr = v * (double)(100 + Min(0, balance)) / 100.0;
+    int delay = StepFrames() * 3 / 2;
+    for (int i = 0; i < n && i < 2048; i++) {
+        Voices(next);
+        // an echo that crosses from side to side, a step and a half later
+        int r = (int)(count & (long)(Keep - 1));
+        int e = (r - delay) & (Keep - 1);
+        int wl = dryL + echoR[e] * 3 / 10;
+        int wr = dryR + echoL[e] * 3 / 10;
+        echoL[r] = wl;
+        echoR[r] = wr;
+        double l = (double)wl * lift;
+        double q = (double)wr * lift;
+        if (eqOn) {
+            for (int b = 0; b < 10; b++) {
+                if (gains[b] == 0) continue;
+                double y = b0[b] * l + z1[b];
+                z1[b] = b1[b] * l - a1[b] * y + z2[b];
+                z2[b] = b2[b] * l - a2[b] * y;
+                l = y;
+                double u = b0[b] * q + z1[b + 10];
+                z1[b + 10] = b1[b] * q - a1[b] * u + z2[b + 10];
+                z2[b + 10] = b2[b] * q - a2[b] * u;
+                q = u;
+            }
+        }
+        keptL[r] = (short)Short(l);
+        keptR[r] = (short)Short(q);
+        block[2 * i] = (short)Short(l * vl);
+        block[2 * i + 1] = (short)Short(q * vr);
+        count++;
+        next++;
+        if (next >= Length()) {
+            next = 0;
+            track = (track + 1) % 3;
+        }
+    }
+}
+
+// Goes to frame n of the tune: what was made and not heard is dropped.
+static void Seek(long n) {
+    Sound.Drop();
+    next = n;
+    at = n;
+    ahead = 0;
+    for (int i = 0; i < Keep; i++) { echoL[i] = 0; echoR[i] = 0; }
+    for (int i = 0; i < 20; i++) { z1[i] = 0.0; z2[i] = 0.0; }
+}
+
+static ulong last;
+
+// Keeps the sound going: makes as much as the system has room for, or
+// without sound as much as the time that has gone by asks for.
+static void Sounding() {
+    ulong now = Uptime();
+    if (sounds && !Sound.On()) sounds = Sound.Start(Rate);      // the device went: another, or none
+    Sound.Hold(!playing);
+    if (!playing) {
+        last = now;
+        return;
+    }
+    if (sounds) {
+        for (int k = 0; k < 8; k++) {
+            int n = Min(Sound.Room(), 2048);
+            if (n <= 0) break;
+            Make(n);
+            Sound.Put(block, n);
+        }
+        ahead = Min(Sound.Ahead(), Keep - Window);
+    } else {
+        int n = (int)Min((now - last) * (ulong)Rate / 1000000uL, 2048uL);
+        Make(n);
+        ahead = 0;
+    }
+    last = now;
+    at = Max(0L, next - (long)ahead);
+}
+
+// ---- the spectrum, from what is heard ----
+
+// The bands' frequencies, half an octave apart.
+const float[16] BandHz = {55.0f, 80.0f, 115.0f, 165.0f, 235.0f, 340.0f, 490.0f, 700.0f, 1000.0f, 1450.0f, 2100.0f, 3000.0f,
+    4300.0f, 6200.0f, 9000.0f, 13000.0f};
+static float[16] turn;                  // 2 cos of each band's turn a frame
+static float[1024] hill;                // a window that rises and falls, so a band does not leak into the next
+static bool bandsReady;
+
+// Each band's level, 0 to 1000 on a scale of decibels, in the last Window
+// frames heard: Goertzel's sums, all the bands at once. Higher bands are
+// lifted, as analysers do, since a tune's higher notes are softer.
+static void Spectra(long end) {
+    if (!bandsReady) {
+        bandsReady = true;
+        for (int b = 0; b < Bands; b++) turn[b] = (float)(2.0 * Cosine(6.283185307179586 * (double)BandHz[b] / (double)Rate));
+        for (int i = 0; i < Window; i++) hill[i] = 0.5f - (float)Sine(16384 + i * 65536 / Window) / 131072.0f;
+    }
+    float[16] s1;
+    float[16] s2;
+    for (int i = 0; i < Window; i++) {
+        int r = (int)((end - (long)Window + (long)i) & (long)(Keep - 1));
+        float x = (float)(keptL[r] + keptR[r]) * hill[i];
+        for (int b = 0; b < 16; b++) {
+            float y = x + turn[b] * s1[b] - s2[b];
+            s2[b] = s1[b];
+            s1[b] = y;
+        }
+    }
+    for (int b = 0; b < Bands; b++) {
+        float power = s1[b] * s1[b] + s2[b] * s2[b] - turn[b] * s1[b] * s2[b];
+        long p = power < 1.0f ? 1L : (long)power;
+        // log2 of the power, in 1/16
+        int bits = 63 - LeadingZeros((ulong)p);
+        int frac = bits >= 4 ? (int)((p >> (bits - 4)) & 15) : 0;
+        levels[b] = Clamp((bits * 16 + frac - 420 + b * 14) * 1000 / 280, 0, 1000);
+    }
+}
+
+static void Listen() {
+    long end = count - (long)ahead;     // the frames heard up to now
+    if (playing) Spectra(end);
+    else for (int b = 0; b < Bands; b++) levels[b] = 0;
+    long suml = 0;
+    long sumr = 0;
+    for (int i = 0; i < Window; i++) {
+        int r = (int)((end - (long)Window + (long)i) & (long)(Keep - 1));
+        suml += (long)keptL[r] * (long)keptL[r];
+        sumr += (long)keptR[r] * (long)keptR[r];
+    }
+    int loud = volume * volume / 100;
+    left = playing ? Meters(suml, loud * (100 - Max(0, balance)) / 100) : 0;
+    right = playing ? Meters(sumr, loud * (100 + Min(0, balance)) / 100) : 0;
+    // the trace begins where the sound rises through 0, so that it stands still
+    int from = 0;
+    while (from < 400 && !(Mono(end, from) < 0 && Mono(end, from + 1) >= 0)) from++;
+    for (int i = 0; i < 128; i++) {
+        int v = Mono(end, from + i * 4) / 7 * loud / 100;
+        trace[i] = playing ? Clamp(v, -1000, 1000) : 0;
+    }
+}
+
+static int Mono(long end, int i) {
+    int r = (int)((end - (long)Window + (long)i) & (long)(Keep - 1));
+    return (keptL[r] + keptR[r]) / 2;
+}
+
+// A meter's place for a sum of squares at so many hundredths of it.
+static int Meters(long sum, int hundredths) {
+    long rms = Root(sum / (long)Window) * (long)hundredths / 100L;
+    return Clamp((int)(Root(rms * 100L)), 0, 1000);
+}
+
+static long Root(long v) {
+    if (v <= 0) return 0;
+    long x = v;
+    long y = (x + 1) / 2;
+    while (y < x) { x = y; y = (x + v / x) / 2; }
+    return x;
+}
+
+// ---- the face ----
+
+const int DomeX = 548;
+const int DomeY = 128;
+const int DomeR = 104;
+
+// The body: a slab with a rounded left end, a waist under the controls, and
+// shoulders that rise into the dome round the volume knob.
+static void Sculpture() {
+    Outline();
+    OutlineMove(70, 40);
+    OutlineLine(330, 40);
+    OutlineCurve(420, 40, 474, 54);                     // the shoulder, up into the dome
+    OutlineArc(DomeX, DomeY, DomeR, 225, 495);     // from upper left, over, to lower left
+    OutlineCurve(430, 232, 380, 228);
+    OutlineCurve(260, 212, 140, 228);                   // the waist
+    OutlineCurve(24, 228, 24, 180);
+    OutlineLine(24, 84);
+    OutlineCurve(24, 40, 70, 40);
+    Body(6);
+    // the bay the knob sits in, and a lip round the dome
+    Outline();
+    OutlineCircle(DomeX, 79, 40);
+    Bay(4);
+}
+
+static void Face() {
+    // the panels first, so the body lies over their tops
+    int y = 200;
+    int plY = eq ? 400 : 200;
+    if (pl) Panel(60, plY, 544, 144);
+    if (eq) Panel(40, y, 584, 214);
+    Sculpture();
+
+    // on the slab: the title, minimize and close
+    At(56, 48, 200, 18);
+    Label("clanker player");
+    At(392, 48, 26, 20);
+    if (Button("_")) Minimize();
+    At(422, 48, 26, 20);
+    if (Button("x")) Close();
+    At(40, 74, 126, 66);
+    long secs = at / Rate;
+    int n = 0;
+    Text.Add(ref clock, ref n, $"{(int)(secs / 60):D2}:{(int)(secs % 60):D2}");
+    clock[n] = 0;
+    Digits(clock, 4);
+    At(176, 74, 270, 30);
+    n = 0;
+    Text.Add(ref line, ref n, $"{track + 1}. ");
+    if (track == 0) Text.Add(ref line, ref n, "Arithmetic Overture");
+    else if (track == 1) Text.Add(ref line, ref n, "Waltz for Whole Numbers");
+    else Text.Add(ref line, ref n, "Fixed-Point Blues");
+    Text.Add(ref line, ref n, sounds || count == 0 ? "   --   made by arithmetic, as you listen   --" : "   --   no sound on this computer   --");
+    line[Clamp(n, 0, 95)] = 0;
+    Marquee(line);
+    At(176, 108, 270, 34);
+    Spectrum(levels, Bands);
+    At(40, 148, 406, 20);
+    int s = (int)(at * 1000L / Length());
+    if (Slider("", ref s, 0, 1000)) Seek((long)s * (Length() - 1L) / 1000L);
+    At(40, 174, 214, 32);
+    int t = Transport(playing);
+    if (t == Play) playing = true;
+    if (t == Pause) playing = false;
+    if (t == Stop) { playing = false; Seek(0); }
+    if (t == Next) { track = (track + 1) % 3; Seek(0); }
+    if (t == Previous) { track = (track + 2) % 3; Seek(0); }
+    At(268, 178, 54, 24);
+    if (Button("EQ")) eq = !eq;
+    At(330, 178, 54, 24);
+    if (Button("PL")) pl = !pl;
+
+    // in the dome: the volume, the meters and the stereo lamp
+    At(DomeX - 48, 50, 96, 58);
+    Knob("", ref volume, 0, 100);
+    At(DomeX - 24, 121, 60, 16);        // its name under the bay, clear of the rim
+    Label("Volume");
+    At(DomeX - 70, 142, 140, 14);
+    Meter("L", left);
+    At(DomeX - 70, 160, 140, 14);
+    Meter("R", right);
+    At(DomeX - 40, 181, 84, 18);
+    Led("Stereo", playing && balance > -100 && balance < 100, 0x3BE07E);
+
+    if (eq) {
+        At(60, 236, 90, 22);
+        Check("EQ on", ref eqOn);
+        At(60, 264, 30, 136);
+        SliderV("Pre", ref preamp, -12, 12);
+        for (int b = 0; b < 10; b++) {
+            PushId(b);
+            At(104 + b * 32, 264, 28, 136);
+            SliderV(Hz(b), ref gains[b], -12, 12);
+            PopId();
+        }
+        At(436, 236, 168, 22);
+        Label("Output");
+        At(436, 262, 168, 92);
+        Scope(trace, 128);
+        At(436, 364, 168, 24);
+        Slider("Bal", ref balance, -100, 100);
+    }
+    if (pl) {
+        int top = (eq ? 414 : 232) + 8;
+        At(80, top, 504, 96);
+        int was = track;
+        if (List("1.  Arithmetic Overture\n2.  Waltz for Whole Numbers\n3.  Fixed-Point Blues", ref track, 3)) {
+            if (track != was) Seek(0);
+        }
+    }
+}
+
+static string Hz(int b) {
+    if (b == 0) return "31";
+    if (b == 1) return "62";
+    if (b == 2) return "125";
+    if (b == 3) return "250";
+    if (b == 4) return "500";
+    if (b == 5) return "1k";
+    if (b == 6) return "2k";
+    if (b == 7) return "4k";
+    if (b == 8) return "8k";
+    return "16k";
+}
+
+void Main() {
+    gains[0] = 6; gains[1] = 4; gains[2] = 1; gains[3] = -2; gains[4] = -3;
+    gains[5] = -1; gains[6] = 2; gains[7] = 4; gains[8] = 5; gains[9] = 3;
+    bool show = Args() > 1;
+    if (show) {
+        // off the screen, for a picture: the first argument says what is out
+        byte[8] a;
+        Arg(1, ref a);
+        eq = a[0] == '1';
+        OpenHiddenSkinned(664, 560);
+        Bare(true);
+        Title("clanker player - demo");
+        ShapeFree();
+        next = 5L * Rate;
+        for (int i = 0; i < 4; i++) Make(2048);
+        at = next;
+        while (Frame()) {
+            Listen();
+            Face();
+        }
+        PrintPicture();
+        return;
+    }
+    if (!OpenSkinned("clanker player - demo", 664, 560)) {
+        Print("no display\n");
+        Exit(1);
+    }
+    Bare(true);
+    ShapeFree();
+    last = Uptime();
+    int passes = 0;
+    while (Frame()) {
+        passes++;
+        // the window first: a computer's sound may take a moment to wake
+        if (passes == 8) {
+            sounds = Sound.Start(Rate);
+            last = Uptime();
+        }
+        if (passes >= 8) Sounding();
+        if (playing) Animate();
+        Listen();
+        Face();
+        if (Pressed(Key.Space)) playing = !playing;
+        if (Pressed(Key.Escape)) Close();
+    }
+    Sound.End();
+}

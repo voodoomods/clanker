@@ -1,0 +1,66 @@
+// The WiFi networks around: the Pico 2 W's radio started, every channel
+// scanned, and each network's name, strength and channel printed. The
+// board's own LED is lit while it scans.
+//
+//     clanker build examples/mcu/pico-2-w/wifi-scan.clank clanker/lib/parts/cyw43/cyw43.clank --chip rp2350 --elf wifi-scan.elf --uf2 wifi-scan.uf2
+//
+// Nothing to wire, and nothing secret: a scan joins no network. For the
+// Pico 2 W only (a Pico 2 has no radio).
+//
+// The radio is a chip of its own beside the RP2350, an Infineon
+// CYW43439, which runs WiFi on a firmware of its own. Its driver,
+// clanker/lib/parts/cyw43/cyw43.clank, is not in the chip's library, so
+// it is named on the build line beside the program. It loads the radio's
+// firmware into it at every start: that file is beside the driver
+// (firmware/, with its licence), and the driver takes it in itself with
+// File(...), so the build line doesn't name it. Its functions are in the
+// namespace Wifi.
+//
+// Start, Setup and Up each give 0 when the radio did as asked, and else
+// the number of the step that failed: the driver says what each is.
+// Scan waits for the radio's results and keeps up to 16 networks, each
+// once, at the strongest it was heard: Wifi.nets[0] to
+// Wifi.nets[Wifi.networks - 1]. A network that doesn't send its name has
+// a name of no bytes.
+//
+// The board's LED is wired to the radio, not to the RP2350: Wifi.Led
+// lights it through the radio, so only once the radio runs.
+//
+// Guard restarts the chip in its USB mode if the program is still in one
+// step after 16 seconds. When Main returns, the console goes to flash
+// and the chip to its USB mode: picotool reads what it printed (the
+// examples' README says how), and the next program loads with no button.
+
+static void Network(int i)
+    requires 0 <= i && i < Wifi.Networks
+{
+    string locked = Wifi.nets[i].Locked ? "a passphrase" : "open";
+    int length = Wifi.nets[i].NameLength;
+    if (length <= 0 || length > 32) Print("(no name)");
+    else Write(Wifi.nets[i].Name, 0, length);
+    Print($": {Wifi.nets[i].Rssi} dBm, channel {Wifi.nets[i].Channel}, {locked}\n");
+}
+
+void Main() {
+    Guard(16000);
+    Wifi.BusOn();
+    int step = Wifi.Start();
+    if (step == 0) step = Wifi.Setup();
+    if (step == 0) step = Wifi.Up();
+    if (step != 0) {
+        Print($"the radio didn't start: step {step}\n");
+        return;
+    }
+    Guard(16000);
+    Wifi.Led(true);
+    bool done = Wifi.Scan(12000);
+    Wifi.Led(false);
+    if (!done) {
+        Print("the scan didn't end\n");
+        return;
+    }
+    int found = Wifi.networks;
+    if (found > Wifi.Networks) found = Wifi.Networks;
+    Print($"{found} networks\n");
+    for (int i = 0; i < found; i++) Network(i);
+}

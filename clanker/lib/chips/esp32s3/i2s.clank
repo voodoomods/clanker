@@ -1,0 +1,231 @@
+// I2S (sound, as numbers, to a converter or an amplifier chip) on the
+// ESP32-S3: its two I2S devices.
+//
+// The format is the usual one (Philips): 16 bits a sample, a left and a
+// right, highest bit first; the bit clock rises in the middle of each bit;
+// the word wire is low for the left sample and changes one bit before a
+// sample's first. The chip gives both clocks. Samples are an array of
+// short: left, right, left, right.
+//
+// The device takes samples from a DMA channel and from nothing else, so
+// I2sOn is given one, and DmaOn comes before it. The rate is exact for the
+// usual ones: the device's clock is 160 MHz divided by a whole number and
+// a fraction.
+//
+// One I2S output at a time. The registers, their bits, the order and the
+// divider's arithmetic are ESP-IDF's (soc/i2s_reg.h, hal/i2s_ll.h,
+// i2s_hal.c, hal_utils.c, esp_driver_i2s).
+
+namespace Chip;
+
+registers I2s {
+    uint RX_CONF at 0x20;
+    uint TX_CONF at 0x24 {
+        bool TX_RESET at 0;
+        bool TX_FIFO_RESET at 1;
+        bool TX_START at 2;
+        bool TX_UPDATE at 8;        // written 1: the settings are taken; 0 again when they are
+        bool SIG_LOOPBACK at 27;    // the listening half goes by the sending half's clocks
+    }
+    uint RX_CONF1 at 0x28;
+    uint TX_CONF1 at 0x2C;
+    uint RX_CLKM_CONF at 0x30;
+    uint TX_CLKM_CONF at 0x34 {
+        uint DIV_NUM at 7:0;        // the whole part of what the source is divided by
+        bool CLK_ACTIVE at 26;
+        uint CLK_SEL at 28:27;      // 2: the 160 MHz
+        bool CLK_EN at 29;
+    }
+    uint RX_CLKM_DIV_CONF at 0x38;
+    uint TX_CLKM_DIV_CONF at 0x3C;  // the fraction: z 8:0, y 17:9, x 26:18, and bit 27
+    uint RX_TDM_CTRL at 0x50;
+    uint TX_TDM_CTRL at 0x54;
+    uint RXEOF_NUM at 0x64;
+    uint STATE at 0x6C;             // bit 0: it sends nothing
+}
+
+I2s I2S0 at 0x6000F000;
+I2s I2S1 at 0x6002D000;
+
+static int i2sPort;             // 0 or 1
+static int i2sGives;            // the DMA channel I2sOn was given
+static int i2sChannel;          // the DMA channel of an array I2sStart began; -1 none
+static int i2sFed;              // the DMA channel that gave it samples last, and 1; 0 none
+static uint i2sHz;
+static uint i2sStarts;         // how many times it started afresh
+
+static I2s I2sOf(int port) {
+    if (port == 0) return I2S0;
+    return I2S1;
+}
+
+// The device's own clock is 256 times the rate: 160 MHz divided by a
+// whole number and b / a, the nearest fraction with a below 512.
+static void I2sRate(I2s port, uint hz)
+    requires hz > 0 && hz <= 0xFFFFFFFF / 256         // hz * 256 fits
+{
+    uint want = hz * 256;
+    uint whole = 160000000 / want;
+    uint rest = 160000000 % want;
+    uint a = 2;
+    uint b = 0;
+    if (rest != 0) {
+        if (rest < want - want / 511 * 2) {
+            ulong least = 0xFFFFFFFF;
+            for (uint t = 2; least != 0 && t < 512; t++) {
+                ulong u = ((ulong)t * (ulong)rest + (ulong)(want / 2)) / (ulong)want;
+                ulong over = (ulong)want * u;
+                ulong under = (ulong)rest * (ulong)t;
+                ulong off = over > under ? over - under : under - over;
+                if (off < least) {
+                    a = t;
+                    b = (uint)u;
+                    least = off;
+                }
+            }
+        } else {
+            whole++;
+        }
+    }
+    // The chip takes the fraction as three numbers and a bit.
+    uint x = 0;
+    uint y = 0;
+    uint z = 0;
+    uint flips = 0;
+    if (b != 0 && b != a) {
+        if (b * 2 > a) flips = 1;
+        z = flips != 0 ? a - b : b;
+        x = a / z - 1;
+        y = a % z;
+    }
+    // In this order, the whole part last: the divider is never, for a
+    // moment, one the chip can't make.
+    port.TX_CLKM_CONF.Write(DIV_NUM: 2, CLK_ACTIVE: true, CLK_SEL: 2, CLK_EN: true);
+    port.TX_CLKM_DIV_CONF = 1 << 9;
+    port.TX_CLKM_DIV_CONF = z | y << 9 | x << 18 | flips << 27;
+    port.TX_CLKM_CONF.DIV_NUM = whole;
+    ulong parts = ((ulong)whole * (ulong)a + (ulong)b) * 256;
+    i2sHz = (uint)(((ulong)160000000 * (ulong)a + parts / 2) / parts);
+}
+
+// DmaOn comes first. channel is the DMA channel the samples go through;
+// clock, word and data are the pins of the bit clock, the word wire and
+// the data, -1 for one that is on no pin; hz is samples of each side a
+// second.
+static void I2sOn(I2s port, int channel, int clock, int word, int data, uint hz)
+    requires 0 <= channel && channel < DmaChannels
+    requires -1 <= clock && clock < Pins
+    requires -1 <= word && word < Pins
+    requires -1 <= data && data < Pins
+    requires hz > 0 && hz <= 0xFFFFFFFF / 256
+{
+    i2sPort = port == I2S0 ? 0 : 1;
+    i2sGives = channel;
+    i2sChannel = -1;
+    if (i2sFed != 0) GDMA.CH[i2sFed - 1].OUT_PERI_SEL = 0x3F;
+    i2sFed = 0;
+    atomic {
+        if (port == I2S0) {
+            SYSTEM.PERIP_CLK_EN0.I2S0_CLK_EN = true;
+            SYSTEM.PERIP_RST_EN0.I2S0_RST = true;
+            SYSTEM.PERIP_RST_EN0.I2S0_RST = false;
+        } else {
+            SYSTEM.PERIP_CLK_EN0.I2S1_CLK_EN = true;
+            SYSTEM.PERIP_RST_EN0.I2S1_RST = true;
+            SYSTEM.PERIP_RST_EN0.I2S1_RST = false;
+        }
+    }
+    port.TX_CLKM_CONF.CLK_EN = true;
+    port.TX_CONF.TX_RESET = true;
+    port.TX_CONF.TX_RESET = false;
+    // Two samples of 16 bits in 16 bit clocks each, the first a bit after
+    // the word wire changes, highest bit first; the clocks stop when
+    // there is nothing to send.
+    port.TX_CONF = 0x0008B200;
+    port.TX_CONF1 = 0x6F3DE38F;         // and 8 of the device's clocks a bit clock
+    port.TX_TDM_CTRL = 0x00010003;
+    I2sRate(port, hz);
+    uint first = port == I2S0 ? (uint)22 : 28;      // the bit clock's signal; the word wire's and the data's follow
+    if (clock >= 0) PinDrivenBy(clock, first);
+    if (word >= 0) PinDrivenBy(word, port == I2S0 ? (uint)24 : 29);
+    if (data >= 0) PinDrivenBy(data, port == I2S0 ? (uint)25 : 30);
+}
+
+// The rate it really makes.
+static uint I2sHz() {
+    return i2sHz;
+}
+
+// Whether an array I2sStart began is still being given to the device.
+static bool I2sBusy() {
+    if (i2sChannel < 0) return false;
+    DeviceMemory();
+    if ((GDMA.CH[i2sChannel].OUT_INT_RAW & 0xC) == 0) return true;
+    i2sChannel = -1;
+    return false;
+}
+
+// Whether everything given to it has gone out: the clocks are at rest.
+static bool I2sDone() {
+    if (I2sBusy()) return false;
+    I2s port = I2sOf(i2sPort);
+    return !port.TX_CONF.TX_START || (port.STATE & 1) != 0;
+}
+
+// A channel starts giving the device bytes at an address. A device that
+// never ran, or ran dry, starts afresh at a left sample.
+static void I2sGive(I2s port, int channel, uint at, uint bytes)
+    requires 0 <= channel && channel < DmaChannels
+    requires bytes <= DmaMost
+{
+    uint list = DmaList(ref dmaGives, channel, at, bytes, true);
+    DeviceMemory();
+    bool afresh = !port.TX_CONF.TX_START || (port.STATE & 1) != 0;
+    if (afresh) {
+        i2sStarts++;
+        port.TX_CONF.TX_START = false;
+        port.TX_CONF.TX_RESET = true;
+        port.TX_CONF.TX_RESET = false;
+        port.TX_CONF.TX_FIFO_RESET = true;
+        port.TX_CONF.TX_FIFO_RESET = false;
+    }
+    // One channel at a time gives to a device: the one before lets go.
+    if (i2sFed != 0 && i2sFed != channel + 1) GDMA.CH[i2sFed - 1].OUT_PERI_SEL = 0x3F;
+    i2sFed = channel + 1;
+    DmaGiveTo(channel, (uint)(3 + i2sPort), list);
+    if (afresh) {
+        port.TX_CONF.TX_UPDATE = true;
+        while (port.TX_CONF.TX_UPDATE) { }
+        port.TX_CONF.TX_START = true;
+    }
+}
+
+// Sends an array of samples, left then right, and returns when the last
+// is in the device's queue: the next I2sSend follows without a gap if it
+// comes before the queue is empty.
+static void I2sSend(in short[] samples) {
+    I2s port = I2sOf(i2sPort);
+    while (I2sBusy()) { }
+    uint bytes = (uint)samples.Length * 2;
+    uint at = 0;
+    while (at < bytes) {
+        uint part = bytes - at < DmaMost ? bytes - at : DmaMost;
+        I2sGive(port, i2sGives, samples.Address + at, part);
+        while ((GDMA.CH[i2sGives].OUT_INT_RAW & 0xC) == 0) { }
+        at += part;
+    }
+}
+
+// Starts sending an array through a DMA channel, 8,184 samples at most,
+// and returns while it goes: I2sBusy says when the device has the last
+// sample. The array is left alone until then.
+static void I2sStart(int channel, in short[] samples)
+    requires 0 <= channel && channel < DmaChannels
+{
+    while (I2sBusy()) { }
+    uint bytes = (uint)samples.Length * 2;
+    if (bytes > DmaMost) bytes = DmaMost;
+    if (bytes == 0) return;
+    I2sGive(I2sOf(i2sPort), channel, samples.Address, bytes);
+    i2sChannel = channel;
+}

@@ -1,0 +1,71 @@
+{
+ "gpu": "sm_75",
+ "kernels": [
+  {
+   "name": "SpreadTooSoon",
+   "group": [
+    256
+   ],
+   "params": [
+    {
+     "name": "v",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "spread",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Spread",
+   "group": [
+    256
+   ],
+   "params": [
+    {
+     "name": "v",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "spread",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  }
+ ],
+ "places": [
+  [
+   "race.clank",
+   48,
+   1
+  ],
+  [
+   "race.clank",
+   42,
+   3
+  ],
+  [
+   "race.clank",
+   58,
+   1
+  ],
+  [
+   "race.clank",
+   52,
+   3
+  ]
+ ]
+}

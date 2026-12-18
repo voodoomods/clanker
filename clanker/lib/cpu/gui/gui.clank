@@ -1,0 +1,1014 @@
+// Gui: windows for clanker programs, the same source on Windows and Linux.
+//
+//     using Gui;
+//
+//     static int count;
+//
+//     void Main() {
+//         if (!Open("Counter", 360, 200)) { Print("no display\n"); Exit(1); }
+//         while (Frame()) {
+//             Label("Pressed"); LabelInt(count);
+//             if (Button("Add")) count++;
+//             if (Pressed(Key.Escape)) Close();
+//         }
+//     }
+//
+// Immediate mode: each pass of the loop says what the window holds, and each
+// widget answers at once what happened to it. The library draws everything
+// itself, the same pixels on every system (docs/cpu/gui.md).
+//
+// ---- Passes and events ----
+//
+// Frame() waits until there is something to do, then begins a pass. A pass
+// takes at most one event that matters (a press, a release, a key, a
+// character, the wheel); moves of the mouse and new sizes are folded into the
+// next. So a widget sees every press and every key, however fast they come.
+// A pass in which something changed (a value, the focus, the skin) is
+// followed at once by another with no event, so that what the window shows
+// is what the program's variables now hold. Only the last pass of such a run
+// draws: one that has more events waiting behind it does the program's work
+// and not the pixels'.
+//
+// ---- Identity (decided 2026-12-16) ----
+//
+// A widget is known from pass to pass by its id: a hash of the id of the
+// container it is in, its label, and how many widgets with that label came
+// before it in that container in this pass. Not by its place in the order of
+// all widgets: then a widget that appears or goes (a message shown, a
+// section folded) would give every widget after it the identity of its
+// neighbour, and the focus, a press held down, or a text box's scroll would
+// jump to another widget. By label, a widget keeps its identity when others
+// with other labels come and go; two "OK" buttons in one group are still two
+// (OK #0 and OK #1). What label and count cannot tell apart is a list of
+// rows built from data whose length changes: an "x" button on each row
+// shifts when a row above it is taken out. For that the program gives each
+// row its own key with PushId(key) / PopId(), from its data (a record's
+// number), and the rows keep their identity whatever moves. List() keeps its
+// rows by their place, and its choice is the program's own variable.
+//
+// ---- What a click means when the window has moved ----
+//
+// Between the pass that drew the window and the pass that reads a press the
+// layout can move (a row appears above, the window is resized, a pass of
+// the program's own changed something). A press goes to what the user saw
+// under the pointer, not to what is there in the new layout: each pass
+// records the rectangle of each widget it drew, the last pass that drew is
+// what is on the screen, and a press or the pointer's hovering is matched
+// against that record. The widget of that id takes the press in whatever
+// place it now has; one that has gone takes nothing, and the press is
+// dropped. A release clicks only the widget that took the press, and only
+// if the pointer is still over that widget as shown. Keys go to the focus,
+// which is an id too.
+//
+// ---- Limits ----
+//
+// A pass records at most 1024 widgets for the mouse and the keyboard: past
+// that a widget is drawn but can't be pressed or reached by Tab. At most 16
+// containers (groups, scroll areas, lists) inside each other: past that a
+// container's content goes in its parent's place. At most 64 scroll areas,
+// knobs, spectra and marquees keep their state (an offset, peaks, a
+// position): past that the one unused longest starts again. Nothing here
+// stops a program: a limit drops or clips.
+
+namespace GuiIn;
+
+using Gui;
+
+const int MaxHits = 1024;
+const int MaxDepth = 16;
+const int MaxStates = 64;
+
+// ---- the window ----
+
+static bool gOpened;
+static bool hidden;                     // OpenHidden: no system window
+static bool skinned;                    // OpenSkinned: the library draws the frame
+static bool closed;
+static bool inPass;
+static int scale = 256;                 // in 1/256: 256 is 96 dpi
+static int winW, winH;                  // the window's pixels
+static int shapeRadius = 10;            // a skinned window's corners, in points; -1: the program's shape
+static bool reshaped = true;            // Win.Shape is owed
+static int passes;                      // passes so far
+static bool again;                      // another pass is owed at once
+static bool animate;                    // the program asked for passes at the display's pace
+static ulong fakeNow = 1000000uL;       // a hidden window's clock: moved only by SendTime
+static ulong wakeAt;                    // a pass is owed at this time (Uptime), 0: none
+static ulong lastPass;
+static bool sizeChanged = true;
+
+// ---- the pass's event ----
+
+static int evKind;                      // 0: none
+static int evX, evY, evButton, evKey, evMods, evCode;
+static bool evUsed;                     // a widget took it
+static int mouseX = -1, mouseY = -1;
+static bool mouseIn;
+static int mods;
+static bool windowFocused = true;
+
+// ---- ids, the mouse and the keyboard ----
+
+static uint hot;                        // the widget under the pointer, as shown
+static uint active;                     // the widget that took a press, until its release
+static uint focus;                      // the widget that has the keyboard
+static bool focusShown;                 // the focus came by the keyboard: drawn
+static bool focusTaken;                 // a widget took a press this pass and the focus with it
+static bool tabbed;                     // Tab or Shift+Tab this pass, for the end of the pass
+static bool focusText;                  // the focus is a text box: printable keys are its own
+static uint textId;                     // the last text box or text area that had the focus
+static uint pressedAt;                  // where active was pressed: x << 16 | y (pixels)
+static int pressX, pressY;              // where the press was, pixels
+static ulong lastDown;                  // the time of the last press, for a double click
+static uint lastDownId;
+static bool doubled;                    // this press is the second of a double click
+
+static uint[1024] hitId;                // this pass's record
+static int[1024] hitX0, hitY0, hitX1, hitY1;
+static bool[1024] hitTab;
+static int hits;
+static uint[1024] shownId;              // the record of what is on the screen
+static int[1024] shownX0, shownY0, shownX1, shownY1;
+static int shownN;
+
+// The ids of this pass: label hashes seen, and how often.
+static uint[2048] seenKey;
+static int[2048] seenN;
+static int[2048] seenPass;
+
+static uint[16] idStack;
+static int idDepth;
+static uint lastId;                     // the id of the widget made last
+
+// ---- a hash of text ----
+
+static uint HashText(uint h, in byte[] s) {
+    for (int i = 0; i < s.Length && s[i] != 0; i++) h = (h ^ (uint)s[i]) * 0x01000193u;
+    return h;
+}
+
+static uint Mixed(uint h) {
+    h ^= h >> 16;
+    h *= 0x7FEB352Du;
+    h ^= h >> 15;
+    h *= 0x846CA68Bu;
+    h ^= h >> 16;
+    return h;
+}
+
+// The id of a widget with this label (see Identity above).
+static uint IdOf(in byte[] label) {
+    uint parent = idDepth > 0 && idDepth <= 16 ? idStack[idDepth - 1] : 0x811C9DC5u;
+    uint base = Mixed(HashText(parent ^ 0x9E3779B9u, label));
+    int n = 0;
+    int h = (int)(base & 2047u);
+    for (int probe = 0; probe < 2048; probe++) {
+        if (seenPass[h] != passes) {
+            seenPass[h] = passes;
+            seenKey[h] = base;
+            seenN[h] = 1;
+            break;
+        }
+        if (seenKey[h] == base) {
+            n = seenN[h];
+            seenN[h] = n + 1;
+            break;
+        }
+        h = (h + 1) & 2047;
+    }
+    uint id = Mixed(base + (uint)n * 0x9E3779B1u);
+    if (id == 0) id = 1;
+    lastId = id;
+    return id;
+}
+
+static uint IdNum(int v) {
+    uint parent = idDepth > 0 && idDepth <= 16 ? idStack[idDepth - 1] : 0x811C9DC5u;
+    return Mixed(parent * 31u + (uint)v * 0x9E3779B1u + 0x632BE5ABu);
+}
+
+// ---- the record of widgets, for the mouse and Tab ----
+
+// Records widget id in rectangle (x, y, w, h) pixels, cut to the clip.
+static void Record(uint id, int x, int y, int w, int h, bool tab) {
+    if (hits >= MaxHits) return;
+    int x0 = Clamp(x, layClipX0, layClipX1);
+    int y0 = Clamp(y, layClipY0, layClipY1);
+    int x1 = Clamp(Plus(x, w), layClipX0, layClipX1);
+    int y1 = Clamp(Plus(y, h), layClipY0, layClipY1);
+    hitId[hits] = id;
+    hitX0[hits] = x0;
+    hitY0[hits] = y0;
+    hitX1[hits] = x1;
+    hitY1[hits] = y1;
+    hitTab[hits] = tab && x1 > x0 && y1 > y0;
+    hits++;
+}
+
+// The widget shown under (x, y): the last drawn there, 0 for none.
+static uint ShownAt(int x, int y) {
+    for (int i = shownN - 1; i >= 0; i--) {
+        if (x >= shownX0[i] && x < shownX1[i] && y >= shownY0[i] && y < shownY1[i]) return shownId[i];
+    }
+    return 0;
+}
+
+static bool IsShown(uint id) {
+    for (int i = 0; i < shownN; i++) {
+        if (shownId[i] == id) return true;
+    }
+    return false;
+}
+
+// ---- what a widget sees of the pass ----
+
+const int Hover = 1;
+const int Held = 2;                     // pressed and not yet let go
+const int Click = 4;                    // let go over it, or Space or Enter with the focus
+const int Focused = 8;
+const int Down = 16;                    // pressed in this pass
+const int Disabled = 32;
+
+static bool enabled = true;
+
+// Records the widget and says what happened to it this pass.
+static int Use(uint id, int x, int y, int w, int h, bool keys) {
+    int st = 0;
+    if (!enabled) {
+        Record(id, x, y, w, h, false);
+        if (focus == id) focus = 0;
+        return Disabled;
+    }
+    Record(id, x, y, w, h, keys);
+    if (hot == id) st |= Hover;
+    if (evKind == Win.EvDown && !evUsed && evButton == 1 && hot == id) {
+        active = id;
+        pressX = evX;
+        pressY = evY;
+        evUsed = true;
+        st |= Down | Held;
+        if (keys) {
+            if (focus != id) again = true;
+            focus = id;
+            focusTaken = true;
+        }
+        focusShown = false;
+        again = true;
+    } else if (active == id) {
+        if (evKind == Win.EvUp && evButton == 1) {
+            if (ShownAt(evX, evY) == id) st |= Click;
+            active = 0;
+            evUsed = true;
+            again = true;
+        } else {
+            st |= Held;
+        }
+    }
+    if (focus == id) {
+        st |= Focused;
+        if (evKind == Win.EvKeyDown && !evUsed && (evKey == Win.KSpace || evKey == Win.KEnter) && (evMods & (Win.ModCtrl | Win.ModAlt)) == 0
+                && !focusText) {
+            st |= Click;
+            evUsed = true;
+            focusShown = true;
+            again = true;
+        }
+    }
+    return st;
+}
+
+// The key this pass, if the focus is id and no widget took it: 0 otherwise.
+static int KeyFor(uint id) {
+    if (focus != id || evKind != Win.EvKeyDown || evUsed) return 0;
+    return evKey;
+}
+
+static void Took() {
+    evUsed = true;
+    again = true;
+    focusShown = true;
+}
+
+// ---- layout ----
+//
+// Pixels. The content goes down the window in a column; Row(n) puts the next
+// n widgets side by side; At(...) puts the next one where the program says.
+
+static int colX, colW;                  // the column
+static int curY;                        // where the next widget goes
+static int rowLeft;                     // widgets left in the row
+static int rowN;                        // how many it has
+static int rowX;                        // where its next one goes
+static int rowH;                        // its tallest so far
+static int rowFixed;                    // the next one's width from Column(), pixels; 0: its share
+static int rowShare;                    // a share's width
+static bool atSet;
+static int atX, atY, atW, atH;
+static int layClipX0, layClipY0, layClipX1, layClipY1;  // the clip of the container
+static int maxY;                        // the lowest a widget reached
+
+// Points to pixels at the window's scale.
+static int Pt(int v) {
+    long p = (long)v * (long)scale;
+    return (int)(p >= 0 ? (p + 128) / 256 : -((-p + 128) / 256));
+}
+
+static int Gap() { return Pt(look.gap); }
+
+// The place of the next widget, of natural width `want` (pixels; -1: as wide
+// as there is room for) and height h.
+static int px0, py0, pw, ph;
+
+// The next Place starts no item: the widget starts its own (a paragraph, a
+// line at a time).
+static bool placeBare;
+
+static void PlaceItem() {
+    if (placeBare) {
+        placeBare = false;
+        ItemEnd();
+        return;
+    }
+    ItemStart(px0, py0, pw, ph);
+}
+
+// The width, pixels, the next Place gives a widget as wide as there is room for.
+static int PlaceWidth() {
+    if (atSet) return atW;
+    if (rowLeft > 0) {
+        int w = rowFixed > 0 ? rowFixed : rowShare;
+        int right = colX + colW;
+        if (rowLeft == 1) w = right - rowX;
+        if (w > right - rowX) w = right - rowX;
+        return Max(w, 0);
+    }
+    return colW;
+}
+
+static void Place(int want, int h) {
+    if (atSet) {
+        atSet = false;
+        px0 = atX;
+        py0 = atY;
+        pw = atW;
+        ph = atH;
+        PlaceItem();
+        return;
+    }
+    if (rowLeft > 0) {
+        int w = rowFixed > 0 ? rowFixed : rowShare;
+        rowFixed = 0;
+        int right = colX + colW;
+        if (rowLeft == 1) w = right - rowX;          // the last takes what is left
+        if (w > right - rowX) w = right - rowX;
+        if (w < 0) w = 0;
+        px0 = rowX;
+        py0 = curY;
+        pw = w;
+        ph = h;
+        rowX += w + Gap();
+        if (h > rowH) rowH = h;
+        rowLeft--;
+        if (rowLeft == 0) {
+            curY += rowH + Gap();
+            rowH = 0;
+        }
+    } else {
+        px0 = colX;
+        py0 = curY;
+        pw = want < 0 || want > colW ? colW : want;
+        ph = h;
+        curY += h + Gap();
+    }
+    if (py0 + ph > maxY) maxY = py0 + ph;
+    PlaceItem();
+}
+
+// Ends a row that has room left: what comes next starts below it.
+static void EndRow() {
+    if (rowLeft > 0) {
+        rowLeft = 0;
+        curY += rowH + Gap();
+        rowH = 0;
+    }
+}
+
+// ---- containers ----
+
+static int depth;
+static int[16] cKind;                   // 1 group, 2 scroll area
+static uint[16] cId;
+static int[16] cColX, cColW, cY, cTop, cX0, cW, cH;
+static int[16] cClipX0, cClipY0, cClipX1, cClipY1;
+static int[16] cState;
+
+// The state kept for a container or a widget that needs one across passes
+// (a scroll offset, a spectrum's peaks): its slot, found by id; the slot
+// unused longest is taken by a new id.
+static uint[64] stId;
+static int[64] stUsed;                  // the pass it was used in last
+static int[64] stA, stB, stC;           // what it keeps
+static int[64] stPeak0;                 // a spectrum's peaks: 32 of them a slot, in peaks below
+static int[2048] peaks;                 // 64 slots x 32 bands: a peak's height, 0 to 1000
+static int[2048] peakHold;              // passes it has held
+
+static int StateOf(uint id) {
+    int oldest = 0;
+    for (int i = 0; i < MaxStates; i++) {
+        if (stId[i] == id) {
+            stUsed[i] = passes;
+            return i;
+        }
+        if (stUsed[i] < stUsed[oldest]) oldest = i;
+    }
+    stId[oldest] = id;
+    stUsed[oldest] = passes;
+    stA[oldest] = 0;
+    stB[oldest] = 0;
+    stC[oldest] = 0;
+    for (int k = 0; k < 32; k++) {
+        peaks[oldest * 32 + k] = 0;
+        peakHold[oldest * 32 + k] = 0;
+    }
+    return oldest;
+}
+
+static bool Nest(int kind, uint id) {
+    if (depth >= MaxDepth) {
+        depth++;
+        return false;
+    }
+    int d = depth;
+    cKind[d] = kind;
+    cId[d] = id;
+    cColX[d] = colX;
+    cColW[d] = colW;
+    cY[d] = curY;
+    cClipX0[d] = layClipX0;
+    cClipY0[d] = layClipY0;
+    cClipX1[d] = layClipX1;
+    cClipY1[d] = layClipY1;
+    depth++;
+    if (idDepth < 16) {
+        idStack[idDepth] = id;
+    }
+    idDepth++;
+    return true;
+}
+
+// Back to the parent: false when there was no container to end, or it was
+// one past the limit.
+static bool Unnest(int kind) {
+    if (depth == 0) return false;
+    depth--;
+    if (idDepth > 0) idDepth--;
+    if (depth >= MaxDepth) return false;
+    int d = depth;
+    if (cKind[d] != kind) {
+        depth++;
+        if (idDepth < 16) idDepth++;
+        return false;
+    }
+    colX = cColX[d];
+    colW = cColW[d];
+    layClipX0 = cClipX0[d];
+    layClipY0 = cClipY0[d];
+    layClipX1 = cClipX1[d];
+    layClipY1 = cClipY1[d];
+    SetClip();
+    return true;
+}
+
+static void SetClip() {
+    TargetWindow();
+    clipX0 = Clamp(layClipX0, 0, sw);
+    clipY0 = Clamp(layClipY0, 0, sh);
+    clipX1 = Clamp(layClipX1, clipX0, sw);
+    clipY1 = Clamp(layClipY1, clipY0, sh);
+    if (inItem) {
+        clipX0 = Max(clipX0, curX0);
+        clipY0 = Max(clipY0, curY0);
+        clipX1 = Max(clipX0, Min(clipX1, curX1));
+        clipY1 = Max(clipY0, Min(clipY1, curY1));
+    }
+}
+
+// ---- the window's own events ----
+
+static void Opened(int w, int h, int s) {
+    gOpened = true;
+    closed = false;
+    scale = s > 0 ? s : 256;
+    winW = w;
+    winH = h;
+    Surface(w, h);
+    sizeChanged = true;
+    reshaped = true;
+    passes = 0;
+    again = true;                       // the first pass draws before any event
+    hot = 0;
+    active = 0;
+    focus = 0;
+    shownN = 0;
+    look = Gunmetal();
+    lookKey = LookKey();
+}
+
+// Takes the next event that matters into the pass, folding moves and
+// sizes into it; false when there is none.
+static bool TakeEvent() {
+    Win.Event e;
+    while (Win.Next(ref e)) {
+        int k = e.kind;
+        if (k == Win.EvSize) {
+            winW = Clamp(e.x, 0, 1 << 20);
+            winH = Clamp(e.y, 0, 1 << 20);
+            Surface(winW, winH);
+            sizeChanged = true;
+            reshaped = true;
+            again = true;
+            continue;
+        }
+        if (k == Win.EvScale) {
+            if (e.code > 0 && e.code < 256 * 16) scale = e.code;
+            sizeChanged = true;
+            again = true;
+            continue;
+        }
+        if (k == Win.EvExpose) {
+            sizeChanged = true;
+            again = true;
+            continue;
+        }
+        if (k == Win.EvFocus || k == Win.EvBlur) {
+            windowFocused = k == Win.EvFocus;
+            again = true;
+            continue;
+        }
+        if (k == Win.EvLeave) {
+            mouseIn = false;
+            mouseX = -1;
+            mouseY = -1;
+            again = true;
+            continue;
+        }
+        if (k == Win.EvClose) {
+            closed = true;
+            return false;
+        }
+        if (k == Win.EvMove) {
+            mouseX = e.x;
+            mouseY = e.y;
+            mouseIn = true;
+            mods = e.mods;
+            again = true;
+            if (active != 0) {          // a drag: each move is the pass's own
+                evKind = k; evX = e.x; evY = e.y; evButton = 0; evKey = 0; evMods = e.mods; evCode = 0;
+                return true;
+            }
+            continue;
+        }
+        if (k == Win.EvKeyUp) {
+            mods = e.mods;
+            continue;
+        }
+        if (k == Win.EvDown || k == Win.EvUp || k == Win.EvWheel) {
+            if (k != Win.EvWheel) {
+                mouseX = e.x;
+                mouseY = e.y;
+                mouseIn = true;
+            }
+        }
+        if (k == Win.EvDown || k == Win.EvUp || k == Win.EvWheel || k == Win.EvKeyDown || k == Win.EvChar) {
+            evKind = k;
+            evX = e.x;
+            evY = e.y;
+            evButton = e.button;
+            evKey = e.key;
+            evMods = e.mods;
+            evCode = e.code;
+            mods = e.mods;
+            return true;
+        }
+    }
+    return false;
+}
+
+// ---- the pass ----
+
+static void BeginPass(bool draw) {
+    passes++;
+    inPass = true;
+    paint = draw;
+    evUsed = false;
+    focusTaken = false;
+    focusText = focus != 0 && focus == textId;
+    tabbed = false;
+    again = false;
+    animate = false;
+    hits = 0;
+    idDepth = 0;
+    depth = 0;
+    enabled = true;
+    atSet = false;
+    rowLeft = 0;
+    rowFixed = 0;
+    if (evKind == Win.EvDown) {
+        ulong now = Clock();
+        uint id = ShownAt(evX, evY);
+        doubled = id == lastDownId && now - lastDown < 500000uL;
+        lastDown = now;
+        lastDownId = id;
+    }
+    // where the pointer is, as the window was shown
+    int hx = evKind == Win.EvDown || evKind == Win.EvUp ? evX : mouseX;
+    int hy = evKind == Win.EvDown || evKind == Win.EvUp ? evY : mouseY;
+    hot = mouseIn || evKind == Win.EvDown || evKind == Win.EvUp ? ShownAt(hx, hy) : 0;
+    if (active != 0 && !IsShown(active) && passes > 1) active = 0;
+    layClipX0 = 0;
+    layClipY0 = 0;
+    layClipX1 = sw;
+    layClipY1 = sh;
+    inItem = false;
+    drawing = false;
+    inkOff = false;
+    if (draw) TakeOwed();
+    SetClip();
+    int top = TitleBarH();
+    ItemStart(0, 0, sw, sh);
+    Backdrop(top);
+    if (skinned && !bare) {
+        ItemStart(0, 0, sw, top);
+        Chrome(top);
+    }
+    colX = Pt(look.margin);
+    colW = sw - 2 * colX;
+    if (colW < 0) colW = 0;
+    curY = top + Pt(look.margin);
+    maxY = curY;
+}
+
+static void EndPass() {
+    inPass = false;
+    while (depth > 0) {
+        int d = depth - 1;
+        if (d < MaxDepth && cKind[d] == 2) Gui.EndScroll();
+        else if (d < MaxDepth && cKind[d] == 1) Gui.EndGroup();
+        else depth--;
+    }
+    // Tab and Shift+Tab: the next widget the keyboard reaches
+    if (evKind == Win.EvKeyDown && evKey == Win.KTab && !evUsed && (evMods & (Win.ModCtrl | Win.ModAlt)) == 0) {
+        bool back = (evMods & Win.ModShift) != 0;
+        int at = -1;
+        for (int i = 0; i < hits; i++) {
+            if (hitId[i] == focus && hitTab[i]) at = i;
+        }
+        int n = hits;
+        for (int k = 1; k <= n; k++) {
+            int i = at < 0 ? (back ? n - k : k - 1) : back ? (at - k + n) % n : (at + k) % n;
+            if (i >= 0 && i < n && hitTab[i]) {
+                focus = hitId[i];
+                break;
+            }
+        }
+        focusShown = true;
+        again = true;
+    }
+    if (bare && skinned && evKind == Win.EvDown && !evUsed && evButton == 1 && evX >= 0 && evY >= 0 && evX < sw
+        && evY < sh && (mem[evY * sw + evX] >> 24) >= 128) {
+        // a bare window: a press on its body that no widget took moves it
+        evUsed = true;
+        if (gOpened && !hidden) Win.Drag();
+    }
+    if (evKind == Win.EvDown && !evUsed && evButton == 1) {
+        if (focus != 0) again = true;
+        focus = 0;                      // a press on nothing takes the focus away
+    }
+    if (focus != 0) {
+        bool there = false;
+        for (int i = 0; i < hits; i++) {
+            if (hitId[i] == focus) there = true;
+        }
+        if (!there) focus = 0;
+    }
+    if (paint) EndItems();
+    if (paint && !anyNext) {
+        for (int i = 0; i < hits; i++) {
+            shownId[i] = hitId[i];
+            shownX0[i] = hitX0[i];
+            shownY0[i] = hitY0[i];
+            shownX1[i] = hitX1[i];
+            shownY1[i] = hitY1[i];
+        }
+        shownN = hits;
+        Present();
+        // the pointer is over what was just shown: if that isn't what this
+        // pass took it to be over (the widgets moved under it), a pass is owed
+        uint under = mouseIn ? ShownAt(mouseX, mouseY) : 0;
+        if (under != hot && evKind != Win.EvDown && evKind != Win.EvUp) again = true;
+    }
+    evKind = 0;
+}
+
+// ---- what goes to the screen ----
+//
+// The window is cut into tiles of 64 x 64 pixels, and each drawn tile's hash
+// is kept: only the tiles whose hash changed go to Win.Show, a row of
+// neighbours at a time.
+
+static long shownPixels;                // given to Win.Show by the last pass, for tests
+
+// What was drawn and isn't on the screen yet (the tiles' bit 4): runs of
+// tiles in a row, a run joined to the same run in the rows below it.
+static int[512] openX0;
+static int[512] openX1;
+static int[512] openY0;
+static int openN;
+
+static void ShowRect(int x0, int y0, int x1, int y1) {
+    x1 = Min(x1, sw);
+    y1 = Min(y1, sh);
+    if (x1 <= x0 || y1 <= y0) return;
+    shownPixels += (long)(x1 - x0) * (long)(y1 - y0);
+    if (gOpened && !hidden) Win.Show(mem, sw, x0, y0, x1 - x0, y1 - y0);
+}
+
+static void Present() {
+    shownPixels = 0;
+    sizeChanged = false;
+    if (reshaped) {
+        if (skinned && gOpened && !hidden && sw > 0 && sh > 0) Win.Shape(mem, sw);
+        reshaped = false;
+    }
+    int tx = Min((sw + 15) >> 4, 512);
+    int ty = Min((sh + 15) >> 4, 512);
+    openN = 0;
+    for (int j = 0; j <= ty; j++) {
+        // this row's runs
+        int[64] rx0;
+        int[64] rx1;
+        int rn = 0;
+        int run = -1;
+        for (int i = 0; i <= tx && j < ty; i++) {
+            bool owed = i < tx && (tiles[(j << 9) | i] & 4) != 0;
+            if (owed) {
+                tiles[(j << 9) | i] = (byte)(tiles[(j << 9) | i] & 3);
+                if (run < 0) run = i;
+            }
+            if (!owed && run >= 0) {
+                if (rn < 64) {
+                    rx0[rn] = run;
+                    rx1[rn] = i;
+                    rn++;
+                } else {
+                    // more runs than kept: the rest of the row as one
+                    rx1[rn - 1] = i;
+                }
+                run = -1;
+            }
+        }
+        // a run open from the rows above goes on if this row has the same run
+        int kept = 0;
+        for (int k = 0; k < openN; k++) {
+            bool goesOn = false;
+            for (int r = 0; r < rn; r++) {
+                if (rx0[r] == openX0[k] && rx1[r] == openX1[k]) {
+                    goesOn = true;
+                    rx1[r] = -1;                // taken
+                }
+            }
+            if (goesOn) {
+                openX0[kept] = openX0[k];
+                openX1[kept] = openX1[k];
+                openY0[kept] = openY0[k];
+                kept++;
+            } else {
+                ShowRect(openX0[k] << 4, openY0[k] << 4, openX1[k] << 4, j << 4);
+            }
+        }
+        openN = kept;
+        for (int r = 0; r < rn; r++) {
+            if (rx1[r] < 0) continue;
+            if (openN < 512) {
+                openX0[openN] = rx0[r];
+                openX1[openN] = rx1[r];
+                openY0[openN] = j;
+                openN++;
+            } else {
+                ShowRect(rx0[r] << 4, j << 4, rx1[r] << 4, (j + 1) << 4);
+            }
+        }
+    }
+}
+
+// ---- drawing only what changed ----
+//
+// A pass that draws is cut into items: the backdrop, the title bar, each
+// widget (from its Place on), a group's plate, a scroll's bar, a canvas's
+// drawing. An item draws only inside its rectangle (its place and a margin
+// for shadows and rings): the clip sees to it, in every pass alike. Every
+// drawing call into the window adds its kind, its numbers, the clip, the
+// paint and the shape to the item's key (draw.clank, Inked; a stored face
+// goes in as its own key); a text adds its bytes, a picture its pixels.
+//
+// An item whose key or rectangle differs from the item at the same place in
+// the order of the pass before, or that is new, owes its rectangle, and its
+// old one, to the next pass; one that is gone owes its old rectangle. The
+// next pass clears the owed tiles and draws, in order, every item that
+// touches one of them, into those tiles only, from the same state. So each
+// owed pixel is drawn as a whole redraw would draw it: everything that
+// covers it is drawn again, on top of a clear tile, in the order of a whole
+// redraw. A pixel not owed is under items whose keys did not change, so
+// they draw there what they drew before, on the same things below it
+// (anything below that changed would have owed it). Nothing stale stays:
+//
+// - overlaps: an item on top of a changed one touches its owed tiles and is
+//   drawn again there;
+// - things that went away: they owe their old rectangle;
+// - a change of skin, size or scale: every tile is owed (needAll; the key of
+//   every item changes too, as the colours and sizes in it do);
+// - a canvas: its drawing calls are its key, so if it draws differently it
+//   is drawn again; a program says nothing;
+// - something that moves with time (a marquee, the peaks) draws by the
+//   clock, and its key changes when its drawing does.
+//
+// A pass that finds owed tiles is not shown: the next one draws them, and
+// only then does the screen get the tiles drawn since it was last given
+// any. Items past MaxItems have no key kept: a window with that many has
+// every pass draw everything (correct, and slower). tests/cpu/gui_draw
+// checks it: after every pass, the picture is the one a whole redraw makes.
+
+const int MaxItems = 2048;
+static ulong[2048] itKey;
+static int[2048] itX0, itY0, itX1, itY1;
+static ulong[2048] olKey;
+static int[2048] olX0, olY0, olX1, olY1;
+static int itN, olN;
+static bool inItem;
+static int curX0, curY0, curX1, curY1;  // the item's rectangle, pixels, the right and lower edges outside
+static bool anyNow;                     // some tile is drawn in this pass
+static bool anyNext;                    // some tile is owed to the next
+static bool needAll;                    // every tile is owed to the next pass that draws
+static bool everyPass;                  // more items than MaxItems: every pass draws everything
+static bool itemCanvas;                 // the item is a canvas's drawing
+
+// The next item draws no further out than a well's rim (a display: no
+// shadow, no focus ring), so it asks for less to be drawn again.
+static bool tight;
+
+static void ItemStart(int x, int y, int w, int h) {
+    ItemEnd();
+    if (!paint) return;
+    int m = tight ? Pt(2) + 1 : Pt(6) + 2;
+    tight = false;
+    curX0 = Clamp(x - m, 0, sw);
+    curY0 = Clamp(y - m, 0, sh);
+    curX1 = Clamp(Plus(Plus(x, w), m), curX0, sw);
+    curY1 = Clamp(Plus(Plus(y, h), m), curY0, sh);
+    inItem = true;
+    itemCanvas = false;
+    inkOff = false;
+    ink = 0xCBF29CE484222325uL;
+    drawing = anyNow && LiveBox(curX0, curY0, curX1, curY1);
+    SetClip();
+}
+
+static void ItemEnd() {
+    if (!inItem) return;
+    inItem = false;
+    drawing = false;
+    int k = itN;
+    itN++;
+    if (k >= MaxItems) return;
+    itKey[k] = ink;
+    itX0[k] = curX0;
+    itY0[k] = curY0;
+    itX1[k] = curX1;
+    itY1[k] = curY1;
+    bool same = k < olN && olKey[k] == ink && olX0[k] == curX0 && olY0[k] == curY0 && olX1[k] == curX1
+        && olY1[k] == curY1;
+    if (!same) {
+        Owe(curX0, curY0, curX1, curY1);
+        if (k < olN) Owe(olX0[k], olY0[k], olX1[k], olY1[k]);
+    }
+}
+
+// The box round the tiles of the rectangle (pixels) that are drawn in this
+// pass, cut to the rectangle, into liveX0 ...; false when there are none.
+static bool LiveBox(int x0, int y0, int x1, int y1) {
+    liveX0 = x1;
+    liveY0 = y1;
+    liveX1 = x0;
+    liveY1 = y0;
+    if (x0 >= x1 || y0 >= y1) return false;
+    int tx1 = Min((x1 + 15) >> 4, 512);
+    int ty1 = Min((y1 + 15) >> 4, 512);
+    bool any = false;
+    for (int j = Max(0, y0 >> 4); j < ty1; j++) {
+        for (int i = Max(0, x0 >> 4); i < tx1; i++) {
+            if ((tiles[(j << 9) | i] & 1) == 0) continue;
+            any = true;
+            liveX0 = Min(liveX0, Max(x0, i << 4));
+            liveY0 = Min(liveY0, Max(y0, j << 4));
+            liveX1 = Max(liveX1, Min(x1, (i + 1) << 4));
+            liveY1 = Max(liveY1, Min(y1, (j + 1) << 4));
+        }
+    }
+    return any;
+}
+
+// The rectangle's tiles not drawn in this pass, owed to the next.
+static void Owe(int x0, int y0, int x1, int y1) {
+    x0 = Clamp(x0, 0, sw);
+    y0 = Clamp(y0, 0, sh);
+    x1 = Clamp(x1, x0, sw);
+    y1 = Clamp(y1, y0, sh);
+    if (x0 >= x1 || y0 >= y1) return;
+    int tx1 = Min((x1 + 15) >> 4, 512);
+    int ty1 = Min((y1 + 15) >> 4, 512);
+    for (int j = y0 >> 4; j < ty1; j++) {
+        for (int i = x0 >> 4; i < tx1; i++) {
+            int t = tiles[(j << 9) | i];
+            if ((t & 1) == 0 && (t & 2) == 0) {
+                tiles[(j << 9) | i] = (byte)(t | 2);
+                anyNext = true;
+            }
+        }
+    }
+}
+
+// At the start of a pass that draws: the owed tiles become this pass's,
+// cleared, and owed to the screen.
+static void TakeOwed() {
+    if (sizeChanged || needAll || everyPass) {
+        needAll = false;
+        for (int i = 0; i < 262144; i++) tiles[i] = (byte)(tiles[i] | 2);
+    }
+    anyNow = false;
+    anyNext = false;
+    itN = 0;
+    int tx = (sw + 15) >> 4;
+    int ty = (sh + 15) >> 4;
+    for (int j = 0; j < ty && j < 512; j++) {
+        int y1 = Min((j << 4) + 16, sh);
+        for (int i = 0; i < tx && i < 512; ) {
+            if ((tiles[(j << 9) | i] & 2) == 0) {
+                i++;
+                continue;
+            }
+            // a run of owed tiles
+            int x0 = i << 4;
+            for (; i < tx && i < 512 && (tiles[(j << 9) | i] & 2) != 0; i++) {
+                tiles[(j << 9) | i] = (byte)((tiles[(j << 9) | i] & ~2) | 5);
+            }
+            int x1 = Min(i << 4, sw);
+            anyNow = true;
+            for (int y = j << 4; y < y1; y++) {
+                int row = y * sw;
+                for (int x = x0; x < x1; x++) mem[row + x] = 0;
+            }
+        }
+    }
+}
+
+// At the end of a pass that draws: what went away owes its place; the
+// items are kept for the next pass; this pass's tiles are done.
+static void EndItems() {
+    ItemEnd();
+    for (int k = itN; k < olN && k < MaxItems; k++) Owe(olX0[k], olY0[k], olX1[k], olY1[k]);
+    int n = Min(itN, MaxItems);
+    for (int k = 0; k < n; k++) {
+        olKey[k] = itKey[k];
+        olX0[k] = itX0[k];
+        olY0[k] = itY0[k];
+        olX1[k] = itX1[k];
+        olY1[k] = itY1[k];
+    }
+    olN = n;
+    if (itN > MaxItems) {
+        if (!everyPass) Owe(0, 0, sw, sh);
+        everyPass = true;
+    } else {
+        everyPass = false;
+    }
+    int tx = (sw + 15) >> 4;
+    int ty = (sh + 15) >> 4;
+    for (int j = 0; j < ty && j < 512; j++) {
+        for (int i = 0; i < tx && i < 512; i++) tiles[(j << 9) | i] = (byte)(tiles[(j << 9) | i] & 6);
+    }
+    anyNow = false;
+    if (anyNext) again = true;
+}
+
+// ---- the clipboard of a window off the screen ----
+
+static byte[4096] clip;
+static int clipN;
+
+// The time, in microseconds: the computer's, or in a hidden window one that
+// moves only when the program says (SendTime), so that what a hidden window
+// draws is the same on every computer and every run.
+static ulong Clock() {
+    if (hidden) return fakeNow;
+    return Uptime();
+}

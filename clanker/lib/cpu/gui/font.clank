@@ -1,0 +1,548 @@
+// The font: DejaVu Sans, Sans Bold and Sans Mono, as outlines drawn at any
+// size with smooth edges (tools/font.py makes the files from the TrueType
+// fonts; DEJAVU-LICENSE.txt beside them is their licence).
+//
+// A font is the bytes of its file, given to each function as `in byte[]`:
+// a program carries only the fonts it draws with (a font no call reaches is
+// left out of the program, its data and all).
+//
+// Each glyph drawn is kept, as coverage, in a store of 1024 x 1024 bytes,
+// by font, glyph, size and its place within a pixel (in quarters): text is
+// drawn again from there. A glyph larger than 160 pixels either way is not
+// kept but drawn straight from its outline. When the store or its list of
+// 2048 glyphs is full, both are emptied.
+//
+// A text ends at its length or at its first zero byte, whichever comes
+// first: an array a program fills with Text.Add shows what was added once
+// a 0 follows it.
+//
+// No shaping: one character is one glyph, left to right. Arabic, the Indic
+// scripts and right-to-left text are not drawn right. A character the font
+// has not got is drawn as a box (the font's glyph 0).
+
+using Gui;
+
+namespace GuiIn;
+
+const byte[] Sans = File("sans.font");
+const byte[] Bold = File("bold.font");
+const byte[] Mono = File("mono.font");
+
+// ---- reading the file ----
+
+static int U8(in byte[] f, int at) {
+    if (at < 0 || at >= f.Length) return 0;
+    return f[at];
+}
+
+static int U16(in byte[] f, int at) {
+    return U8(f, at) | (U8(f, at + 1) << 8);
+}
+
+static int S16(in byte[] f, int at) {
+    int v = U16(f, at);
+    return v >= 32768 ? v - 65536 : v;
+}
+
+static int U32(in byte[] f, int at) {
+    return U16(f, at) | (U16(f, at + 2) << 16);
+}
+
+static bool IsFont(in byte[] f) {
+    return f.Length > 36 && f[0] == 'C' && f[1] == 'K' && f[2] == 'F' && f[3] == '1';
+}
+
+static int Em(in byte[] f) { int u = U16(f, 4); return u > 0 ? u : 2048; }
+static int Ascent(in byte[] f) { return S16(f, 6); }
+static int Descent(in byte[] f) { return S16(f, 8); }       // below the line: less than 0
+static int Glyphs(in byte[] f) { return U16(f, 12); }
+
+// ---- what the file's look-ups found, kept ----
+//
+// A glyph of a character, a glyph's advance and a pair's kerning are each a
+// search of the file; text drawn and measured asks for the same ones again
+// and again, so the answers are kept, each in a table of its own, by the
+// font's length (the three fonts' lengths differ) and what was asked. A
+// new answer takes the place of the one in its slot.
+
+static int[4096] gcLen, gcChar, gcGlyph;
+static int[4096] acLen, acGlyph, acValue;
+static int[8192] kcLen, kcPair, kcValue;
+static bool[4096] gcSet, acSet;
+static bool[8192] kcSet;
+
+// The glyph of character c: 0 (the box) when the font has none.
+static int GlyphOf(in byte[] f, int c) {
+    int h = (int)((((uint)c * 0x9E3779B1u) ^ ((uint)f.Length * 0x85EBCA77u)) >> 20);
+    if (gcSet[h] && gcLen[h] == f.Length && gcChar[h] == c) return gcGlyph[h];
+    int g = GlyphFound(f, c);
+    gcSet[h] = true;
+    gcLen[h] = f.Length;
+    gcChar[h] = c;
+    gcGlyph[h] = g;
+    return g;
+}
+
+static int GlyphFound(in byte[] f, int c) {
+    int n = U16(f, 14);
+    int at = U32(f, 20);
+    int lo = 0;
+    int hi = n - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        int v = U32(f, at + mid * 6);
+        if (v == c) return U16(f, at + mid * 6 + 4);
+        if (v < c) lo = mid + 1;
+        else hi = mid - 1;
+    }
+    return 0;
+}
+
+static int GlyphAt(in byte[] f, int g) {
+    if (g < 0 || g >= Glyphs(f)) g = 0;
+    return U32(f, 24) + g * 16;
+}
+
+static int Advance(in byte[] f, int g) {
+    int h = (int)((((uint)g * 0x9E3779B1u) ^ ((uint)f.Length * 0x85EBCA77u)) >> 20);
+    if (acSet[h] && acLen[h] == f.Length && acGlyph[h] == g) return acValue[h];
+    int v = U16(f, GlyphAt(f, g) + 4);
+    acSet[h] = true;
+    acLen[h] = f.Length;
+    acGlyph[h] = g;
+    acValue[h] = v;
+    return v;
+}
+
+// The kerning between glyphs a and b, in font units.
+static int Kern(in byte[] f, int a, int b) {
+    int pair = (a << 16) ^ (b & 0xFFFF);
+    int h = (int)((((uint)pair * 0x9E3779B1u) ^ ((uint)f.Length * 0x85EBCA77u)) >> 19);
+    if (kcSet[h] && kcLen[h] == f.Length && kcPair[h] == pair) return kcValue[h];
+    int v = KernFound(f, a, b);
+    kcSet[h] = true;
+    kcLen[h] = f.Length;
+    kcPair[h] = pair;
+    kcValue[h] = v;
+    return v;
+}
+
+static int KernFound(in byte[] f, int a, int b) {
+    int n = U16(f, 16);
+    if (n == 0) return 0;
+    int at = U32(f, 28);
+    int key = (a << 16) | b;
+    int lo = 0;
+    int hi = n - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        int v = (U16(f, at + mid * 6) << 16) | U16(f, at + mid * 6 + 2);
+        if (v == key) return S16(f, at + mid * 6 + 4);
+        if (v < key) lo = mid + 1;
+        else hi = mid - 1;
+    }
+    return 0;
+}
+
+// Font units to sub units at a size of size64 / 64 pixels to the em.
+static int Scaled(in byte[] f, int v, int size64) {
+    return (int)((long)v * (long)size64 * 4L / (long)Em(f));
+}
+
+// ---- outlines to a path ----
+
+static int rd;                          // where the outline reader is
+
+static int Varint(in byte[] f) {
+    int v = 0;
+    int shift = 0;
+    while (shift < 32) {
+        int b = U8(f, rd);
+        rd++;
+        v |= (b & 127) << shift;
+        if (b < 128) return v;
+        shift += 7;
+    }
+    return v;
+}
+
+static int Unzig(int v) {
+    return (v & 1) != 0 ? -((v + 1) >> 1) : v >> 1;
+}
+
+static int[1024] cx, cy;                // a contour's points, in sub
+static bool[1024] con;                  // on the curve
+
+// Glyph g's outline added to the path, its origin at (ox, oy) sub, the y of
+// the font upward.
+static void GlyphPath(in byte[] f, int g, int size64, int ox, int oy) {
+    int e = GlyphAt(f, g);
+    rd = U32(f, 32) + U32(f, e);
+    int contours = Varint(f);
+    int x = 0;
+    int y = 0;
+    for (int c = 0; c < contours && c < 1000; c++) {
+        int n = Varint(f);
+        int kept = 0;
+        for (int i = 0; i < n; i++) {
+            int dx = Varint(f);
+            int dy = Varint(f);
+            x += Unzig(dx >> 1);
+            y += Unzig(dy);
+            if (kept < 1024) {
+                cx[kept] = ox + Scaled(f, x, size64);
+                cy[kept] = oy - Scaled(f, y, size64);
+                con[kept] = (dx & 1) != 0;
+                kept++;
+            }
+        }
+        Contour(kept);
+    }
+}
+
+// TrueType's points: two points off the curve in a row have one on it
+// between them, half way.
+static void Contour(int n) {
+    if (n < 2) return;
+    int first = -1;
+    for (int i = 0; i < n; i++) {
+        if (con[i]) { first = i; break; }
+    }
+    int sx = 0;
+    int sy = 0;
+    if (first < 0) {
+        sx = (cx[0] + cx[1]) / 2;
+        sy = (cy[0] + cy[1]) / 2;
+        first = 0;
+        MoveTo(sx, sy);
+        // walk from point 1 on, as though point 0... all are off the curve
+        for (int k = 1; k <= n; k++) {
+            int i = k % n;
+            int j = (k + 1) % n;
+            QuadTo(cx[i], cy[i], (cx[i] + cx[j]) / 2, (cy[i] + cy[j]) / 2);
+        }
+        PathClose();
+        return;
+    }
+    MoveTo(cx[first], cy[first]);
+    bool off = false;
+    int qx = 0;
+    int qy = 0;
+    for (int k = 1; k <= n; k++) {
+        int i = (first + k) % n;
+        if (con[i]) {
+            if (off) QuadTo(qx, qy, cx[i], cy[i]);
+            else LineTo(cx[i], cy[i]);
+            off = false;
+        } else {
+            if (off) {
+                int mx = (qx + cx[i]) / 2;
+                int my = (qy + cy[i]) / 2;
+                QuadTo(qx, qy, mx, my);
+            }
+            qx = cx[i];
+            qy = cy[i];
+            off = true;
+        }
+    }
+    if (off) QuadTo(qx, qy, cx[first], cy[first]);
+    PathClose();
+}
+
+// ---- the glyph store ----
+
+const int AtlasSide = 1024;
+const int MaxCached = 2048;
+const int Slots = 4096;
+const int Biggest = 160;
+
+static byte[1048576] atlas;
+static int shelfX, shelfY, shelfH;      // where the next glyph goes
+static int[4096] slot;                  // a key's place: 1 + the glyph's number, 0 for none
+static uint[2048] gKey;
+static int[2048] gX, gY, gW, gH, gLeft, gTop;
+static int cached;
+
+// Coverage a at (x, y) of the atlas: the filler's other target.
+static void StoreAlpha(int x, int y, int a) {
+    if (x < 0 || x >= AtlasSide || y < 0 || y >= AtlasSide) return;
+    atlas[y * AtlasSide + x] = (byte)a;
+}
+
+static void StoreEmpty() {
+    for (int i = 0; i < Slots; i++) slot[i] = 0;
+    cached = 0;
+    shelfX = 0;
+    shelfY = 0;
+    shelfH = 0;
+}
+
+static uint GlyphKey(int font, int g, int size64, int q) {
+    uint k = (uint)font * 0x9E3779B1u ^ (uint)g * 0x85EBCA77u ^ (uint)size64 * 0xC2B2AE3Du ^ (uint)q * 0x27D4EB2Fu;
+    k ^= k >> 15;
+    k *= 0x2C1B3C6Du;
+    k ^= k >> 13;
+    return k | 1u;                      // never 0
+}
+
+// The glyph's number in the store, drawing it first when it is not there;
+// -1 when it is too big to keep.
+static int Cached(in byte[] f, int font, int g, int size64, int q) {
+    uint key = GlyphKey(font, g, size64, q);
+    int h = (int)(key & (uint)(Slots - 1));
+    for (int probe = 0; probe < Slots; probe++) {
+        int s = slot[h];
+        if (s == 0) break;
+        if (s - 1 < MaxCached && gKey[s - 1] == key) return s - 1;
+        h = (h + 1) & (Slots - 1);
+    }
+    // its box, in pixels from the pen at the quarter q
+    int e = GlyphAt(f, g);
+    int ox = q * 64;
+    int left = FloorDiv(ox + Scaled(f, S16(f, e + 6), size64), Sub) - 1;
+    int right = FloorDiv(ox + Scaled(f, S16(f, e + 10), size64) + Sub - 1, Sub) + 1;
+    int top = FloorDiv(-Scaled(f, S16(f, e + 12), size64), Sub) - 1;
+    int bottom = FloorDiv(-Scaled(f, S16(f, e + 8), size64) + Sub - 1, Sub) + 1;
+    int w = right - left;
+    int ht = bottom - top;
+    if (w > Biggest || ht > Biggest || w <= 0 || ht <= 0) return -1;
+    if (cached >= MaxCached || cached * 2 >= Slots) StoreEmpty();
+    if (shelfX + w > AtlasSide) {
+        shelfX = 0;
+        shelfY += shelfH;
+        shelfH = 0;
+    }
+    if (shelfY + ht > AtlasSide) {
+        StoreEmpty();
+    }
+    int i = cached;
+    cached++;
+    gKey[i] = key;
+    gX[i] = shelfX;
+    gY[i] = shelfY;
+    gW[i] = w;
+    gH[i] = ht;
+    gLeft[i] = left;
+    gTop[i] = top;
+    shelfX += w;
+    if (ht > shelfH) shelfH = ht;
+    for (int j = 0; j < ht; j++) {
+        int row = (gY[i] + j) * AtlasSide + gX[i];
+        for (int k = 0; k < w; k++) atlas[row + k] = 0;
+    }
+    PathStart();
+    GlyphPath(f, g, size64, (gX[i] - left) * Sub + ox, (gY[i] - top) * Sub);
+    fillTo = 1;
+    Fill(gX[i], gY[i], w, ht);
+    fillTo = 0;
+    h = (int)(key & (uint)(Slots - 1));
+    while (slot[h] != 0) h = (h + 1) & (Slots - 1);
+    slot[h] = i + 1;
+    return i;
+}
+
+// Coverage made a little fuller in the middle: an outline's thin strokes
+// look as heavy on a screen as they do on paper.
+static int Fuller(int a) {
+    return a + a * (255 - a) * 80 / 65025;
+}
+
+
+// Glyph g at pen (x sub, baseline y pixels) in colour c at alpha.
+static void DrawGlyph(in byte[] f, int font, int g, int size64, int x, int y, uint c, int alpha) {
+    int q = (x & 255) >> 6;
+    int px = FloorDiv(x, Sub);
+    int i = Cached(f, font, g, size64, q);
+    if (i < 0) {
+        Solid(c);
+        pAlpha = alpha;
+        PathStart();
+        GlyphPath(f, g, size64, x, y * Sub);
+        FillPath();
+        return;
+    }
+    int x0 = px + gLeft[i];
+    int y0 = y + gTop[i];
+    int ax = gX[i];
+    int ay = gY[i];
+    int w = gW[i];
+    int h = gH[i];
+    if (!Cut()) return;
+    int i0 = Clamp(cutX0 - x0, 0, w);
+    int i1 = Clamp(cutX1 - x0, 0, w);
+    int j0 = Clamp(cutY0 - y0, 0, h);
+    int j1 = Clamp(cutY1 - y0, 0, h);
+    for (int j = j0; j < j1; j++) {
+        int arow = (ay + j) * AtlasSide + ax;
+        for (int k = i0; k < i1; k++) {
+            int a = atlas[arow + k];
+            if (a > 0) {
+                a = Fuller(a);
+                if (alpha < 255) a = Div255(a * alpha);
+                if (measuring) {
+                    if (a > 160 && alpha >= 255 && tBase == 0 && (tiles[(((y0 + j) >> 4) << 9) | ((x0 + k) >> 4)] & 1) != 0)
+                        Against(c, mem[(y0 + j) * sw + x0 + k]);
+                } else {
+                    Put(x0 + k, y0 + j, c, a);
+                }
+            }
+        }
+    }
+}
+
+// ---- text ----
+
+// The character at s[at], at most `end`: its value, and in `used` its bytes.
+static int CharAt(in byte[] s, int at, int end, out int used) {
+    if (at < 0 || at >= end || end > s.Length) {
+        used = 1;
+        return 0xFFFD;
+    }
+    int len = 1;
+    int c = Win.Decode(s, at, end, out len);
+    used = len;
+    return c;
+}
+
+// The width in sub of n bytes of s from `at`, at size64.
+static int TextWidth(in byte[] f, int size64, in byte[] s, int at, int n) {
+    int start = Clamp(at, 0, s.Length);
+    int end = Clamp(Plus(start, n), start, s.Length);
+    long w = 0;
+    int prev = -1;
+    int i = start;
+    while (i < end && s[i] != 0) {
+        int used = 1;
+        int c = CharAt(s, i, end, out used);
+        i += used;
+        int g = GlyphOf(f, c);
+        if (prev >= 0) w += Kern(f, prev, g);
+        w += Advance(f, g);
+        prev = g;
+    }
+    return (int)Clamp64(w * (long)size64 * 4L / (long)Em(f));
+}
+
+static long Clamp64(long v) {
+    if (v > 0x3FFFFFFFL) return 0x3FFFFFFFL;
+    if (v < 0) return 0;
+    return v;
+}
+
+// n bytes of s from `at`, drawn with the pen at x sub and the baseline at y
+// pixels, in colour c at alpha: the pen's x after it, in sub.
+static int TextDraw(in byte[] f, int font, int size64, int x, int y, in byte[] s, int at, int n, uint c, int alpha) {
+    int start = Clamp(at, 0, s.Length);
+    int end = Clamp(Plus(start, n), start, s.Length);
+    long pen = (long)x * (long)Em(f);       // in sub times the em, so that no rounding adds up
+    long k = (long)size64 * 4L;
+    int prev = -1;
+    int i = start;
+    int top = FloorDiv(-Scaled(f, Ascent(f), size64), Sub) + y - 1;
+    int bottom = y + FloorDiv(-Scaled(f, Descent(f), size64), Sub) + 2;
+    bool rows = paint && bottom > clipY0 && top < clipY1;
+    if (contrastOn && !measuring && rows && drawing && tBase == 0) {
+        // the text measured against what is under it before any of it is drawn
+        measuring = true;
+        bool was = inkOff;
+        inkOff = true;
+        TextDraw(f, font, size64, x, y, s, at, n, c, alpha);
+        inkOff = was;
+        measuring = false;
+    }
+    if (rows && tBase == 0 && !inkOff) {
+        for (int q = start; q < end && s[q] != 0; q++) Ink(s[q]);
+        Ink((long)c);
+        Ink(alpha);
+    }
+    if (rows) rows = Inked(30, font, size64, x, y, 0);
+    while (i < end && s[i] != 0) {
+        int used = 1;
+        int ch = CharAt(s, i, end, out used);
+        i += used;
+        int g = GlyphOf(f, ch);
+        if (prev >= 0) pen += (long)Kern(f, prev, g) * k;
+        int gx = (int)(pen / (long)Em(f));
+        if (rows && gx / Sub < clipX1 + 2 && ch != 32) DrawGlyph(f, font, g, size64, gx, y, c, alpha);
+        pen += (long)Advance(f, g) * k;
+        if (pen > 0x3FFFFFFFL * (long)Em(f)) pen = 0x3FFFFFFFL * (long)Em(f);
+        prev = g;
+    }
+    if (measuring) TextMeasured(s, start, end, c);
+    return (int)(pen / (long)Em(f));
+}
+
+// ---- contrast, measured (tests) ----
+//
+// With contrastOn, each text drawn whole (not an etch) has its worst
+// contrast kept: between its colour and each pixel it covers well, as that
+// pixel was before the text, by WCAG's formula. gui_contrast reads them.
+
+static bool contrastOn;
+static bool measuring;
+static int textWorst = 100000;
+static uint worstGround;
+static uint[1024] contrastGround;
+static int contrastN;
+static int[1024] contrastWorst;         // in hundredths: 450 is 4.5 to 1
+static uint[1024] contrastColour;
+static bool[1024] contrastDisabled;
+static byte[16384] contrastText;        // 16 bytes of each
+
+// The relative luminance of an opaque colour, in millionths.
+static int Luminance(uint c) {
+    return (int)((2126L * Linear[(int)((c >> 16) & 255)] + 7152L * Linear[(int)((c >> 8) & 255)]
+        + 722L * Linear[(int)(c & 255)]) / 10000L);
+}
+
+// The contrast of two colours, in hundredths.
+static int Contrast(uint a, uint b) {
+    int la = Luminance(a);
+    int lb = Luminance(b);
+    int hi = Max(la, lb);
+    int lo = Min(la, lb);
+    return (int)(((long)hi + 50000L) * 100L / ((long)lo + 50000L));
+}
+
+static void Against(uint c, uint ground) {
+    if ((ground >> 24) < 255) return;   // not opaque: nothing to judge against
+    int k = Contrast(c, ground);
+    if (k < textWorst) {
+        textWorst = k;
+        worstGround = ground;
+    }
+}
+
+static void TextMeasured(in byte[] s, int at, int end, uint c) {
+    if (textWorst >= 100000) return;
+    if (contrastN < 1024) {
+        contrastWorst[contrastN] = textWorst;
+        contrastColour[contrastN] = c;
+        contrastGround[contrastN] = worstGround;
+        contrastDisabled[contrastN] = !enabled;
+        for (int q = 0; q < 16; q++) {
+            int i = at + q;
+            contrastText[contrastN * 16 + q] = i < end && i < s.Length ? s[i] : (byte)0;
+        }
+        contrastN++;
+    }
+    textWorst = 100000;
+}
+
+const int[256] Linear = {
+    0, 304, 607, 911, 1214, 1518, 1821, 2125, 2428, 2732, 3035, 3347, 3677, 4025, 4391, 4777,
+    5182, 5605, 6049, 6512, 6995, 7499, 8023, 8568, 9134, 9721, 10330, 10960, 11612, 12286, 12983, 13702,
+    14444, 15209, 15996, 16807, 17642, 18500, 19382, 20289, 21219, 22174, 23153, 24158, 25187, 26241, 27321, 28426,
+    29557, 30713, 31896, 33105, 34340, 35601, 36889, 38204, 39546, 40915, 42311, 43735, 45186, 46665, 48172, 49707,
+    51269, 52861, 54480, 56128, 57805, 59511, 61246, 63010, 64803, 66626, 68478, 70360, 72272, 74214, 76185, 78187,
+    80220, 82283, 84376, 86500, 88656, 90842, 93059, 95307, 97587, 99899, 102242, 104616, 107023, 109462, 111932, 114435,
+    116971, 119538, 122139, 124772, 127438, 130136, 132868, 135633, 138432, 141263, 144128, 147027, 149960, 152926, 155926, 158961,
+    162029, 165132, 168269, 171441, 174647, 177888, 181164, 184475, 187821, 191202, 194618, 198069, 201556, 205079, 208637, 212231,
+    215861, 219526, 223228, 226966, 230740, 234551, 238398, 242281, 246201, 250158, 254152, 258183, 262251, 266356, 270498, 274677,
+    278894, 283149, 287441, 291771, 296138, 300544, 304987, 309469, 313989, 318547, 323143, 327778, 332452, 337164, 341914, 346704,
+    351533, 356400, 361307, 366253, 371238, 376262, 381326, 386429, 391572, 396755, 401978, 407240, 412543, 417885, 423268, 428690,
+    434154, 439657, 445201, 450786, 456411, 462077, 467784, 473531, 479320, 485150, 491021, 496933, 502886, 508881, 514918, 520996,
+    527115, 533276, 539479, 545724, 552011, 558340, 564712, 571125, 577580, 584078, 590619, 597202, 603827, 610496, 617207, 623960,
+    630757, 637597, 644480, 651406, 658375, 665387, 672443, 679542, 686685, 693872, 701102, 708376, 715694, 723055, 730461, 737910,
+    745404, 752942, 760525, 768151, 775822, 783538, 791298, 799103, 806952, 814847, 822786, 830770, 838799, 846873, 854993, 863157,
+    871367, 879622, 887923, 896269, 904661, 913099, 921582, 930111, 938686, 947307, 955973, 964686, 973445, 982251, 991102, 1000000};

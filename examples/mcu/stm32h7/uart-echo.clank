@@ -1,0 +1,48 @@
+// Talk to the board over a serial line: what you type comes back, and at
+// Enter the board says how many letters the line had.
+//
+//     clanker build examples/mcu/stm32h7/uart-echo.clank --chip stm32h7 --elf uart-echo.elf
+//
+// The H7's console is the debug probe (RTT), which the program can print
+// to but not yet read from, so this uses a UART of its own: USART1, TX on
+// PA9 and RX on PA10 (function 7), at 115,200 bits a second. Join a USB-
+// serial adapter's RX to PA9, its TX to PA10 and its GND to the board's,
+// and open it in any serial terminal.
+//
+// Bytes are taken by the UART's interrupt into a queue, and Main takes
+// them out inside `atomic { }`: the queue is shared with the handler.
+
+static ByteQueue typed;
+
+[Interrupt(IrqUsart1)]
+void OnByte() {
+    byte b;
+    while (UartTake(USART1, out b)) typed.Put(b);
+    uint errors = UartErrors(USART1);
+}
+
+static void Say(in byte[] text) {
+    UartSendAll(USART1, text);
+}
+
+void Main() {
+    UartOn(USART1, 115200);
+    UartPins(USART1, PA9, PA10, 7);
+    UartListen(USART1);
+    Say("type something and press Enter\r\n");
+    int letters = 0;
+    while (true) {
+        byte b;
+        atomic {
+            while (!typed.Take(out b)) Wait();      // asleep until a byte has come
+        }
+        if (b == '\r') {
+            Say("\r\n");
+            Print($"a line of {letters} letters\n");       // and the probe's console hears of it too
+            letters = 0;
+        } else {
+            UartSend(USART1, b);
+            letters++;
+        }
+    }
+}

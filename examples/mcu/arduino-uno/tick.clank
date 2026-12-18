@@ -1,0 +1,52 @@
+// A timer tick: an interrupt every millisecond, counted, and the time the
+// board has been on printed each second.
+//
+//     clanker build examples/mcu/arduino-uno/tick.clank --board arduino-uno --elf tick.elf
+//     clanker build examples/mcu/arduino-uno/tick.clank --board arduino-nano --elf tick.elf
+//
+// TickEvery(1000) asks timer 1 for an interrupt every 1,000 microseconds,
+// and OnTick is its handler: [Interrupt(IrqTimer1Compare)] puts it in the
+// chip's table. This is the job millis() does in a sketch.
+//
+// The handler counts milliseconds and, once a second, seconds. Main
+// sleeps until the seconds change. The test and the sleep are in one
+// `atomic` block, so a tick that comes between the two ends the sleep and
+// is not slept through.
+//
+// The types are sized for an 8-bit processor. `ms` is a `ushort`: it only
+// counts to 1,000, and two bytes are two loads, where a `uint` would be
+// four, in the handler a thousand times a second. `seconds` is a `uint`
+// because it goes past 65,535 in 18 hours. Its four bytes are read one at
+// a time, so Main takes its copy inside the block, where no tick can
+// come between them. (The compiler asks for `atomic` around a shared
+// 64-bit value, and not yet around a 32-bit one on this chip: it is the
+// program's to remember.)
+//
+// While the tick is on, Delay and DelayMs are not for use: the timer they
+// read now starts again from 0 at every interrupt.
+
+static ushort ms;
+static uint seconds;
+
+[Interrupt(IrqTimer1Compare)]
+void OnTick() {
+    TickSeen();
+    ms++;
+    if (ms == 1000) {
+        ms = 0;
+        seconds++;
+    }
+}
+
+void Main() {
+    TickEvery(1000);                    // in microseconds: every millisecond
+    uint shown = 0;
+    while (true) {
+        atomic {
+            while (seconds == shown) Wait();    // asleep until a second has gone
+            shown = seconds;
+        }
+        // :D2 is two digits at least: 7 as 07.
+        Print($"{shown / 3600:D2}:{shown / 60 % 60:D2}:{shown % 60:D2}\n");
+    }
+}

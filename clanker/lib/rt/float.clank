@@ -1,0 +1,151 @@
+// clanker's runtime for a chip whose float unit cannot divide (the Xtensa
+// LX7 in the ESP32-S3): the routine LLVM's code generator calls for a
+// `float` divided by a `float`. It is written in clanker, on the numbers'
+// 32 bits as a uint, which is how the Xtensa calling convention hands a
+// float to it.
+//
+// The result is rounded to the nearest value, ties to the even one, as the
+// IEEE 754 standard says and as a hardware float unit does.
+// tests/cases/soft_float.clank checks it against a PC's floats.
+//
+// Two normal numbers with a normal quotient, which is nearly every call,
+// are divided by multiplying: 1 over the divisor from a first guess and
+// three steps that each square its error, then one multiplication and a
+// check of what is left over. The other cases (zeros, infinities,
+// not-a-number, the numbers below the smallest normal one) go to a slower
+// routine that uses the processor's integer divider.
+//
+// The float unit has instructions for the steps of a division, and GCC's
+// routine, made of them, is faster than this one: bench/runtime.py
+// measures both. This does not use them.
+
+namespace Runtime;
+
+// The top half of a 32-bit product.
+[Export("__clanker_mulhigh")]
+public static uint MulHigh(uint a, uint b) {
+    return (uint)(((ulong)a * b) >> 32);
+}
+
+[Export("__divsf3")]
+public static uint FloatDivide(uint a, uint b) {
+    uint ea = (a >> 23) & 0xFF;
+    uint eb = (b >> 23) & 0xFF;
+    uint e = ea - eb + 126;
+    // Two normal numbers with a normal quotient: all but the rarest calls.
+    if (ea - 1 < 254 && eb - 1 < 254 && e - 1 < 253) {
+        uint ma = (a & 0x7FFFFF) | 0x800000;
+        uint mb = (b & 0x7FFFFF) | 0x800000;
+        // x is 1 / mb, both as fractions: a first guess good to 6%, and
+        // three steps that each square the error.
+        uint d = mb << 8;
+        uint x = 0xB4B4B4B5 - MulHigh(0x78787878, d);
+        x = MulHigh(x, 0x80000000 - MulHigh(d, x)) << 2;
+        x = MulHigh(x, 0x80000000 - MulHigh(d, x)) << 2;
+        x = MulHigh(x, 0x80000000 - MulHigh(d, x)) << 2;
+        uint q = MulHigh(ma << 8, x);
+        // The quotient's 24 digits, a little low if anything, and what
+        // that leaves of the dividend: small, so 32 bits hold it though
+        // not the two numbers it is the difference of.
+        uint qm = q >> 6;
+        int left = (int)((ma << 24) - qm * mb);
+        if (ma >= mb) {
+            qm = q >> 7;
+            left = (int)((ma << 23) - qm * mb);
+            e++;
+        }
+        // x is within a few parts in 2 to the 28th of the true value, so
+        // q is at most 34 low or 3 high, out of the 64 or 128 that make
+        // one digit (5 low to 2 high over two million pairs tried): the
+        // digits are the true quotient's or one off.
+        if (left >= (int)mb) {
+            qm++;
+            left -= (int)mb;
+        }
+        if (left < 0) {
+            qm--;
+            left += (int)mb;
+        }
+        // To the nearest: a quotient is never exactly halfway.
+        if ((uint)left * 2 > mb) qm++;
+        return ((a ^ b) & 0x80000000) | ((e << 23) + (qm - 0x800000));
+    }
+    return FloatDivideSlow(a, b);
+}
+
+// The same for any two floats: zeros, infinities, not-a-number, and
+// numbers or quotients below the smallest normal float. It divides with
+// the processor's integer divider, three times.
+[Export("__clanker_divsf3")]
+public static uint FloatDivideSlow(uint a, uint b) {
+    uint sign = (a ^ b) & 0x80000000;
+    int ea = (int)((a >> 23) & 0xFF);
+    int eb = (int)((b >> 23) & 0xFF);
+    uint ma = a & 0x7FFFFF;
+    uint mb = b & 0x7FFFFF;
+    uint infinity = 0x7F800000;
+    uint nan = 0x7FC00000;
+    if (ea == 255) {
+        if (ma != 0) return a | 0x400000;               // not a number stays one
+        if (eb == 255) return mb != 0 ? b | 0x400000 : nan;     // infinity / infinity is none
+        return sign | infinity;
+    }
+    if (eb == 255) return mb != 0 ? b | 0x400000 : sign;        // anything / infinity is 0
+    if (eb == 0 && mb == 0) return ea == 0 && ma == 0 ? nan : sign | infinity;
+    if (ea == 0) {
+        if (ma == 0) return sign;
+        // smaller than the smallest normal float: its digits moved up
+        ea = 1;
+        while ((ma & 0x800000) == 0) {
+            ma <<= 1;
+            ea--;
+        }
+    } else {
+        ma |= 0x800000;
+    }
+    if (eb == 0) {
+        eb = 1;
+        while ((mb & 0x800000) == 0) {
+            mb <<= 1;
+            eb--;
+        }
+    } else {
+        mb |= 0x800000;
+    }
+    int e = ea - eb + 127;
+    if (ma < mb) {
+        ma <<= 1;
+        e--;
+    }
+    // Now ma / mb is at least 1 and less than 2: its first digit, then
+    // eight more three times. The remainder stays below mb, so below 2^24.
+    uint q = 1;
+    uint r = ma - mb;
+    for (int i = 0; i < 3; i++) {
+        r <<= 8;
+        uint d = r / mb;
+        q = (q << 8) | d;
+        r -= d * mb;
+    }
+    // q has 25 digits, one more than a float keeps; rest says whether
+    // anything lies below them.
+    bool rest = r != 0;
+    if (e <= 0) {
+        // The result is smaller than the smallest normal float: digits
+        // fall off its end.
+        int shift = 1 - e;
+        if (shift > 25) return sign;
+        if ((q & (((uint)1 << shift) - 1)) != 0) rest = true;
+        q >>= shift;
+        uint small = q >> 1;
+        if ((q & 1) != 0 && (rest || (small & 1) != 0)) small++;
+        return sign | small;
+    }
+    uint m = q >> 1;
+    if ((q & 1) != 0 && (rest || (m & 1) != 0)) m++;
+    // m's leading 1 adds one to the exponent below it, and a carry out of
+    // the rounding adds another.
+    uint bits = ((uint)(e - 1) << 23) + m;
+    if (bits >= infinity) return sign | infinity;
+    return sign | bits;
+}

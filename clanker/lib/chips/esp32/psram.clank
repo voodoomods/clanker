@@ -1,0 +1,454 @@
+// The ESP32's external RAM: a quad PSRAM beside the flash in a WROVER
+// module (2, 4 or 8 MB), on the flash's data lines with a clock (GPIO 17)
+// and a chip select (GPIO 16) of its own. The first processor's cache
+// shows up to 4 MB of it at 0x3F800000.
+//
+// A program's [External] arrays are there: Boot calls ExternalRamOn when
+// the program has any (ExternalRam, a constant the firmware is compiled
+// with), and the startup code zeroes them after it. A program with none
+// has none of this.
+//
+// What is done and in which order is ESP-IDF 6.1's
+// (esp_psram/esp32/esp_psram_impl_quad.c, for a chip whose flash is on its
+// usual pins and a PSRAM at 40 MHz, ESP-IDF's default), with the ROM
+// routines it uses. The chip has to be revision 3 or later (every
+// WROVER-E; see OldChip). Not there: the PSRAM at 80 MHz (which takes a second
+// SPI controller's clock), the chips with the PSRAM in the package
+// (ESP32-D2WD, the PICOs, ESP32-D0WDR2-V3: other pins), the second
+// processor's cache, and the 4 MB an 8 MB PSRAM has beyond what the chip
+// can show at once.
+
+namespace Chip;
+
+using Console;
+
+extern uint ExternalRam();
+extern uint ExternalBytes();
+extern void RomPinOut(uint pin, uint signal, uint inverted, uint enableInverted);
+extern void RomPinIn(uint pin, uint signal, uint inverted);
+extern uint RomSpiClock(uint divider, uint spi);
+extern void RomCacheOff(uint cpu);
+extern void RomCacheEmpty(uint cpu);
+extern void RomCacheOn(uint cpu);
+extern void RomMmuInit(uint cpu);
+extern uint RomMmuSram(uint cpu, uint pid, uint address, uint at, uint pageKb, uint pages);
+
+// The two controllers the flash and the PSRAM are on: 0 is the cache's,
+// 1 the one commands are sent on (spi_reg.h). Only what is used here; the
+// registers a command saves and gives back are whole words.
+registers SpiMem {
+    uint CMD at 0x00;
+    uint ADDR at 0x04;
+    uint CTRL at 0x08;
+    uint CTRL2 at 0x14 {
+        uint SETUP_TIME at 3:0;
+        uint HOLD_TIME at 7:4;
+    }
+    uint USER at 0x1C;
+    uint USER1 at 0x20;
+    uint USER2 at 0x24;
+    uint MOSI_DLEN at 0x28;
+    uint MISO_DLEN at 0x2C;
+    uint PIN at 0x34;
+    uint SLAVE at 0x38;
+    uint CACHE_SCTRL at 0x54 {      // how the cache reads and writes the PSRAM
+        bool USR_SRAM_DIO at 1;
+        bool USR_SRAM_QIO at 2;
+        bool USR_RD_SRAM_DUMMY at 4;
+        bool CACHE_SRAM_USR_RCMD at 5;
+        uint SRAM_DUMMY_CYCLELEN at 21:14;
+        uint SRAM_ADDR_BITLEN at 27:22;
+        bool CACHE_SRAM_USR_WCMD at 28;
+    }
+    uint SRAM_DRD_CMD at 0x5C {
+        uint VALUE at 15:0;
+        uint BITLEN at 31:28;
+    }
+    uint SRAM_DWR_CMD at 0x60 {
+        uint VALUE at 15:0;
+        uint BITLEN at 31:28;
+    }
+    uint[16] W at 0x80;
+    uint EXT2 at 0xF8;              // the cache's controller: 0 when it is idle
+    uint EXT3 at 0xFC;
+    uint DATE at 0x3FC;
+}
+
+SpiMem SPIMEM0 at 0x3FF43000;
+SpiMem SPIMEM1 at 0x3FF42000;
+
+// The first processor's cache: which memory it serves (dport_reg.h).
+registers CACHE at 0x3FF00040 {
+    uint PRO_CTRL at 0x00 {
+        bool DRAM_SPLIT at 11;
+        bool DRAM_HL at 16;
+    }
+    uint PRO_CTRL1 at 0x04 {
+        bool MASK_DRAM1 at 3;           // 1: 0x3F800000 is not served
+        bool MASK_OPSDRAM at 5;
+        uint CMMU_SRAM_PAGE_MODE at 8:6;    // 0: 32 KB pages
+    }
+}
+
+registers HOST_INF at 0x3FF000BC {
+    uint SEL at 0x00;
+}
+
+// What the ROM keeps of the flash: its ID, and how many clocks more its
+// own flash routines wait for the data lines' trip through the matrix.
+registers ROM_FLASH at 0x3FFAE270 {
+    uint ID at 0x00;
+    uint DUMMY_PLUS at 0x20;        // a byte a controller, from the lowest
+}
+
+// The chip's revision, in three places (efuse_hal.c): all three bits set
+// is revision 3.
+registers EFUSE_REV at 0x3FF5A000 {
+    uint BLK0_RDATA3 at 0x0C;       // bit 15
+    uint BLK0_RDATA5 at 0x14;       // bit 20
+}
+
+registers APB_CTRL at 0x3FF66000 {
+    uint DATE at 0x7C;              // bit 31
+}
+
+// The PSRAM's first 64 KB, as the cache shows them.
+registers PSRAM_START at 0x3F800000 {
+    uint[16384] WORD at 0x00;
+}
+
+// SPI_USER's and SPI_CTRL's bits.
+const uint UsrCommand = 1u << 31;
+const uint UsrAddr = 1u << 30;
+const uint UsrDummy = 1u << 29;
+const uint UsrMiso = 1u << 28;
+const uint UsrMosi = 1u << 27;
+const uint UsrPrepHold = 1u << 23;
+const uint WriteModes = 0xFu << 12;
+const uint WriteQio = 1u << 15;
+const uint ClockOutEdge = 1u << 7;
+const uint CsSetup = 1u << 5;
+const uint CsHold = 1u << 4;
+const uint ReadModes = (1u << 24) | (1u << 23) | (1u << 20) | (1u << 14);
+const uint ReadQio = 1u << 24;
+const uint ReadDio = 1u << 23;
+const uint BitOrders = (1u << 26) | (1u << 25);
+const uint Usr = 1u << 18;              // SPI_CMD: a command of the program's own, until it is done
+const uint Cs0Off = 1;                  // SPI_PIN: the flash is not selected
+const uint Cs1Off = 2;                  // the PSRAM is not
+
+// The pins (a chip whose flash is on its usual pins, a PSRAM outside the
+// chip's package) and each one's IO_MUX register.
+const uint ClockPin = 17;
+const uint SelectPin = 16;
+const int MuxFlashClock = 23;           // GPIO 6
+const int MuxFlashSelect = 22;          // GPIO 11
+const int MuxSelect = 18;
+const int MuxClock = 19;
+const int MuxData0 = 24;                // GPIO 7 (the flash's Q), 8 (D), 9 (HD) and 10 (WP)
+const int MuxData1 = 25;
+const int MuxData2 = 20;
+const int MuxData3 = 21;
+
+// The signals between the controllers and the pin matrix (gpio_sig_map.h).
+const uint SigClock = 0;
+const uint SigQ = 1;
+const uint SigD = 2;
+const uint SigHd = 3;
+const uint SigWp = 4;
+const uint SigCs0 = 5;
+const uint SigCs1 = 6;
+const uint SigLoopA = 224;              // in and straight out again: a trip through the matrix
+const uint SigLoopB = 225;
+const uint SigOut = 256;                // the pin's own OUT bit
+
+const uint ExternalAt = 0x3F800000;
+const uint ExternalMost = 0x400000;     // what the chip can show at once
+const uint ExtraDummy = 1;              // a clock more for the data lines' trip through the matrix, at 40 MHz
+const uint QuadReadDummy = 5;
+const uint GD25LQ32C = 0xC86016;        // a 1.8 V flash that needs its lines driven harder
+
+static uint[2] psramId;
+static uint externalSize;
+static uint externalMapped;
+
+// The PSRAM's bytes, once ExternalRamOn has found it.
+static uint ExternalSize() {
+    return externalSize;
+}
+
+// How many of them the program can reach.
+static uint ExternalMapped() {
+    return externalMapped;
+}
+
+// The ID the PSRAM answered with: 0x0D, then 0x5D for a good die, then
+// its size in the next byte's top three bits.
+static uint ExternalId() {
+    return psramId[0];
+}
+
+// One command to the PSRAM on the second controller, with the flash not
+// selected: so many bits of command, of address and of data sent, a wait
+// of dummy clocks, and so many bits read into psramId. quad: on four
+// lines from the first bit. The controller is left as it was found.
+static void Command(uint cmd, uint cmdBits, uint addr, uint addrBits, uint send, uint sendBits, uint readBits,
+                    uint dummyBits, bool quad) {
+    while ((SPIMEM1.CMD & Usr) != 0) { }
+    uint user = SPIMEM1.USER;
+    uint user1 = SPIMEM1.USER1;
+    uint user2 = SPIMEM1.USER2;
+    uint u = user & ~(UsrCommand | UsrAddr | UsrDummy | UsrMiso | UsrMosi | WriteModes);
+    uint u1 = user1 & ~((0x3Fu << 26) | 0xFFu);
+    uint u2 = user2 & ~((0xFu << 28) | 0xFFFFu);
+    if (cmdBits != 0) {
+        u |= UsrCommand;
+        u2 |= ((cmdBits - 1) << 28) | cmd;
+    }
+    if (addrBits != 0) {
+        u |= UsrAddr;
+        u1 |= (addrBits - 1) << 26;
+        SPIMEM1.ADDR = addr;
+    }
+    if (sendBits != 0) {
+        u |= UsrMosi;
+        SPIMEM1.W[0] = send;
+        SPIMEM1.MOSI_DLEN = sendBits - 1;
+    } else {
+        SPIMEM1.MOSI_DLEN = 0;
+    }
+    if (readBits != 0) {
+        u |= UsrMiso;
+        SPIMEM1.MISO_DLEN = readBits - 1;
+        for (int i = 0; i < 16; i++) SPIMEM1.W[i] = 0;
+    } else {
+        SPIMEM1.MISO_DLEN = 0;
+    }
+    if (dummyBits != 0) {
+        u |= UsrDummy;
+        u1 |= dummyBits - 1;
+    }
+    if (quad) u |= WriteQio;
+    SPIMEM1.USER2 = u2;
+    SPIMEM1.USER1 = u1;
+    SPIMEM1.USER = u;
+    uint ctrl = SPIMEM1.CTRL;
+    SPIMEM1.CTRL = (ctrl & ~ReadModes) | (quad ? ReadQio : 0u);
+    SPIMEM1.PIN = (SPIMEM1.PIN & ~Cs1Off) | Cs0Off;
+
+    // The cache's controller has the lines until it is idle and told to
+    // let go.
+    while (SPIMEM0.EXT2 != 0) { }
+    HOST_INF.SEL = HOST_INF.SEL | (1u << 14);
+    SPIMEM1.CMD = SPIMEM1.CMD | Usr;
+    while ((SPIMEM1.CMD & Usr) != 0) { }
+    HOST_INF.SEL = HOST_INF.SEL & ~(1u << 14);
+
+    SPIMEM1.CTRL = ctrl;
+    SPIMEM1.PIN = (SPIMEM1.PIN & ~Cs0Off) | Cs1Off;
+    if (readBits != 0) {
+        psramId[0] = SPIMEM1.W[0];
+        psramId[1] = SPIMEM1.W[1];
+    }
+    SPIMEM1.USER = user;
+    SPIMEM1.USER1 = user1;
+    SPIMEM1.USER2 = user2;
+}
+
+// The chip select's timing on a controller. delayed: the PSRAM's clock
+// comes two trips through the matrix late, and the select is not held.
+static void SelectTiming(bool cache, bool delayed) {
+    if (cache) {
+        if (delayed) {
+            SPIMEM0.USER = SPIMEM0.USER & ~(CsHold | CsSetup);
+        } else {
+            SPIMEM0.USER = SPIMEM0.USER | CsHold | CsSetup;
+            SPIMEM0.CTRL2.Update(HOLD_TIME: 0, SETUP_TIME: 0);
+        }
+    } else {
+        if (delayed) {
+            SPIMEM1.USER = SPIMEM1.USER & ~(CsHold | CsSetup);
+        } else {
+            SPIMEM1.USER = SPIMEM1.USER | CsHold | CsSetup;
+            SPIMEM1.CTRL2.Update(HOLD_TIME: 0, SETUP_TIME: 0);
+        }
+    }
+}
+
+// The ID, asked for the plain way (0x9F on one line). While the clock is
+// delayed the command is sent as the address, after two clocks of nothing.
+static bool ReadId() {
+    psramId[0] = 0;
+    psramId[1] = 0;
+    Command(0, 2, 0x9Fu << 24, 32, 0, 0, 64, ExtraDummy, false);
+    return ((psramId[0] >> 8) & 0xFF) == 0x5D;
+}
+
+static void NoExternalRam(uint id) {
+    Print("\nno PSRAM: its ID read as ");
+    PrintHex(id, 8);
+    Print(". This program's [External] arrays need one (a WROVER module has it, a WROOM none).\n");
+    Halt();
+}
+
+// Revisions 0 and 1 of the chip lose a write to external RAM now and then
+// when certain instructions follow one another; ESP-IDF has its compiler
+// put an instruction between them (-mfix-esp32-psram-cache-issue).
+// clanker's compiler doesn't, so those chips are refused.
+static void OldChip() {
+    Print("\nthis ESP32 is older than revision 3, and its cache can lose a write to external RAM: ");
+    Print("this program's [External] arrays need revision 3 or later\n");
+    Halt();
+}
+
+static void ExternalRamBad(uint at, uint read) {
+    Print("\nthe PSRAM answered and doesn't hold what is written to it: word ");
+    PrintUInt(at);
+    Print(" read back as ");
+    PrintHex(read, 8);
+    Print("\n");
+    Halt();
+}
+
+static void TooBig(uint want) {
+    Print("\nthe [External] arrays are ");
+    PrintUInt(want);
+    Print(" bytes, and the program can reach ");
+    PrintUInt(externalMapped);
+    Print(" of the PSRAM\n");
+    Halt();
+}
+
+static void ExternalRamOn() {
+    if ((EFUSE_REV.BLK0_RDATA3 & (1u << 15)) == 0 || (EFUSE_REV.BLK0_RDATA5 & (1u << 20)) == 0
+        || (APB_CTRL.DATE & (1u << 31)) == 0) OldChip();
+
+    // The command controller as the PSRAM wants it (psram_spi_init).
+    SPIMEM0.EXT3 = 1;
+    SPIMEM1.USER = SPIMEM1.USER & ~(UsrPrepHold | ClockOutEdge | 1u);
+    SPIMEM1.SLAVE = SPIMEM1.SLAVE & ~((1u << 9) | (1u << 30));
+    SPIMEM1.PIN = SPIMEM1.PIN & ~(1u << 29);
+    SPIMEM1.CTRL = SPIMEM1.CTRL & ~BitOrders;
+    SPIMEM1.USER1 = 0;
+    for (int i = 0; i < 16; i++) SPIMEM1.W[i] = 0;
+    SelectTiming(false, true);
+
+    // The PSRAM's clock: the controller's, late by two trips through the
+    // matrix (out at pad 28 and in again, out at pad 29 and in again:
+    // neither pad has a pin on any package), until the PSRAM says which
+    // kind it is.
+    RomPinOut(28, SigClock, 0, 0);
+    RomPinIn(28, SigLoopA, 0);
+    RomPinOut(29, SigLoopA, 0, 0);
+    RomPinIn(29, SigLoopB, 0);
+    RomPinOut(ClockPin, SigLoopB, 0, 0);
+
+    // The flash and the PSRAM at 40 MHz, their data lines through the
+    // matrix (psram_gpio_config): a clock more of waiting on every read,
+    // the cache's of the flash and the ROM's own.
+    uint read = SPIMEM0.CTRL;
+    uint dummy = 7;
+    if ((read & ReadQio) != 0) {
+        dummy = 3;
+    } else if ((read & ReadDio) != 0) {
+        dummy = 1;
+        SPIMEM0.USER1 = (SPIMEM0.USER1 & ~(0x3Fu << 26)) | (27u << 26);
+    }
+    ROM_FLASH.DUMMY_PLUS = (ROM_FLASH.DUMMY_PLUS & 0xFFFF0000) | (ExtraDummy << 8) | ExtraDummy;
+    SPIMEM0.USER1 = (SPIMEM0.USER1 & ~0xFFu) | (dummy + ExtraDummy);
+    RomSpiClock(2, 0);
+    RomSpiClock(2, 1);
+    IO_MUX.PIN[MuxFlashClock].FUN_DRV = 2;
+    IO_MUX.PIN[MuxClock].FUN_DRV = 2;
+    SPIMEM0.USER = SPIMEM0.USER | UsrDummy;
+    RomPinOut(11, SigCs0, 0, 0);
+    RomPinOut(SelectPin, SigCs1, 0, 0);
+    RomPinOut(7, SigQ, 0, 0);
+    RomPinIn(7, SigQ, 0);
+    RomPinOut(8, SigD, 0, 0);
+    RomPinIn(8, SigD, 0);
+    RomPinOut(10, SigWp, 0, 0);
+    RomPinIn(10, SigWp, 0);
+    RomPinOut(9, SigHd, 0, 0);
+    RomPinIn(9, SigHd, 0);
+    IO_MUX.PIN[MuxFlashClock].MCU_SEL = 1;      // the flash's clock stays the pin's own function
+    IO_MUX.PIN[MuxFlashSelect].MCU_SEL = 2;
+    IO_MUX.PIN[MuxSelect].MCU_SEL = 2;
+    IO_MUX.PIN[MuxClock].MCU_SEL = 2;
+    IO_MUX.PIN[MuxData0].MCU_SEL = 2;
+    IO_MUX.PIN[MuxData1].MCU_SEL = 2;
+    IO_MUX.PIN[MuxData2].MCU_SEL = 2;
+    IO_MUX.PIN[MuxData3].MCU_SEL = 2;
+    if (ROM_FLASH.ID == GD25LQ32C) {
+        IO_MUX.PIN[MuxFlashSelect].FUN_DRV = 3;
+        IO_MUX.PIN[MuxFlashClock].FUN_DRV = 3;
+        IO_MUX.PIN[MuxSelect].FUN_DRV = 3;
+        IO_MUX.PIN[MuxClock].FUN_DRV = 3;
+        IO_MUX.PIN[MuxData0].FUN_DRV = 3;
+        IO_MUX.PIN[MuxData1].FUN_DRV = 3;
+        IO_MUX.PIN[MuxData2].FUN_DRV = 3;
+        IO_MUX.PIN[MuxData3].FUN_DRV = 3;
+    }
+
+    // Out of four-line mode, in case a restart found it there; then which
+    // PSRAM it is. (A 2 MB one answers wrongly the first time.)
+    Command(0, 0, 0, 0, 0xF5u << 8, 16, 0, 0, true);
+    if (!ReadId() && !ReadId()) NoExternalRam(psramId[0]);
+    uint kind = (psramId[0] >> 16) & 0xFF;
+    uint size = (kind >> 5) & 7;
+    if (kind == 0x26 || size == 2) externalSize = 0x800000;
+    else if (size == 1) externalSize = 0x400000;
+    else if (size == 0) externalSize = 0x200000;
+    else NoExternalRam(psramId[0]);
+    externalMapped = externalSize < ExternalMost ? externalSize : ExternalMost;
+
+    // The first 4 MB ones (0x20) keep the late clock. Every other gets the
+    // controller's clock as it is, and its select held.
+    bool delayed = kind == 0x20;
+    if (!delayed) {
+        RomPinOut(28, SigOut, 0, 0);
+        RomPinOut(29, SigOut, 0, 0);
+        RomPinOut(ClockPin, SigClock, 0, 0);
+    }
+    SelectTiming(false, delayed);
+    SelectTiming(true, delayed);
+
+    // Four lines from here on (0x35).
+    Command(0, delayed ? 2u : 0u, 0x35u << 24, 8, 0, 0, 0, 0, false);
+
+    // How the cache reads and writes it (psram_cache_init): 0xEB and 0x38
+    // on four lines, 24 bits of address, six clocks of waiting on a read;
+    // with the late clock, a byte of nothing before each command.
+    SPIMEM0.DATE = SPIMEM0.DATE & ~((1u << 31) | (1u << 30));
+    SPIMEM0.CACHE_SCTRL.Update(USR_SRAM_DIO: false, USR_SRAM_QIO: true, CACHE_SRAM_USR_RCMD: true,
+                               CACHE_SRAM_USR_WCMD: true, SRAM_ADDR_BITLEN: 23, USR_RD_SRAM_DUMMY: true,
+                               SRAM_DUMMY_CYCLELEN: QuadReadDummy + ExtraDummy);
+    if (delayed) {
+        SPIMEM0.SRAM_DRD_CMD.Update(BITLEN: 15, VALUE: 0xEB00);
+        SPIMEM0.SRAM_DWR_CMD.Update(BITLEN: 15, VALUE: 0x3800);
+    } else {
+        SPIMEM0.SRAM_DRD_CMD.Update(BITLEN: 7, VALUE: 0xEB);
+        SPIMEM0.SRAM_DWR_CMD.Update(BITLEN: 7, VALUE: 0x38);
+    }
+    CACHE.PRO_CTRL.Update(DRAM_HL: false, DRAM_SPLIT: false);
+    CACHE.PRO_CTRL1.Update(MASK_DRAM1: false, MASK_OPSDRAM: false, CMMU_SRAM_PAGE_MODE: 0);
+    SPIMEM0.PIN = SPIMEM0.PIN & ~Cs1Off;
+
+    // The cache on, with the PSRAM's pages at 0x3F800000 and nothing else
+    // (the program is in RAM: the flash is not mapped).
+    RomCacheOff(0);
+    RomCacheEmpty(0);
+    RomMmuInit(0);
+    RomMmuSram(0, 0, ExternalAt, 0, 32, externalMapped >> 15);
+    RomCacheOn(0);
+
+    // Does it hold what is written? Four words that share one place in the
+    // cache (two lines every 16 KB), so that the first two have gone to the
+    // PSRAM and come back by the time they are read.
+    for (int i = 0; i < 4; i++) PSRAM_START.WORD[i * 4096] = 0xA5FF005A ^ ((uint)i * 0x01010101);
+    for (int i = 0; i < 4; i++) {
+        uint back = PSRAM_START.WORD[i * 4096];
+        if (back != (0xA5FF005A ^ ((uint)i * 0x01010101))) ExternalRamBad((uint)i * 4096, back);
+    }
+    if (ExternalBytes() > externalMapped) TooBig(ExternalBytes());
+}

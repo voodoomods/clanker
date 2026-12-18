@@ -1,0 +1,30 @@
+// An interrupt: the system tick counts milliseconds while Main sleeps.
+//
+//     clanker build examples/mcu/first/ticks.clank --chip stm32h7 --elf ticks.elf
+//     clanker build examples/mcu/first/ticks.clank --chip rp2350 --elf ticks.elf
+//
+// OnTick is the handler: the attribute puts it in the chip's vector table.
+// `ms` is used by the handler and by Main, and the compiler sees that: each
+// time Main reads it, it is read again from memory. There is nothing to
+// mark on the variable.
+
+static uint ms;
+
+[Interrupt(IrqSysTick)]
+void OnTick() {
+    ms++;
+}
+
+void Main() {
+    Print("counting\n");
+    TickEvery(ClockHz / 1000);
+    for (uint shown = 1; shown <= 3; shown++) {
+        atomic {
+            while (ms < shown * 100) Wait();
+        }
+        PrintLong(shown * 100);
+        Print(" ms\n");
+    }
+    TickOff();
+    Print("@done\n");
+}

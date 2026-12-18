@@ -1,0 +1,54 @@
+// A timer tick: a heartbeat on the LED, beaten by the timer's handler, and
+// the seconds since the board started on the console.
+//
+//     clanker build examples/mcu/arduino-leonardo/tick.clank --board arduino-leonardo --elf tick.elf
+//
+// TickEvery(1000) asks timer 1 for an interrupt every 1,000 microseconds,
+// and OnTick is its handler. It counts the milliseconds of each second
+// and lights the LED by where in the second it is: a `switch` whose cases
+// are ranges, `case 0..79` being every value from 0 to 79. Two short
+// beats, then a rest. Main does nothing for the LED.
+//
+// Main prints each second. It sleeps in an `atomic` block until the
+// seconds change, and takes its copy of them inside the block: a `uint`
+// is four bytes on this processor, read one at a time, and a tick between
+// two of them would give half of one count and half of another.
+//
+// `ms` is a `ushort`, two bytes where a `uint` would be four, in a
+// handler that runs a thousand times a second.
+//
+// The console is the board's USB port. What is printed while no program
+// on the computer has the port open is dropped, so open it whenever you
+// like and the seconds start from there. While the tick is on, Delay and
+// DelayMs are not for use: the timer they read starts again from 0 at
+// every interrupt.
+
+static ushort ms;
+static uint seconds;
+
+[Interrupt(IrqTimer1Compare)]
+void OnTick() {
+    TickSeen();
+    ms++;
+    if (ms == 1000) {
+        ms = 0;
+        seconds++;
+    }
+    switch (ms) {
+        case 0..79, 200..279: PinHigh(Led);
+        default: PinLow(Led);
+    }
+}
+
+void Main() {
+    PinOut(Led);
+    TickEvery(1000);                    // in microseconds: every millisecond
+    uint shown = 0;
+    while (true) {
+        atomic {
+            while (seconds == shown) Wait();    // asleep until a second has gone
+            shown = seconds;
+        }
+        Print($"{shown} s\n");
+    }
+}

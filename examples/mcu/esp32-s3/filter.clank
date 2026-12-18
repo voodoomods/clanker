@@ -1,0 +1,68 @@
+// A low-pass filter on 16-bit samples: a 32-tap FIR that takes the hum
+// out of a signal, done by the S3's vector unit, and timed.
+//
+//     clanker build examples/mcu/esp32-s3/filter.clank --chip esp32s3 --elf filter.elf
+//
+// The signal is a square wave with a hum on it that changes sign at every
+// sample, as fast as anything sampled can change. Each output sample is
+// the sum of 32 input samples, each times its tap: here every tap is
+// 1/32, so the output is the average of the last 32 samples. Over 32
+// samples the hum's ups and downs cancel, and the square wave is left
+// with its edges ramped.
+//
+// The taps are Q15 numbers: a `short` that counts 32,768ths, so 1024 is
+// 1/32. A product of two Q15 numbers counts 2^30ths, and the sum is
+// shifted back down by 15. SatShort brings a sum that doesn't fit in a
+// `short` to the nearest end instead of letting it wrap.
+//
+// The inner loop is a plain loop over two `short[]`s; the compiler does
+// it eight products at a time in the vector unit, as in dot-product. The
+// arrays, sizes and loops are the benchmark `fir_q15`'s, which was
+// measured on this board at 426.9 us at -O2, against 2,607.5 for C built
+// by GCC and 670.7 for Espressif's esp-dsp library. This program printed
+// 431 us there.
+//
+// How rough a signal is, here, is the sum of the steps between one sample
+// and the next: the hum makes the input's large, and the output's is
+// mostly the square wave's edges.
+
+const int Samples = 2048;
+const int Taps = 32;
+const short Hum = 2000;
+
+static short[Samples + Taps] input;     // Taps samples more, for the first outputs' past
+static short[Taps] taps;
+static short[Samples] output;
+
+static void Filter() {
+    for (int n = 0; n < Samples; n++) {
+        int acc = 0;
+        for (int k = 0; k < Taps; k++) acc += input[n + k] * taps[k];
+        output[n] = SatShort(acc >> 15);
+    }
+}
+
+static uint Roughness(in short[] s) {
+    uint sum = 0;
+    for (int i = 1; i < s.Length; i++) {
+        int step = s[i] - s[i - 1];
+        sum += (uint)(step < 0 ? -step : step);
+    }
+    return sum;
+}
+
+void Main() {
+    for (int k = 0; k < Taps; k++) taps[k] = 1024;          // 1/32 each
+    for (int i = 0; i < input.Length; i++) {
+        short wave = (i / 256) % 2 == 0 ? (short)8000 : (short)-8000;
+        input[i] = (short)(wave + (i % 2 == 0 ? Hum : -Hum));
+    }
+    while (true) {
+        uint t = Micros();
+        Filter();
+        uint us = Micros() - t;
+        Print($"{Samples} samples through {Taps} taps in {us} us\n");
+        Print($"roughness in {Roughness(input)}, out {Roughness(output)}\n");
+        DelayMs(1000);
+    }
+}

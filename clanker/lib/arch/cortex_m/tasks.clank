@@ -1,0 +1,49 @@
+// What clanker/lib/core/tasks.clank needs from a Cortex-M: the exception
+// that changes tasks made the least urgent, and a timer for the tasks
+// that sleep. The timer is the system tick, so a program with tasks can't
+// have a handler of its own for IrqSysTick: the compiler says so.
+
+namespace Tasks;
+
+using Chip;
+using Core;
+
+// Tasks are changed in PendSV. At the least urgent
+// level it runs when every handler has returned, so it never changes
+// tasks under a handler.
+static void Setup() {
+    InterruptPriority(IrqPendSV, (1 << PriorityBits) - 1);
+}
+
+// What runs when no task can.
+static void Idle() {
+    Wait();
+}
+
+// Stored registers are the lowest thing on a task's stack, and the known
+// word is the one below them at the least.
+const uint StoredUnder = 4;
+
+const int CyclesAMicro = (int)(ClockHz / 1000000);
+const int LongestShot = 16777215 / CyclesAMicro;    // the tick counts 24 bits of processor cycles
+
+// OnTime runs in so many microseconds, or sooner: TimeCame looks at the
+// time itself and asks again. None or less: at once.
+static void TimerIn(int us) {
+    if (us > LongestShot) us = LongestShot;
+    uint cycles = us <= 0 ? 2 : (uint)us * (uint)CyclesAMicro;
+    SYST.CSR = 0;
+    SYST.RVR = cycles - 1;
+    SYST.CVR = 0;
+    SYST.CSR.Write(ENABLE: true, TICKINT: true, CLKSOURCE: true);
+}
+
+static void TimerOff() {
+    SYST.CSR = 0;
+}
+
+[Interrupt(IrqSysTick)]
+void OnTime() {
+    SYST.CSR = 0;       // it came once
+    TimeCame();
+}

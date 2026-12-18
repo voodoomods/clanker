@@ -1,0 +1,117 @@
+// The time of day from the internet: a WiFi network joined, a time server
+// found by its name, and the date and time asked of it by SNTP.
+//
+//     clanker build examples/mcu/pico-2-w/time.clank ~/wifi/wifi.clank clanker/lib/parts/cyw43/cyw43.clank clanker/lib/parts/cyw43/link.clank clanker/lib/net/net.clank clanker/lib/net/udp.clank clanker/lib/net/dhcp.clank clanker/lib/net/dns.clank clanker/lib/net/tcp.clank clanker/lib/services/sntp.clank --chip rp2350 --elf time.elf --uf2 time.uf2
+//
+// Nothing to wire. For the Pico 2 W only. The network's name and
+// passphrase come from ~/wifi/wifi.clank, as wifi-join.clank says, and the
+// joining is the same as there. This adds sntp.clank, the time client,
+// to the build line.
+//
+// Net.DnsAsk asks the DNS server DHCP named for pool.ntp.org's address;
+// DnsAnswer says Waiting until it knows, then Found or Failed. Sntp.Start
+// asks that server for the time now, and again every hour (it is told
+// the seconds) for as long as the program polls. Like the rest of the
+// library, neither waits: the program calls Link.Service and Sntp.Poll in
+// a loop, and asks Sntp.Now whether the time has come.
+//
+// The time is UTC, in seconds since 1970 and milliseconds. Sntp.Date
+// turns seconds into the calendar's year, month, day, hour, minute and
+// second; :D2 prints a number with at least two digits.
+//
+// The program prints the time three times, a second apart by the chip's
+// clock, then leaves the network and returns: the console goes to flash
+// and the chip to its USB mode.
+
+const string TimeServer = "pool.ntp.org";
+
+static byte[24] noise;
+
+static uint Ms() {
+    return (uint)(Uptime() / 1000);
+}
+
+static bool Join() {
+    Wifi.BusOn();
+    int step = Wifi.Start();
+    if (step == 0) step = Wifi.Setup();
+    if (step == 0) step = Wifi.Up();
+    if (step != 0) {
+        Print($"the radio didn't start: step {step}\n");
+        return false;
+    }
+    if (!Wifi.Credentials(WifiFile)) {
+        Print("the WiFi file isn't two lines: a name of 1 to 32 bytes, a passphrase of 8 to 63\n");
+        return false;
+    }
+    Guard(16000);
+    int r = Wifi.Join(14000);
+    if (r != 0) Print($"not joined ({r}: 1 not found, 2 refused, 3 wrong passphrase, 4 no answer)\n");
+    return r == 0;
+}
+
+static bool Address() {
+    uint seed = Micros();
+    if (Entropy(ref noise, 0)) seed = (uint)noise[0] | (uint)noise[1] << 8 | (uint)noise[2] << 16 | (uint)noise[3] << 24;
+    Net.Start(Wifi.mac, seed);
+    Net.DhcpStart();
+    uint t0 = Ms();
+    while (!Net.DhcpBound() && Ms() - t0 < 12000) Link.Service(Ms());
+    if (!Net.DhcpBound()) Print("no address from DHCP\n");
+    return Net.DhcpBound();
+}
+
+// The time server's address; 0 if DNS didn't find one.
+static uint Find(in byte[] name) {
+    if (!Net.DnsAsk(name)) return 0;
+    uint ip = 0;
+    Net.Asked answer = Net.Asked.Waiting;
+    while (answer == Net.Asked.Waiting) {
+        Link.Service(Ms());
+        answer = Net.DnsAnswer(out ip);
+    }
+    return answer == Net.Asked.Found ? ip : 0;
+}
+
+static void PrintTime(uint seconds, uint ms) {
+    Sntp.Date(seconds, out int year, out int month, out int day,
+              out int hour, out int minute, out int second, out int weekday);
+    Print($"{year}-{month:D2}-{day:D2} {hour:D2}:{minute:D2}:{second:D2}.{ms:D3} UTC\n");
+}
+
+static void Clock() {
+    uint server = Find(TimeServer);
+    if (server == 0) {
+        Print($"DNS found no address for {TimeServer}\n");
+        return;
+    }
+    Guard(16000);                   // DNS may have taken 15 seconds
+    if (!Sntp.Start(server, 3600)) {
+        Print("no UDP socket free\n");
+        return;
+    }
+    uint t0 = Ms();
+    uint shown = 0;
+    while (shown < 3 && Ms() - t0 < 15000) {
+        Link.Service(Ms());
+        Sntp.Poll();
+        if (!Sntp.Now(out uint seconds, out uint ms)) continue;
+        if (shown == 0 || Ms() - t0 >= 1000) {
+            PrintTime(seconds, ms);
+            shown++;
+            t0 = Ms();
+        }
+    }
+    if (shown == 0) Print("no answer from the time server\n");
+}
+
+void Main() {
+    Guard(16000);
+    if (!Join()) return;
+    Guard(16000);
+    if (Address()) {
+        Guard(16000);
+        Clock();
+    }
+    Wifi.Leave();
+}

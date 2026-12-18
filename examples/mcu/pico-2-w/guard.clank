@@ -1,0 +1,26 @@
+// The watchdog: a program that stops answering is restarted. Here it
+// tells the guard all is well five times, then pretends to hang, and the
+// chip restarts into its USB mode, ready for the next program.
+//
+//     clanker build examples/mcu/pico-2-w/guard.clank --chip rp2350 --elf guard.elf
+//
+// Guard(ms) starts the watchdog: unless Guard is called again within that
+// many milliseconds (16,000 at most), the chip restarts. On the Pico it
+// restarts in the boot ROM's USB mode, so a hung program can't keep the
+// board from taking the next one: no BOOTSEL needed. A program that can
+// hang anywhere puts Guard in its main loop, with a time a little longer
+// than the loop ever takes.
+//
+// What the program printed is kept through the restart: picotool reads it
+// back, with the rest of the console.
+
+void Main() {
+    Guard(1000);
+    for (int n = 1; n <= 5; n++) {
+        DelayMs(500);
+        Guard(1000);                    // all is well: another second
+        Print($"still here {n}\n");
+    }
+    Print("now hanging: the guard restarts the chip in a second\n");
+    while (true) { }
+}

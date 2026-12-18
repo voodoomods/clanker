@@ -1,0 +1,48 @@
+# RP2040 (the Raspberry Pi Pico, and boards built around the chip): two
+# Cortex-M0+ cores at 125 MHz, with flash outside the chip that its code
+# would run from through a cache.
+name = "RP2040"
+family = "arm"      # whose startup code, linker script and link
+
+# What LLVM is told. The core has the 16-bit instructions only, no divide
+# and no float unit: clanker's runtime has those (rt/thumb1.clank,
+# divide.clank on the chip's own divider, rt/single.clank).
+[processor]
+llvm = "ARM"
+triple = "thumbv6m-unknown-none-eabi"
+cpu = "cortex-m0plus"
+features = ""
+ram_tables = true
+
+# flash and ram: [first address, bytes]. flash stops short of the two
+# sectors where the library keeps the console's text for picotool; ram
+# stops short of the 8 KB where that text is collected (chip.clank).
+# v6m: the core is a Cortex-M0+ (no float unit to turn on, and its own
+# code for changing tasks). code_in_ram: code runs from flash through a
+# cache, and a miss costs a read of the flash chip, so the reset code
+# copies the code and the constants to RAM with the variables.
+# boot2: the chip's boot ROM starts a program only if flash begins with
+# 252 bytes of code and their checksum; it runs that code first, to make
+# flash readable as memory. These are the bytes of boot2.s, beside this
+# file (tests/rp2040.py assembles it and compares); the build adds the
+# checksum and puts the vector table after them, 256 bytes in.
+[firmware]
+runtime = "arm.ll"
+flash = [0x1000_0000, 0x1F_0000]
+ram = [0x2000_0000, 0x3_E000]
+irqs = 32
+v6m = true
+code_in_ram = true
+boot2 = "00b5142000881822128807499047804701bc002800d0004704480549086003c880f3088808470000435800000001001008ed00e0"
+
+# The files of every firmware for this chip, in the order they are compiled.
+# A bare name is in this folder; one with a folder is from clanker/lib.
+# The I2C is the RP2 chips' own (arch/rp2); i2c.clank says where this chip's two are.
+# tasks: added for a program with tasks.
+[library]
+files = ["arch/cortex_m/core_m0.clank", "core/print.clank", "core/text.clank", "core/json.clank", "core/queue.clank", "chip.clank", "pins.clank",
+         "time.clank", "arch/rp2/i2c.clank", "i2c.clank", "arch/rp2/uart.clank", "pwm.clank", "arch/rp2/pwm.clank",
+         "adc.clank", "arch/rp2/adc.clank", "arch/rp2/spi.clank", "spi.clank", "flash.clank", "core/settings.clank",
+         "divide.clank", "rt/thumb1.clank", "rt/shift.clank", "rt/long.clank",
+         "rt/fmod.clank", "rt/double.clank", "rt/single.clank", "rt/float.clank"]
+tasks = ["core/tasks.clank", "arch/cortex_m/tasks.clank"]

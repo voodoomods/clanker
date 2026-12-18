@@ -1,0 +1,37 @@
+// Two buttons and a level: up and down, 0 to 9. Both are debounced by the
+// same struct: its fields are registers, once over for every variable of
+// the type, and its method is the circuit that steps them.
+//
+//     clanker fpga build examples/fpga/updown.clank --board BOARD.toml
+const uint Settle = Clock / 1000;
+
+struct Button {
+    bool held;          // the button, settled
+    uint other;         // clocks on end its pin has read the other way
+
+    // One clock of the pin. True on the clock the button counts as pressed.
+    public bool Pressed(bool pin) {
+        if (pin == held) {
+            other = 0;
+            return false;
+        }
+        other++;
+        if (other < Settle) return false;
+        other = 0;
+        held = pin;
+        return held;
+    }
+}
+
+public static byte level;
+public static bool full;        // the level is 9
+
+static Button[2] buttons;       // up, down
+
+void Tick(bool up, bool down) {
+    bool more = buttons[0].Pressed(up);
+    bool less = buttons[1].Pressed(down);
+    if (more && level < 9) level++;
+    else if (less && level > 0) level--;
+    full = level == 9;
+}

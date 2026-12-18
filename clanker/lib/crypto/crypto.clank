@@ -1,0 +1,366 @@
+// SHA-256 and HMAC-SHA256 (FIPS 180-4, RFC 2104), and a comparison that
+// takes the same time whatever the bytes: for TLS's key schedule (HKDF) and
+// its record of the handshake, and for checking images. Part of the
+// library net.clank describes.
+//
+//     Crypto.Sha256 h;
+//     h.Begin();
+//     h.Add(data, 0, n);                  // as often as pieces come
+//     h.Finish(ref digest);               // 32 bytes
+//     Crypto.Hmac256(key, keyCount, message, count, ref mac);
+//     if (Crypto.Same(mac, 0, said, 0, 32)) ...   // in constant time
+//
+//     Crypto.Hmac m;                      // a key used for many MACs
+//     m.Key(key, keyCount);
+//     m.Begin(); m.Add(data, 0, n); m.Finish(ref mac);
+//
+//     Crypto.HkdfExtract(salt, saltCount, ikm, ikmCount, ref prk);    // RFC 5869
+//     Crypto.HkdfExpand(prk, 32, info, infoCount, ref okm, 0, count);
+//
+// SHA-256 itself works on whatever it is given in the same steps, so it
+// takes as long for any data of a length; Same does too, so that a wrong
+// tag tells nothing by how fast it is refused.
+
+namespace Crypto;
+
+// The 64 round constants: the first 32 bits of the fractions of the cube
+// roots of the first 64 primes, each 4 bytes low first (tests/tls.py works
+// them out again and compares).
+const byte[] Sha256K = File("sha256.bin");
+
+static uint K256(int t)
+    requires 0 <= t && t < 64
+{
+    int at = 4 * t;
+    return (uint)Sha256K[at] | (uint)Sha256K[at + 1] << 8 | (uint)Sha256K[at + 2] << 16 | (uint)Sha256K[at + 3] << 24;
+}
+
+struct Sha256 {
+    uint[8] h;
+    byte[64] block;
+    int n;                          // bytes in block
+    ulong total;                    // bytes so far
+
+    public void Begin() {
+        // the first 32 bits of the square roots' fractions of the first 8 primes
+        h[0] = 0x6A09E667;
+        h[1] = 0xBB67AE85;
+        h[2] = 0x3C6EF372;
+        h[3] = 0xA54FF53A;
+        h[4] = 0x510E527F;
+        h[5] = 0x9B05688C;
+        h[6] = 0x1F83D9AB;
+        h[7] = 0x5BE0CD19;
+        n = 0;
+        total = 0;
+    }
+
+    // data[at .. at + count] after what was added before. Whole blocks are
+    // compressed where they are; only a block's start or end is copied.
+    public void Add(in byte[] data, int at, int count)
+        requires 0 <= at && at <= data.Length
+        requires 0 <= count && count <= data.Length
+        requires at + count <= data.Length
+    {
+        total += (ulong)count;
+        int p = at;
+        int end = at + count;
+        int m = n;
+        if (m < 0 || m > 63) m = 0;         // never
+        if (m > 0) {
+            while (p < end && m < 64) {
+                block[m] = data[p];
+                m++;
+                p++;
+            }
+            if (m < 64) {
+                n = m;
+                return;
+            }
+            Compress256(ref h, block, 0);
+        }
+        while (p <= end - 64) {
+            Compress256(ref h, data, p);
+            p += 64;
+        }
+        m = 0;
+        while (p < end && m < 64) {
+            block[m] = data[p];
+            m++;
+            p++;
+        }
+        n = m;
+    }
+
+    // The digest of everything added, into digest[0 .. 32]. Begin again
+    // before more.
+    public void Finish(ref byte[] digest)
+        requires digest.Length >= 32
+    {
+        ulong bits = total * 8;
+        int m = n;
+        if (m < 0 || m > 63) m = 0;         // never
+        block[m] = 0x80;
+        m++;
+        if (m > 56) {
+            while (m < 64) {
+                block[m] = 0;
+                m++;
+            }
+            Compress256(ref h, block, 0);
+            m = 0;
+        }
+        while (m < 56) {
+            block[m] = 0;
+            m++;
+        }
+        for (int i = 0; i < 8; i++) block[56 + i] = (byte)(bits >> (56 - 8 * i));
+        Compress256(ref h, block, 0);
+        n = 0;
+        for (int i = 0; i < 8; i++) {
+            uint v = h[i];
+            digest[4 * i] = (byte)(v >> 24);
+            digest[4 * i + 1] = (byte)(v >> 16);
+            digest[4 * i + 2] = (byte)(v >> 8);
+            digest[4 * i + 3] = (byte)v;
+        }
+    }
+}
+
+// src[at .. at + 4], high byte first.
+static uint Be32(in byte[] src, int at)
+    requires 0 <= at && at <= src.Length - 4
+{
+    return (uint)src[at] << 24 | (uint)src[at + 1] << 16 | (uint)src[at + 2] << 8 | (uint)src[at + 3];
+}
+
+// One block, src[at .. at + 64], into the state h. The rounds go 16 at a
+// time: the eight working values keep their places and change names from
+// one round to the next (Round adds into the two that change), and the
+// message schedule is made 16 words at a time, w[i] holding w[t + i], so
+// that every index is a constant.
+static void Compress256(ref uint[] h, in byte[] src, int at)
+    requires h.Length == 8
+    requires 0 <= at && at <= src.Length - 64
+{
+    uint[16] w;
+    w[0] = Be32(src, at + 0);
+    w[1] = Be32(src, at + 4);
+    w[2] = Be32(src, at + 8);
+    w[3] = Be32(src, at + 12);
+    w[4] = Be32(src, at + 16);
+    w[5] = Be32(src, at + 20);
+    w[6] = Be32(src, at + 24);
+    w[7] = Be32(src, at + 28);
+    w[8] = Be32(src, at + 32);
+    w[9] = Be32(src, at + 36);
+    w[10] = Be32(src, at + 40);
+    w[11] = Be32(src, at + 44);
+    w[12] = Be32(src, at + 48);
+    w[13] = Be32(src, at + 52);
+    w[14] = Be32(src, at + 56);
+    w[15] = Be32(src, at + 60);
+    uint a = h[0];
+    uint b = h[1];
+    uint c = h[2];
+    uint d = h[3];
+    uint e = h[4];
+    uint f = h[5];
+    uint g = h[6];
+    uint hh = h[7];
+    for (int t = 0; t <= 48; t += 16) {
+        if (t > 0) Expand(ref w);
+        Round(a, b, c, ref d, e, f, g, ref hh, K256(t + 0) + w[0]);
+        Round(hh, a, b, ref c, d, e, f, ref g, K256(t + 1) + w[1]);
+        Round(g, hh, a, ref b, c, d, e, ref f, K256(t + 2) + w[2]);
+        Round(f, g, hh, ref a, b, c, d, ref e, K256(t + 3) + w[3]);
+        Round(e, f, g, ref hh, a, b, c, ref d, K256(t + 4) + w[4]);
+        Round(d, e, f, ref g, hh, a, b, ref c, K256(t + 5) + w[5]);
+        Round(c, d, e, ref f, g, hh, a, ref b, K256(t + 6) + w[6]);
+        Round(b, c, d, ref e, f, g, hh, ref a, K256(t + 7) + w[7]);
+        Round(a, b, c, ref d, e, f, g, ref hh, K256(t + 8) + w[8]);
+        Round(hh, a, b, ref c, d, e, f, ref g, K256(t + 9) + w[9]);
+        Round(g, hh, a, ref b, c, d, e, ref f, K256(t + 10) + w[10]);
+        Round(f, g, hh, ref a, b, c, d, ref e, K256(t + 11) + w[11]);
+        Round(e, f, g, ref hh, a, b, c, ref d, K256(t + 12) + w[12]);
+        Round(d, e, f, ref g, hh, a, b, ref c, K256(t + 13) + w[13]);
+        Round(c, d, e, ref f, g, hh, a, ref b, K256(t + 14) + w[14]);
+        Round(b, c, d, ref e, f, g, hh, ref a, K256(t + 15) + w[15]);
+    }
+    h[0] += a;
+    h[1] += b;
+    h[2] += c;
+    h[3] += d;
+    h[4] += e;
+    h[5] += f;
+    h[6] += g;
+    h[7] += hh;
+}
+
+// One round: d and h take the round's new values, kw is K[t] + w[t].
+static void Round(uint a, uint b, uint c, ref uint d, uint e, uint f, uint g, ref uint h, uint kw) {
+    uint t1 = h + ((e >> 6 | e << 26) ^ (e >> 11 | e << 21) ^ (e >> 25 | e << 7)) + ((e & f) ^ (~e & g)) + kw;
+    d += t1;
+    h = t1 + ((a >> 2 | a << 30) ^ (a >> 13 | a << 19) ^ (a >> 22 | a << 10)) + ((a & b) ^ (c & (a ^ b)));
+}
+
+static uint Small0(uint x) {
+    return (x >> 7 | x << 25) ^ (x >> 18 | x << 14) ^ x >> 3;
+}
+
+static uint Small1(uint x) {
+    return (x >> 17 | x << 15) ^ (x >> 19 | x << 13) ^ x >> 10;
+}
+
+// The schedule's next 16 words, in place.
+static void Expand(ref uint[] w)
+    requires w.Length == 16
+{
+    w[0] += Small0(w[1]) + w[9] + Small1(w[14]);
+    w[1] += Small0(w[2]) + w[10] + Small1(w[15]);
+    w[2] += Small0(w[3]) + w[11] + Small1(w[0]);
+    w[3] += Small0(w[4]) + w[12] + Small1(w[1]);
+    w[4] += Small0(w[5]) + w[13] + Small1(w[2]);
+    w[5] += Small0(w[6]) + w[14] + Small1(w[3]);
+    w[6] += Small0(w[7]) + w[15] + Small1(w[4]);
+    w[7] += Small0(w[8]) + w[0] + Small1(w[5]);
+    w[8] += Small0(w[9]) + w[1] + Small1(w[6]);
+    w[9] += Small0(w[10]) + w[2] + Small1(w[7]);
+    w[10] += Small0(w[11]) + w[3] + Small1(w[8]);
+    w[11] += Small0(w[12]) + w[4] + Small1(w[9]);
+    w[12] += Small0(w[13]) + w[5] + Small1(w[10]);
+    w[13] += Small0(w[14]) + w[6] + Small1(w[11]);
+    w[14] += Small0(w[15]) + w[7] + Small1(w[12]);
+    w[15] += Small0(w[0]) + w[8] + Small1(w[13]);
+}
+
+// HMAC-SHA256 (RFC 2104) with its key set once: the hash's state after
+// each pad is kept, so that each MAC costs its message's blocks and one
+// more, not the two more of setting the key again.
+struct Hmac {
+    Sha256 inner;                   // after key ^ 0x36..
+    Sha256 outer;                   // after key ^ 0x5C..
+    Sha256 run;
+
+    // key[0 .. count]; a key longer than 64 bytes is hashed first.
+    public void Key(in byte[] key, int count)
+        requires 0 <= count && count <= key.Length
+    {
+        byte[64] pad;
+        if (count > 64) {
+            Sha256 kh;
+            kh.Begin();
+            kh.Add(key, 0, count);
+            byte[32] d;
+            kh.Finish(ref d);
+            for (int i = 0; i < 32; i++) pad[i] = d[i];
+        } else {
+            for (int i = 0; i < count; i++) pad[i] = key[i];
+        }
+        byte[64] x;
+        for (int i = 0; i < 64; i++) x[i] = (byte)(pad[i] ^ 0x36);
+        inner.Begin();
+        inner.Add(x, 0, 64);
+        for (int i = 0; i < 64; i++) x[i] = (byte)(pad[i] ^ 0x5C);
+        outer.Begin();
+        outer.Add(x, 0, 64);
+    }
+
+    public void Begin() {
+        run = inner;
+    }
+
+    public void Add(in byte[] data, int at, int count)
+        requires 0 <= at && at <= data.Length
+        requires 0 <= count && count <= data.Length
+        requires at + count <= data.Length
+    {
+        run.Add(data, at, count);
+    }
+
+    // The MAC of what was added since Begin, into mac[0 .. 32].
+    public void Finish(ref byte[] mac)
+        requires mac.Length >= 32
+    {
+        byte[32] d;
+        run.Finish(ref d);
+        run = outer;
+        run.Add(d, 0, 32);
+        run.Finish(ref mac);
+    }
+}
+
+// HMAC-SHA256 of message[0 .. count] under key[0 .. keyCount], into
+// mac[0 .. 32].
+static void Hmac256(in byte[] key, int keyCount, in byte[] message, int count, ref byte[] mac)
+    requires 0 <= keyCount && keyCount <= key.Length && 0 <= count && count <= message.Length
+    requires mac.Length >= 32
+{
+    Hmac m;
+    m.Key(key, keyCount);
+    m.Begin();
+    m.Add(message, 0, count);
+    m.Finish(ref mac);
+}
+
+// HKDF-Extract (RFC 5869): the pseudorandom key of ikm[0 .. ikmCount] under
+// salt[0 .. saltCount], into prk[0 .. 32]. No salt is 32 zeros, which an
+// empty salt is the same as.
+static void HkdfExtract(in byte[] salt, int saltCount, in byte[] ikm, int ikmCount, ref byte[] prk)
+    requires 0 <= saltCount && saltCount <= salt.Length && 0 <= ikmCount && ikmCount <= ikm.Length
+    requires prk.Length >= 32
+{
+    Hmac256(salt, saltCount, ikm, ikmCount, ref prk);
+}
+
+// HKDF-Expand (RFC 5869): `count` bytes from prk[0 .. prkCount] and
+// info[0 .. infoCount], into okm[at ..]. At most 255 blocks of 32.
+static void HkdfExpand(in byte[] prk, int prkCount, in byte[] info, int infoCount, ref byte[] okm, int at, int count)
+    requires 0 <= prkCount && prkCount <= prk.Length && 0 <= infoCount && infoCount <= info.Length
+    requires 0 <= at && at <= okm.Length
+    requires 0 <= count && count <= okm.Length
+    requires at + count <= okm.Length
+    requires count <= 255 * 32
+{
+    Hmac m;
+    m.Key(prk, prkCount);
+    byte[32] t;
+    byte[1] n;
+    int p = at;
+    int end = at + count;
+    int i = 1;
+    while (p < end) {
+        m.Begin();
+        if (i > 1) m.Add(t, 0, 32);
+        m.Add(info, 0, infoCount);
+        n[0] = (byte)i;
+        m.Add(n, 0, 1);
+        m.Finish(ref t);
+        int k = 0;
+        while (p < end && k < 32) {
+            okm[p] = t[k];
+            p++;
+            k++;
+        }
+        i++;
+    }
+}
+
+// Whether a[aAt ..] and b[bAt ..] hold the same `count` bytes: always as
+// long, whichever differ.
+static bool Same(in byte[] a, int aAt, in byte[] b, int bAt, int count)
+    requires 0 <= count
+    requires 0 <= aAt && aAt <= a.Length && count <= a.Length && aAt + count <= a.Length
+    requires 0 <= bAt && bAt <= b.Length && count <= b.Length && bAt + count <= b.Length
+{
+    uint d = 0;
+    int p = aAt;
+    int q = bAt;
+    int end = aAt + count;
+    while (p < end && q < b.Length) {       // q < b.Length always: for the prover
+        d |= (uint)(a[p] ^ b[q]);
+        p++;
+        q++;
+    }
+    return d == 0;
+}

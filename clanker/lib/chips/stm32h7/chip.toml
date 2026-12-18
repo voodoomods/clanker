@@ -1,0 +1,36 @@
+# STM32H743: a Cortex-M7 at up to 480 MHz, with 2 MB of flash and a double
+# precision float unit.
+name = "STM32H743"
+family = "arm"      # whose startup code, linker script and link
+
+# What LLVM is told. The triple is in full, four parts: LLVM's C API reads
+# a triple as written, and in thumbv7em-none-eabihf it would take eabihf
+# for the OS and lose the hard-float calling convention (llc normalizes;
+# the C API doesn't). slowfpvfmx: where the language lets a multiply and an
+# add be fused, the Cortex-M7 gets its multiply-accumulate (vmla), not the
+# fused one (vfma). Measured on the H7: mandel_f32 4% faster, matmul_f32
+# the same.
+[processor]
+llvm = "ARM"
+triple = "thumbv7em-unknown-none-eabihf"
+cpu = "cortex-m7"
+features = "+slowfpvfmx"
+
+# flash and ram: [first address, bytes]. The RAM here is the AXI SRAM, the
+# large one behind the data cache; the stack starts at its end. irqs: the
+# interrupt lines after the core's own sixteen vectors.
+[firmware]
+runtime = "arm.ll"
+flash = [0x0800_0000, 0x20_0000]
+ram = [0x2400_0000, 0x8_0000]
+irqs = 150
+
+# The files of every firmware for this chip, in the order they are compiled.
+# A bare name is in this folder; one with a folder is from clanker/lib. The
+# linker keeps what a program uses. tasks: added for a program with tasks.
+[library]
+files = ["arch/cortex_m/core.clank", "arch/cortex_m/m7.clank", "arch/cortex_m/rtt.clank", "core/print.clank", "core/text.clank", "core/json.clank",
+         "core/queue.clank", "chip.clank", "pins.clank", "time.clank", "uart.clank", "pwm.clank", "adc.clank",
+         "spi.clank", "i2c.clank", "dma.clank", "strip.clank", "i2s.clank", "flash.clank", "core/settings.clank",
+         "can.clank", "rt/long.clank", "rt/shift.clank", "rt/fmod.clank"]
+tasks = ["core/tasks.clank", "arch/cortex_m/tasks.clank"]

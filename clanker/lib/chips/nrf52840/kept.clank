@@ -1,0 +1,27 @@
+// The nRF52840's console when it is not the USB port (`console = "uart"`,
+// the default: the name is the other chips', and no UART is behind it
+// here yet). What a program prints is kept, and Finish stores it in flash
+// for the boot loader's drive (chip.clank).
+namespace Chip;
+
+static void ConsoleOn() { }
+static void ConsoleReady() { }
+
+// Writes count bytes of s, from s[start] on.
+static void Write(in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length
+    requires start + count <= s.Length
+{
+    Keep(s, start, count);
+}
+
+// Until what was written has left the chip: nothing leaves it here.
+static void ConsoleFlush() { }
+
+// The end of a program: what it printed goes to flash, and the chip to
+// its boot loader.
+static void ConsoleEnd(bool first) {
+    if (first) ConsoleSave();
+    UsbMode();
+}

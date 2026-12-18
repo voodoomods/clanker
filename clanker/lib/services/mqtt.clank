@@ -1,0 +1,761 @@
+// MQTT 3.1.1: a client of one broker, on one of the network library's TCP
+// sockets. A program that uses it adds this file to the library's
+// (net.clank says what those are).
+//
+//     Mqtt.Connect(broker, 1883, "kitchen-1", 60);    // an address: Net.DnsAsk finds one for a name
+//     while (true) {
+//         Net.Poll(ms);
+//         Mqtt.Poll();
+//         if (Mqtt.Opened()) Mqtt.Subscribe("kitchen/cmd/#", 1);      // after every connect
+//         if (Mqtt.Receive(ref topic, out int topicCount, ref data, out int count)) ...
+//         Mqtt.Publish("kitchen/temp", data, count, 0, false);
+//         if (Mqtt.State() == Mqtt.Status.Ended) ...      // Why() says why; Connect again
+//     }
+//
+// As in the rest of the library, nothing here waits, allocates or calls
+// back: the program asks and is told what there is.
+//
+// A text (a topic, a filter, a client id, a name, a password) is the
+// array's bytes up to the first zero, or all of them: a literal as it is,
+// or one put together in an array with a zero after it. MQTT allows no
+// zero inside a topic or a name.
+//
+// What it does: QoS 0, 1 and 2 both ways; a login and a last will
+// (ConnectWith); a ping when nothing has gone for three quarters of the
+// keep-alive time, and the connection ended if the broker doesn't answer
+// it within the keep-alive time; wildcard subscriptions.
+//
+// TLS (port 8883): Secure, with stream_tls.clank (one TLS connection at a
+// time in a program).
+//
+// What it does not: MQTT 5; a session kept from one
+// connection to the next. Every connection starts clean: subscribe again
+// when Opened says so. A message the broker has not answered when a
+// connection ends is not sent again (Heard says it is Lost). A packet that
+// does not fit in the TCP socket's room (4,096 bytes with its topic and a
+// few more) can't be published; one that arrives bigger than Room is
+// answered as the broker expects, but dropped (and counted in `dropped`).
+
+namespace Mqtt;
+
+const int Room = 2048;              // the most kept of a packet that arrives
+const int HelloRoom = 512;          // the CONNECT packet, kept to send when TCP is through
+const int Flights = 8;              // packets the broker has yet to answer
+const uint AnswerWait = 10000;      // ms for the broker to answer the CONNECT
+const uint CloseWait = 5000;        // ms for the broker to close its side after this side has
+
+enum Status : byte { Off, Connecting, Open, Ended }
+enum Ending : byte { Not, Disconnected, Unreachable, Refused, Dropped, TimedOut, Broken }
+enum Answer : byte { Unknown, Waiting, Done, Refused, Lost }
+
+// Packet types: the high four bits of a packet's first byte.
+const uint TConnect = 1;
+const uint TConnack = 2;
+const uint TPublish = 3;
+const uint TPuback = 4;
+const uint TPubrec = 5;
+const uint TPubrel = 6;
+const uint TPubcomp = 7;
+const uint TSubscribe = 8;
+const uint TSuback = 9;
+const uint TUnsubscribe = 10;
+const uint TUnsuback = 11;
+const uint TPingreq = 12;
+const uint TPingresp = 13;
+const uint TDisconnect = 14;
+
+// What a packet in flight waits for.
+const byte FPuback = 1;             // a PUBLISH at QoS 1
+const byte FPubrec = 2;             // at QoS 2: first this,
+const byte FPubcomp = 3;            // then this
+const byte FSuback = 4;
+const byte FUnsuback = 5;
+
+struct Flight {
+    public uint id;
+    public byte kind;               // 0: the place is free
+    public byte answer;             // an Answer, as a number
+}
+
+static Status status;
+static Ending ending;
+static uint refusal;                // the CONNACK's code when the broker said no
+static bool opened;                 // Opened has news
+static int sock = -1;
+static int closing = -1;            // a socket that is still closing: freed when it has,
+static uint closingAt;              // or CloseWait after this
+static uint keepAlive;              // ms; 0: no pings
+static uint sentAt;                 // when a packet last went
+static bool pinging;
+static uint pingAt;
+static bool helloOut;
+static uint helloAt;
+static byte[512] hello;
+static int helloCount;
+static uint nextId;
+static Flight[8] flights;
+
+// The packet arriving: `have` bytes of it in inbox, its fixed header
+// `headCount` of them (0 until that is whole) and `bodyCount` after.
+static byte[2048] inbox;
+static int have;
+static int headCount;
+static int bodyCount;
+static int skip;                    // what is left of a packet too big for inbox, to throw away
+static bool ready;                  // a message waits for Receive:
+static int msgTopicAt;
+static int msgTopicCount;
+static int msgDataAt;
+static int msgDataCount;
+static bool retained;
+
+static uint oweFirst;               // an answer owed to the broker: its first byte (0: none)
+static uint oweId;
+
+static uint dropped;                // messages too big for inbox
+
+static byte[253] tlsName;           // Secure's: the broker's name for TLS; none: plain TCP
+static int tlsNameCount;
+
+// A packet's length after its first byte: seven bits a byte, low first.
+static int PutLength(ref byte[] b, int at, int n)
+    requires 0 <= at
+{
+    while (at < b.Length) {
+        int d = n & 127;
+        n >>= 7;
+        if (n > 0) d |= 128;
+        b[at] = (byte)d;
+        at++;
+        if (n == 0) break;
+    }
+    return at;
+}
+
+static int LengthBytes(int n) {
+    if (n < 128) return 1;
+    if (n < 16384) return 2;
+    if (n < 2097152) return 3;
+    return 4;
+}
+
+// A text with its length in front.
+static int PutText(ref byte[] b, int at, in byte[] text, int count)
+    requires 0 <= at && at <= b.Length - 2
+    requires 0 <= count && count <= text.Length && count <= b.Length
+    requires at + 2 + count <= b.Length
+{
+    Net.Put16(ref b, at, (uint)count);
+    Net.Copy(ref b, at + 2, text, 0, count);
+    return at + 2 + count;
+}
+
+// From now on Connect and ConnectWith make TLS connections, to the broker
+// called name: its certificate must be for that name (brokers take TLS on
+// port 8883). The program checks the broker's chain when Tls.Checking()
+// says so, and needs stream_tls.clank (stream.clank, without TLS, refuses
+// the connection). Secure("") goes back to plain TCP. False: a name over
+// 253 bytes.
+static bool Secure(in byte[] name) {
+    int n = Net.TextLength(name);
+    if (n < 0 || n > 253 || n > name.Length) return false;
+    for (int i = 0; i < n; i++) tlsName[i] = name[i];
+    tlsNameCount = n;
+    return true;
+}
+
+static bool Connect(uint broker, uint port, in byte[] clientId, uint keepAliveSeconds)
+    requires 1 <= port && port <= 65535
+{
+    return ConnectWith(broker, port, clientId, keepAliveSeconds, "", "", "", "", 0, false);
+}
+
+// Connects to a broker: Opened says when it has said yes, and State and
+// Why if it doesn't. False: a connection is already open or opening, a
+// text is too long (all of them together go in 512 bytes), there is no
+// TCP socket free, or this host has no address yet.
+//
+// user and password: "" for none (MQTT 3.1.1 has no password without a
+// user). willTopic: "" for no last will; otherwise the broker publishes
+// willMessage there if this connection ends without Disconnect.
+static bool ConnectWith(uint broker, uint port, in byte[] clientId, uint keepAliveSeconds,
+                        in byte[] user, in byte[] password,
+                        in byte[] willTopic, in byte[] willMessage, int willQos, bool willRetain)
+    requires 1 <= port && port <= 65535
+{
+    if (status == Status.Connecting || status == Status.Open) return false;
+    int idCount = Net.TextLength(clientId);
+    int userCount = Net.TextLength(user);
+    int passCount = Net.TextLength(password);
+    int willCount = Net.TextLength(willTopic);
+    int messageCount = Net.TextLength(willMessage);
+    if (keepAliveSeconds > 65535 || willQos < 0 || willQos > 2) return false;
+    if (passCount > 0 && userCount == 0) return false;
+    if (idCount > 256 || userCount > 256 || passCount > 256 || willCount > 256 || messageCount > 256) return false;
+    int rest = 12 + idCount;
+    if (willCount > 0) rest += 4 + willCount + messageCount;
+    if (userCount > 0) rest += 2 + userCount;
+    if (passCount > 0) rest += 2 + passCount;
+    if (rest > HelloRoom - 3) return false;
+
+    uint flags = 2;                 // a clean session
+    if (userCount > 0) flags |= 128;
+    if (passCount > 0) flags |= 64;
+    if (willCount > 0) {
+        flags |= 4 | (uint)willQos << 3;
+        if (willRetain) flags |= 32;
+    }
+    hello[0] = (byte)(TConnect << 4);
+    int at = PutLength(ref hello, 1, rest);
+    if (at < 2 || at > 3) return false;     // never: rest is under 16,384
+    at = PutText(ref hello, at, "MQTT", 4);
+    hello[at] = 4;                  // the protocol's level: 3.1.1
+    hello[at + 1] = (byte)flags;
+    Net.Put16(ref hello, at + 2, keepAliveSeconds);
+    at = PutText(ref hello, at + 4, clientId, idCount);
+    if (willCount > 0) {
+        at = PutText(ref hello, at, willTopic, willCount);
+        at = PutText(ref hello, at, willMessage, messageCount);
+    }
+    if (userCount > 0) at = PutText(ref hello, at, user, userCount);
+    if (passCount > 0) at = PutText(ref hello, at, password, passCount);
+    helloCount = at;
+
+    int tn = tlsNameCount;
+    if (tn < 0 || tn > 253) tn = 0;         // never
+    int old = closing;
+    if (tn > 0 && old >= 0 && old < Net.TcpSockets && Stream.Secure(old)) {
+        Stream.Free(old);                   // the last TLS connection, still closing: one at a time
+        closing = -1;
+    }
+    int s = Stream.Open(broker, port, tlsName, 0, tn);
+    if (s < 0) return false;
+    // Plain: each packet goes when it is given (Nagle's rule off). Whole
+    // packets seldom fill TCP's room to the byte, so with the rule on the
+    // last one's tail waited a round trip for an answer: plain bulk
+    // publishing on the Pico over WiFi had a median of 544 ms for 201 KB,
+    // 424 ms with it off (stage 5's README). TLS fills the room with its
+    // records, so it never waits so.
+    if (tn == 0 && s < Net.TcpSockets) Net.TcpNoDelay(s, true);
+    sock = s;
+    status = Status.Connecting;
+    ending = Ending.Not;
+    refusal = 0;
+    opened = false;
+    keepAlive = keepAliveSeconds * 1000;
+    helloOut = false;
+    helloAt = Net.now;
+    pinging = false;
+    have = 0;
+    headCount = 0;
+    skip = 0;
+    ready = false;
+    oweFirst = 0;
+    return true;
+}
+
+static Status State() {
+    return status;
+}
+
+static Ending Why() {
+    return ending;
+}
+
+// What the broker said when it refused: 1 a protocol it doesn't speak, 2 a
+// client id it won't take, 3 it can't serve now, 4 a wrong user or
+// password, 5 not allowed.
+static uint Refusal() {
+    return refusal;
+}
+
+// True once after each connection opens: the time to subscribe.
+static bool Opened() {
+    bool was = opened;
+    opened = false;
+    return was;
+}
+
+// Says goodbye to the broker, which then does not publish the last will.
+static void Disconnect() {
+    if (status != Status.Connecting && status != Status.Open) return;
+    int s = sock;
+    if (status == Status.Open && s >= 0 && s < Net.TcpSockets && Stream.Room(s) >= 2) {
+        byte[2] b;
+        b[0] = (byte)(TDisconnect << 4);
+        b[1] = 0;
+        Stream.Send(s, b, 2);
+    }
+    End(Ending.Disconnected, true);
+}
+
+// The connection ends: told to the other side after what is still to go
+// (`gently`), or cut at once.
+static void End(Ending why, bool gently) {
+    int s = sock;
+    sock = -1;
+    status = Status.Ended;
+    ending = why;
+    pinging = false;
+    for (int f = 0; f < Flights; f++) {
+        if (flights[f].kind != 0 && flights[f].answer == (byte)Answer.Waiting) flights[f].answer = (byte)Answer.Lost;
+    }
+    if (s < 0 || s >= Net.TcpSockets) return;
+    if (gently && Stream.Why(s) == Net.TcpEnd.Not) {
+        int old = closing;
+        if (old >= 0 && old < Net.TcpSockets) Stream.Free(old);
+        Stream.Close(s);
+        closing = s;
+        closingAt = Net.now;
+    } else {
+        Stream.Free(s);
+    }
+}
+
+// Everything that happens with time or with what arrived: call it after
+// each Net.Poll.
+static void Poll() {
+    Stream.Poll();
+    int old = closing;
+    if (old >= 0 && old < Net.TcpSockets && (Stream.Why(old) != Net.TcpEnd.Not || Net.Due(closingAt + CloseWait))) {
+        Stream.Free(old);
+        closing = -1;
+    }
+    if (status != Status.Connecting && status != Status.Open) return;
+    int s = sock;
+    if (s < 0 || s >= Net.TcpSockets) return;
+    if (Stream.Why(s) != Net.TcpEnd.Not) {
+        // TCP gave up: never through, or cut off.
+        End(helloOut ? Ending.Dropped : Ending.Unreachable, false);
+        return;
+    }
+    if (!helloOut) {
+        if (!Stream.Up(s)) return;
+        int n = helloCount;
+        if (n < 0 || n > HelloRoom) return;     // never
+        Stream.Send(s, hello, n);           // the socket's room is all free: it takes it all
+        helloOut = true;
+        helloAt = Net.now;
+        sentAt = Net.now;
+    }
+    Pull(s);
+    if (status != Status.Connecting && status != Status.Open) return;
+    if (Stream.Ended(s)) {
+        End(Ending.Dropped, true);  // the broker closed it
+        return;
+    }
+    if (status == Status.Connecting) {
+        if (Net.Due(helloAt + AnswerWait)) End(Ending.TimedOut, false);
+        return;
+    }
+    if (keepAlive == 0) return;
+    if (pinging) {
+        if (Net.Due(pingAt + keepAlive)) End(Ending.TimedOut, false);
+    } else if (Net.Due(sentAt + keepAlive / 4 * 3)) {
+        if (SendSmall(TPingreq << 4, 0, false)) {
+            pinging = true;
+            pingAt = Net.now;
+        }
+    }
+}
+
+// A packet of two bytes, or four with a packet id. False: no room for it
+// in the socket yet.
+static bool SendSmall(uint first, uint id, bool withId) {
+    int s = sock;
+    if (s < 0 || s >= Net.TcpSockets) return false;
+    int n = withId ? 4 : 2;
+    if (Stream.Room(s) < n) return false;
+    byte[4] b;
+    b[0] = (byte)first;
+    b[1] = (byte)(n - 2);
+    Net.Put16(ref b, 2, id);
+    Stream.Send(s, b, n);
+    sentAt = Net.now;
+    return true;
+}
+
+// Takes what arrived, a packet at a time, until there is no more, a
+// message waits for Receive, or an answer owed can't go yet.
+static void Pull(int s)
+    requires 0 <= s && s < Net.TcpSockets
+{
+    while (status == Status.Connecting || status == Status.Open) {
+        if (oweFirst != 0) {
+            if (!SendSmall(oweFirst, oweId, true)) return;
+            oweFirst = 0;
+        }
+        if (ready) return;
+        if (skip > 0 && headCount == 0) {
+            int n = Stream.Receive(s, ref inbox, skip < Room ? skip : Room);
+            if (n <= 0) return;
+            skip -= n;
+            continue;
+        }
+        int h = have;
+        if (headCount == 0) {
+            // The first byte and the length's first in one receive: no packet
+            // is shorter. A length past 127 means 128 bytes or more follow, so
+            // its other bytes (3 at most) are read in one receive too; what
+            // of the body comes with them stays where it belongs, after them.
+            if (h < 0 || h >= 5) h = 0;     // never
+            int want = h < 2 ? 2 : 5;
+            int got = Stream.ReceiveAt(s, ref inbox, h, want - h);
+            if (got <= 0) return;
+            h += got;
+            have = h;
+            if (h < 2) return;
+            int length = 0;
+            int shift = 0;
+            int k = 1;
+            while (k < h && k < 5) {
+                length |= (inbox[k] & 127) << shift;
+                if (inbox[k] < 128) break;
+                shift += 7;
+                k++;
+            }
+            if (k >= 5) {
+                End(Ending.Broken, false);  // a length of more than four bytes
+                return;
+            }
+            if (k >= h) continue;           // the rest of the length is still to come
+            headCount = k + 1;
+            bodyCount = length;             // h may be past headCount: the body's first bytes came too
+            if (headCount + length > Room) skip = headCount + length - Room;
+        }
+        int whole = headCount + bodyCount;
+        if (whole > Room) whole = Room;
+        if (h < 0) h = 0;                   // never
+        if (h < whole) {
+            int n = Stream.ReceiveAt(s, ref inbox, h, whole - h);
+            if (n <= 0) return;
+            h += n;
+            have = h;
+            if (h < whole) return;
+        }
+        if (skip > 0) TooBig();
+        else Handle();
+        if (!ready) {
+            have = 0;
+            headCount = 0;
+        }
+    }
+}
+
+// The start of a packet too big to keep: a message is answered, if its
+// id is in what was kept, and dropped.
+static void TooBig() {
+    uint type = (uint)inbox[0] >> 4;
+    if (type != TPublish) {
+        End(Ending.Broken, false);
+        return;
+    }
+    uint qos = (uint)inbox[0] >> 1 & 3;
+    if (qos == 3) {
+        End(Ending.Broken, false);      // as Handle does for one that fits
+        return;
+    }
+    dropped++;
+    int at = headCount;
+    if (qos == 0 || at < 1 || at > Room - 2) return;
+    int idAt = at + 2 + (int)Net.Get16(inbox, at);
+    if (idAt > Room - 2) return;
+    oweFirst = (qos == 1 ? TPuback : TPubrec) << 4;
+    oweId = Net.Get16(inbox, idAt);
+}
+
+// A whole packet in inbox.
+static void Handle() {
+    uint type = (uint)inbox[0] >> 4;
+    uint flags = (uint)inbox[0] & 15;
+    int at = headCount;
+    int n = bodyCount;
+    if (at < 2 || at > 5 || n < 0 || at + n > Room) {
+        End(Ending.Broken, false);  // never: Pull made them so
+        return;
+    }
+    if (status == Status.Connecting) {
+        // Nothing but the answer to the CONNECT may come first.
+        if (type != TConnack || n != 2) {
+            End(Ending.Broken, false);
+            return;
+        }
+        uint code = inbox[at + 1];
+        if (code != 0) {
+            refusal = code;
+            End(Ending.Refused, false);
+            return;
+        }
+        status = Status.Open;
+        opened = true;
+        return;
+    }
+    if (type == TPublish) {
+        uint qos = flags >> 1 & 3;
+        if (qos == 3 || n < 2) {
+            End(Ending.Broken, false);
+            return;
+        }
+        int count = (int)Net.Get16(inbox, at);
+        int start = at + 2 + count;
+        if (qos > 0) start += 2;
+        if (count == 0 || start > at + n || start > inbox.Length) {
+            End(Ending.Broken, false);
+            return;
+        }
+        if (qos > 0) {
+            oweFirst = (qos == 1 ? TPuback : TPubrec) << 4;
+            oweId = Net.Get16(inbox, start - 2);
+        }
+        msgTopicAt = at + 2;
+        msgTopicCount = count;
+        msgDataAt = start;
+        msgDataCount = at + n - start;
+        retained = (flags & 1) != 0;
+        ready = true;
+        return;
+    }
+    if (type == TPingresp && n == 0) {
+        pinging = false;
+        return;
+    }
+    if (type == TSuback && n == 3) {
+        Answered(Net.Get16(inbox, at), FSuback, inbox[at + 2] < 128 ? Answer.Done : Answer.Refused);
+        return;
+    }
+    if (n != 2 || (type == TPubrel) != (flags == 2)) {
+        End(Ending.Broken, false);
+        return;
+    }
+    uint id = Net.Get16(inbox, at);
+    if (type == TPuback) {
+        Answered(id, FPuback, Answer.Done);
+    } else if (type == TPubrec) {
+        // Half way: the release goes, and the end of it is waited for.
+        int f = Find(id);
+        if (f >= 0 && f < Flights && flights[f].kind == FPubrec) flights[f].kind = FPubcomp;
+        oweFirst = TPubrel << 4 | 2;
+        oweId = id;
+    } else if (type == TPubrel) {
+        oweFirst = TPubcomp << 4;
+        oweId = id;
+    } else if (type == TPubcomp) {
+        Answered(id, FPubcomp, Answer.Done);
+    } else if (type == TUnsuback) {
+        Answered(id, FUnsuback, Answer.Done);
+    } else {
+        End(Ending.Broken, false);
+    }
+}
+
+// The place of a packet id waiting for its answer. -1: none.
+static int Find(uint id) {
+    for (int f = 0; f < Flights; f++) {
+        if (flights[f].kind != 0 && flights[f].answer == (byte)Answer.Waiting && flights[f].id == id) return f;
+    }
+    return -1;
+}
+
+static void Answered(uint id, byte kind, Answer answer) {
+    int f = Find(id);
+    if (f >= 0 && f < Flights && flights[f].kind == kind) flights[f].answer = (byte)answer;
+}
+
+// A place for a packet that will wait for its answer: a free one, or one
+// whose answer came. -1: all are waiting.
+static int Spare() {
+    for (int f = 0; f < Flights; f++) {
+        if (flights[f].kind == 0) return f;
+    }
+    for (int f = 0; f < Flights; f++) {
+        if (flights[f].answer != (byte)Answer.Waiting) return f;
+    }
+    return -1;
+}
+
+// The next packet id: 1 to 65,535, and none still in the table.
+static uint NewId() {
+    while (true) {
+        nextId = nextId % 65535 + 1;
+        bool taken = false;
+        for (int f = 0; f < Flights; f++) {
+            if (flights[f].kind != 0 && flights[f].id == nextId) taken = true;
+        }
+        if (!taken) return nextId;
+    }
+}
+
+// What became of a packet Publish, Subscribe or Unsubscribe sent: Waiting,
+// Done (a subscription granted), Refused (one not granted) or Lost (the
+// connection ended first). Unknown: never sent, or so long ago that its
+// place was needed.
+static Answer Heard(int id) {
+    if (id <= 0) return Answer.Unknown;
+    for (int f = 0; f < Flights; f++) {
+        if (flights[f].kind != 0 && flights[f].id == (uint)id) return (Answer)flights[f].answer;
+    }
+    return Answer.Unknown;
+}
+
+// How many sent packets wait for the broker's answer.
+static int Unanswered() {
+    int n = 0;
+    for (int f = 0; f < Flights; f++) {
+        if (flights[f].kind != 0 && flights[f].answer == (byte)Answer.Waiting) n++;
+    }
+    return n;
+}
+
+// The start of a packet that waits for an answer: its place in the table,
+// and its id. -1: not open, no room for `total` bytes in the socket, or
+// eight packets wait already.
+static int Begin(int total, bool answered, out uint id) {
+    id = 0;
+    int s = sock;
+    if (status != Status.Open || s < 0 || s >= Net.TcpSockets) return -1;
+    if (oweFirst != 0) {
+        // An answer owed goes first, or it would wait behind this.
+        if (!SendSmall(oweFirst, oweId, true)) return -1;
+        oweFirst = 0;
+    }
+    if (total > Stream.Room(s)) return -1;
+    if (!answered) return Flights;
+    int f = Spare();
+    if (f < 0 || f >= Flights) return -1;
+    id = NewId();
+    return f;
+}
+
+static void Flying(int f, uint id, byte kind) {
+    if (f < 0 || f >= Flights) return;
+    flights[f].id = id;
+    flights[f].kind = kind;
+    flights[f].answer = (byte)Answer.Waiting;
+}
+
+// Publishes `count` bytes of data to a topic. 0: sent at QoS 0; at QoS 1
+// or 2, the packet's id, which Heard takes. -1: not now (not connected, the
+// socket's room is full, or eight packets wait for their answers: try
+// again after Poll). -2: never (a QoS that isn't 0 to 2, a topic that is
+// empty or has a wildcard, a packet bigger than the socket's room).
+static int Publish(in byte[] topic, in byte[] data, int count, int qos, bool retain)
+    requires 0 <= count && count <= data.Length
+{
+    int topicLength = Net.TextLength(topic);
+    if (qos < 0 || qos > 2 || topicLength == 0 || count > Net.TcpRoom) return -2;
+    if (topicLength > topic.Length) return -2;      // never
+    for (int i = 0; i < topicLength; i++) {
+        if (topic[i] == 43 || topic[i] == 35) return -2;        // + and #
+    }
+    int rest = 2 + topicLength + count;
+    if (qos > 0) rest += 2;
+    if (1 + LengthBytes(rest) + rest > Net.TcpRoom) return -2;
+    int f = Begin(1 + LengthBytes(rest) + rest, qos > 0, out uint id);
+    if (f < 0) return -1;
+    int s = sock;
+    if (s < 0 || s >= Net.TcpSockets) return -1;    // never: Begin looked
+    byte[9] head;
+    head[0] = (byte)(TPublish << 4 | (uint)qos << 1 | (retain ? (uint)1 : 0));
+    int at = PutLength(ref head, 1, rest);
+    if (at < 2 || at > 5) return -1;                // never
+    Net.Put16(ref head, at, (uint)topicLength);
+    Stream.SendMore(s, head, at + 2);
+    Stream.SendMore(s, topic, topicLength);
+    if (qos > 0) {
+        byte[2] b;
+        Net.Put16(ref b, 0, id);
+        Stream.SendMore(s, b, 2);
+        Flying(f, id, qos == 1 ? FPuback : FPubrec);
+    }
+    Stream.Send(s, data, count);
+    sentAt = Net.now;
+    return (int)id;
+}
+
+// Asks for the messages whose topics match `filter` (+ stands for one
+// level, # at the end for all the rest), at QoS up to `qos`. The packet's
+// id: Heard says Done when the broker has granted it, Refused if not. -1:
+// not now, as for Publish.
+static int Subscribe(in byte[] filter, int qos) {
+    int length = Net.TextLength(filter);
+    if (qos < 0 || qos > 2 || length == 0 || length > 1024 || length > filter.Length) return -1;
+    int rest = 5 + length;
+    int f = Begin(1 + LengthBytes(rest) + rest, true, out uint id);
+    if (f < 0) return -1;
+    int s = sock;
+    if (s < 0 || s >= Net.TcpSockets) return -1;
+    byte[7] head;
+    head[0] = (byte)(TSubscribe << 4 | 2);
+    int at = PutLength(ref head, 1, rest);
+    if (at < 2 || at > 3) return -1;
+    Net.Put16(ref head, at, id);
+    Net.Put16(ref head, at + 2, (uint)length);
+    Stream.SendMore(s, head, at + 4);
+    Stream.SendMore(s, filter, length);
+    byte[1] q;
+    q[0] = (byte)qos;
+    Stream.Send(s, q, 1);
+    sentAt = Net.now;
+    Flying(f, id, FSuback);
+    return (int)id;
+}
+
+// Stops the messages a Subscribe with the same filter asked for.
+static int Unsubscribe(in byte[] filter) {
+    int length = Net.TextLength(filter);
+    if (length == 0 || length > 1024 || length > filter.Length) return -1;
+    int rest = 4 + length;
+    int f = Begin(1 + LengthBytes(rest) + rest, true, out uint id);
+    if (f < 0) return -1;
+    int s = sock;
+    if (s < 0 || s >= Net.TcpSockets) return -1;
+    byte[7] head;
+    head[0] = (byte)(TUnsubscribe << 4 | 2);
+    int at = PutLength(ref head, 1, rest);
+    if (at < 2 || at > 3) return -1;
+    Net.Put16(ref head, at, id);
+    Net.Put16(ref head, at + 2, (uint)length);
+    Stream.SendMore(s, head, at + 4);
+    Stream.Send(s, filter, length);
+    sentAt = Net.now;
+    Flying(f, id, FUnsuback);
+    return (int)id;
+}
+
+// The next message that arrived, if there is one: its topic and its data
+// (as many bytes of each as the arrays hold: topicCount and count say how
+// many). Messages wait in the socket until this takes them, one at a time:
+// take them often, or the broker's answers to pings wait behind them too.
+static bool Receive(ref byte[] topic, out int topicCount, ref byte[] data, out int count) {
+    topicCount = 0;
+    count = 0;
+    if (!ready) return false;
+    int t = msgTopicCount;
+    if (t > topic.Length) t = topic.Length;
+    int d = msgDataCount;
+    if (d > data.Length) d = data.Length;
+    int ta = msgTopicAt;
+    int da = msgDataAt;
+    if (t < 0 || d < 0 || ta < 0 || da < 0 || ta > inbox.Length || da > inbox.Length || t > inbox.Length ||
+        d > inbox.Length || ta + t > inbox.Length || da + d > inbox.Length) {
+        ready = false;              // never: Handle made them so
+        return false;
+    }
+    Net.Copy(ref topic, 0, inbox, ta, t);
+    Net.Copy(ref data, 0, inbox, da, d);
+    topicCount = t;
+    count = d;
+    ready = false;
+    have = 0;
+    headCount = 0;
+    // The next message, if one waits: a loop of Receive takes them all.
+    int s = sock;
+    if (s >= 0 && s < Net.TcpSockets) Pull(s);
+    return true;
+}
+
+// Whether the message Receive last gave was one the broker kept for the
+// topic (sent because of a subscription, not as it was published).
+static bool Retained() {
+    return retained;
+}

@@ -1,0 +1,53 @@
+// The EEPROM of an ATmega: bytes that outlast the power, each written by
+// itself (1,024 of them on the ATmega32U4 and the ATmega328P).
+//
+//     EepromWrite(100, 42);
+//     byte b = EepromRead(100);       // 42, now and after the power was off
+//
+// A byte takes 3.4 milliseconds to write, and the chip writes it by
+// itself: EepromWrite comes back at once, and the next call waits for the
+// one before. A byte that already has the value is not written, so
+// writing the same thing again costs nothing. A cell lasts 100,000 writes.
+// The power failing while a byte is written leaves that byte anything.
+//
+// The registers are the datasheet's (ATmega16U4/32U4 and ATmega328P,
+// "EEPROM Data Memory").
+
+namespace Chip;
+
+registers EEPROM at 0x3F {
+    byte CONTROL at 0;      // bit 0 read; bit 1 write, within four clock cycles of bit 2 (1 while it writes)
+    byte DATA at 1;
+    byte PLACE at 2;        // which byte: its low eight bits,
+    byte PLACE_HIGH at 3;   // and the rest
+}
+
+const int EepromBytes = 1024;
+
+static byte EepromRead(int at)
+    requires 0 <= at && at < EepromBytes
+{
+    while ((EEPROM.CONTROL & 2) != 0) { }
+    EEPROM.PLACE_HIGH = (byte)(at >> 8);
+    EEPROM.PLACE = (byte)at;
+    EEPROM.CONTROL = 1;
+    return EEPROM.DATA;
+}
+
+static void EepromWrite(int at, byte b)
+    requires 0 <= at && at < EepromBytes
+{
+    if (EepromRead(at) == b) return;
+    atomic {
+        EEPROM.PLACE_HIGH = (byte)(at >> 8);
+        EEPROM.PLACE = (byte)at;
+        EEPROM.DATA = b;
+        EEPROM.CONTROL = 4;
+        EEPROM.CONTROL = 6;
+    }
+}
+
+// Waits until the last byte written is in its cell.
+static void EepromFlush() {
+    while ((EEPROM.CONTROL & 2) != 0) { }
+}

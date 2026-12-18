@@ -1,0 +1,119 @@
+// A pedestrian crossing: the cars' lights stay green until someone presses
+// the button, then go amber and red, the walk light comes on, and it all
+// goes back. A state machine on an enum, and a button debounced by the
+// timer's tick.
+//
+// Wire LEDs, each with a resistor of a few hundred ohms to GND: the cars'
+// red on PD2, amber on PD3, green on PD4, and the walk light on PC3. A
+// push button from PC1 to GND. The console (a 3.3 V USB-serial adapter's
+// RX on PD5, 115,200 baud) says each change.
+//
+//     clanker build examples/mcu/ch32v003/crossing.clank --chip ch32v003 --elf crossing.elf
+//
+// The tick handler runs every millisecond and does two small things: it
+// counts the time, and it reads the button. A press counts only when the
+// pin has read low 20 times in a row, so a bounce never does; it is kept
+// in `asked` until the crossing has served it.
+//
+// Main is the state machine. Each phase is a member of the enum Phase,
+// and `switch`es over it say how long each lasts, what follows it and
+// which lamps it lights. A switch on an enum with no `default` has a case
+// for every member: add a phase, and the compiler shows every switch that
+// needs it. Main sleeps until its phase is over, the test and the sleep
+// in one `atomic` block, so a tick or a press that comes between them is
+// not slept through.
+//
+// The handler's counts are `uint`s and `byte`s, each read in one
+// instruction by this 32-bit processor, so Main needs no `atomic` to read
+// one; the block is for the sleep.
+
+const int CarRed = PD2;
+const int CarAmber = PD3;
+const int CarGreen = PD4;
+const int Walk = PC3;
+const int Button = PC1;
+
+enum Phase : byte { Go, Slowing, Stopped, Crossing, Clearing }
+
+static uint ms;                 // since the program started
+static byte low;                // readings in a row with the button down
+static bool asked;              // a press the crossing hasn't served yet
+
+[Interrupt(IrqSysTick)]
+void OnTick() {
+    TickSeen();
+    ms++;
+    if (PinRead(Button)) {
+        low = 0;
+    } else if (low < 20) {
+        low++;
+        if (low == 20) asked = true;
+    }
+}
+
+// How long a phase lasts, in milliseconds. Go has no end of its own: it
+// lasts until a press, and at least this long.
+//
+// The `return` after each of these switches is never reached, since every
+// member has a case that returns; the compiler asks for one all the same.
+static uint Lasts(Phase p) {
+    switch (p) {
+        case Phase.Go: return 5000;
+        case Phase.Slowing: return 2000;
+        case Phase.Stopped: return 1000;
+        case Phase.Crossing: return 6000;
+        case Phase.Clearing: return 2000;
+    }
+    return 0;
+}
+
+static Phase After(Phase p) {
+    switch (p) {
+        case Phase.Go: return Phase.Slowing;
+        case Phase.Slowing: return Phase.Stopped;
+        case Phase.Stopped: return Phase.Crossing;
+        case Phase.Crossing: return Phase.Clearing;
+        case Phase.Clearing: return Phase.Go;
+    }
+    return Phase.Go;
+}
+
+static string Name(Phase p) {
+    switch (p) {
+        case Phase.Go: return "cars go";
+        case Phase.Slowing: return "amber";
+        case Phase.Stopped: return "red";
+        case Phase.Crossing: return "walk";
+        case Phase.Clearing: return "red, the crossing clearing";
+    }
+    return "";
+}
+
+static void Lamps(Phase p) {
+    PinSet(CarRed, p == Phase.Stopped || p == Phase.Crossing || p == Phase.Clearing);
+    PinSet(CarAmber, p == Phase.Slowing);
+    PinSet(CarGreen, p == Phase.Go);
+    PinSet(Walk, p == Phase.Crossing);
+}
+
+void Main() {
+    PinOut(CarRed);
+    PinOut(CarAmber);
+    PinOut(CarGreen);
+    PinOut(Walk);
+    PinIn(Button, Pull.Up);
+    TickEvery(ClockHz / 1000);              // in cycles: a millisecond
+    Phase now = Phase.Go;
+    while (true) {
+        Lamps(now);
+        Print($"{Name(now)}\n");
+        uint from = ms;
+        uint length = Lasts(now);
+        bool go = now == Phase.Go;
+        atomic {
+            while (ms - from < length || (go && !asked)) Wait();
+            if (now == Phase.Crossing) asked = false;   // served: every press until the walk ends was for it
+        }
+        now = After(now);
+    }
+}

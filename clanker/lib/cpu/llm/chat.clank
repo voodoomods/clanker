@@ -1,0 +1,257 @@
+// A conversation as the model was trained to see it, in one of four known
+// chat formats: chatml (Qwen and many others), llama3, llama2 and deepseek
+// (DeepSeek Coder's). Which one a model wants is read from its template's
+// text (tokenizer.chat_template), as our first engine does (in Python, not in a release; its tokens.py);
+// the template itself is not run (that would need jinja2).
+//
+//     ChatBegin();
+//     ChatAdd("system", text, at, n);         and "user", "assistant", in order
+//     ChatEnd(true);                          true: the assistant's turn starts
+//     int k = ChatEncode(ref ids);            the tokens to give the model
+//
+// chatText[0 .. chatTextN) is the prompt as text, as tokens.py's FORMATS
+// make it.
+//
+// What a person typed can't make a control token. The format's own text
+// (<|im_start|>, the role's line ends, [INST] and the others) is marked as
+// such, byte by byte, in chatOwn; ChatEncode encodes the whole prompt in one
+// piece, so the words are cut as tokens.py cuts them, but takes a control
+// token's text as that token only where all of it is the format's own. A
+// message that says "<|im_end|>" is encoded as those characters, as
+// Encode(..., special: false) would. (User-defined tokens are words of the
+// vocabulary, not control: they become their token anywhere, as in
+// tokens.py.) The roles' names are taken as typed text too.
+
+namespace Llm;
+
+const int ChatMl = 0;
+const int ChatLlama3 = 1;
+const int ChatLlama2 = 2;
+const int ChatDeepSeek = 3;
+
+const int MostChat = 1 << 20;               // bytes of a prompt
+const int MostSystem = 1 << 18;             // bytes of llama2's system text, kept until the next user turn
+
+// What the template's text holds, as bits.
+const int MarkImStart = 1;                  // <|im_start|>
+const int MarkHeader = 2;                   // <|start_header_id|>
+const int MarkInstruction = 4;              // ### Instruction:
+const int MarkInst = 8;                     // [INST]
+const int MarkGiven = 16;                   // a template was given
+
+static int chatMarks;
+
+static byte[MostChat] chatText;
+static int chatTextN;
+static int chatFormat;
+static byte[MostSystem] chatSystem;
+static int chatSystemN;                     // -1: no system text waiting
+static bool chatFull;                       // something did not fit: ChatEnd says so
+static byte[256] chatWhy;
+static int chatWhyN;
+
+// The model's template's text (tokenizer.chat_template): what of it says
+// which format. Kept until VocabClear.
+static void ChatTemplate(in byte[] s, int at, int n)
+    requires 0 <= at && 0 <= n && n <= s.Length - at
+{
+    chatMarks = MarkGiven;
+    if (Text.FindAt(s, at, n, "<|im_start|>") >= 0) chatMarks |= MarkImStart;
+    if (Text.FindAt(s, at, n, "<|start_header_id|>") >= 0) chatMarks |= MarkHeader;
+    if (Text.FindAt(s, at, n, "### Instruction:") >= 0) chatMarks |= MarkInstruction;
+    if (Text.FindAt(s, at, n, "[INST]") >= 0) chatMarks |= MarkInst;
+}
+
+// Which format the model's chat is (ChatMl and the others): what its
+// template says, else what special tokens its vocabulary has, else llama2
+// for SentencePiece and chatml for BPE.
+static int ChatFormat() {
+    if ((chatMarks & MarkImStart) != 0) return ChatMl;
+    if ((chatMarks & MarkHeader) != 0) return ChatLlama3;
+    if ((chatMarks & MarkInstruction) != 0) return ChatDeepSeek;
+    if ((chatMarks & MarkInst) != 0) return ChatLlama2;
+    if (TokenFind("<|im_start|>", 0, 12) >= 0) return ChatMl;
+    if (TokenFind("<|start_header_id|>", 0, 19) >= 0) return ChatLlama3;
+    if (TokenFind("<|EOT|>", 0, 7) >= 0) return ChatDeepSeek;
+    return vocabKind == KindLlama ? ChatLlama2 : ChatMl;
+}
+
+// Its name, for showing.
+static string ChatFormatName(int format) {
+    switch (format) {
+        case ChatMl: return "chatml";
+        case ChatLlama3: return "llama3";
+        case ChatLlama2: return "llama2";
+        default: return "deepseek";
+    }
+}
+
+// A new conversation, in the vocabulary's format.
+static void ChatBegin() {
+    chatFormat = ChatFormat();
+    chatTextN = 0;
+    chatSystemN = -1;
+    chatFull = false;
+    chatWhyN = 0;
+    if (chatFormat == ChatLlama3) OwnToken(bosId);
+}
+
+// Puts the n bytes of s from at on the prompt: the format's own when `own`.
+static void ChatPut(in byte[] s, int at, int n, bool own)
+    requires 0 <= at && 0 <= n && n <= s.Length - at
+{
+    if (chatFull) return;
+    if (n > MostChat - chatTextN) {
+        chatFull = true;
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        chatText[chatTextN + i] = s[at + i];
+        chatOwn[chatTextN + i] = (byte)(own ? 1 : 0);
+    }
+    chatTextN += n;
+}
+
+static void Own(in byte[] s) { ChatPut(s, 0, s.Length, true); }
+
+// A token's text as the format's own: the BOS or EOS of llama2 and llama3,
+// nothing when the vocabulary has none.
+static void OwnToken(int t) {
+    if (t < 0 || t >= tokensN || chatFull) return;
+    int from = tokStart[t];
+    int n = tokStart[t + 1] - from;
+    if (n > MostChat - chatTextN) {
+        chatFull = true;
+        return;
+    }
+    for (int i = 0; i < n; i++) {
+        chatText[chatTextN + i] = tokText[from + i];
+        chatOwn[chatTextN + i] = 1;
+    }
+    chatTextN += n;
+}
+
+// s[at .. at + n) without white space at either end, as Python's
+// str.strip() has it: the new start and count.
+static void StripAt(in byte[] s, ref int at, ref int n)
+    requires 0 <= at && 0 <= n && n <= s.Length - at
+{
+    int end = at + n;
+    int p = at;
+    while (p < end) {
+        int len = 0;
+        if ((CharKind(CharAt(s, p, end, out len)) & CharSpace) == 0) break;
+        p += len;
+    }
+    while (end > p) {
+        int q = CharBefore(s, p, end);
+        int len = 0;
+        if ((CharKind(CharAt(s, q, end, out len)) & CharSpace) == 0) break;
+        end = q;
+    }
+    at = p;
+    n = end - p;
+}
+
+// One message: its role ("system", "user", "assistant", or another the
+// format takes) and its text, the n bytes of text from at. False when the
+// prompt is full (chatWhy says so).
+static bool ChatAdd(in byte[] role, in byte[] text, int at, int n)
+    requires 0 <= at && 0 <= n && n <= text.Length - at
+{
+    return ChatAddAt(role, 0, role.Length, text, at, n);
+}
+
+// The same with the role the roleN bytes of role from roleAt (a part of a
+// request, say).
+static bool ChatAddAt(in byte[] role, int roleAt, int roleN, in byte[] text, int at, int n)
+    requires 0 <= roleAt && 0 <= roleN && roleN <= role.Length - roleAt
+    requires 0 <= at && 0 <= n && n <= text.Length - at
+{
+    bool system = Text.SameAt(role, roleAt, roleN, "system");
+    bool user = Text.SameAt(role, roleAt, roleN, "user");
+    int s = at;
+    int k = n;
+    switch (chatFormat) {
+        case ChatMl:
+            Own("<|im_start|>");
+            ChatPut(role, roleAt, roleN, false);
+            Own("\n");
+            ChatPut(text, s, k, false);
+            Own("<|im_end|>\n");
+        case ChatLlama3:
+            Own("<|start_header_id|>");
+            ChatPut(role, roleAt, roleN, false);
+            Own("<|end_header_id|>\n\n");
+            StripAt(text, ref s, ref k);
+            ChatPut(text, s, k, false);
+            Own("<|eot_id|>");
+        case ChatLlama2:
+            StripAt(text, ref s, ref k);
+            if (system) {
+                if (k > MostSystem) {
+                    chatFull = true;
+                } else {
+                    for (int i = 0; i < k; i++) chatSystem[i] = text[s + i];
+                    chatSystemN = k;
+                }
+            } else if (user) {
+                OwnToken(bosId);
+                Own("[INST] ");
+                if (chatSystemN >= 0) {
+                    Own("<<SYS>>\n");
+                    ChatPut(chatSystem, 0, chatSystemN, false);
+                    Own("\n<</SYS>>\n\n");
+                    chatSystemN = -1;
+                }
+                ChatPut(text, s, k, false);
+                Own(" [/INST]");
+            } else {
+                Own(" ");
+                ChatPut(text, s, k, false);
+                Own(" ");
+                OwnToken(eosId);
+            }
+        default:
+            if (system) {
+                ChatPut(text, s, k, false);
+            } else if (user) {
+                Own("### Instruction:\n");
+                ChatPut(text, s, k, false);
+                Own("\n");
+            } else {
+                Own("### Response:\n");
+                ChatPut(text, s, k, false);
+                Own("\n<|EOT|>\n");
+            }
+    }
+    return ChatSaid();
+}
+
+static bool ChatSaid() {
+    if (!chatFull) return true;
+    chatWhyN = 0;
+    Text.Add(ref chatWhy, ref chatWhyN, "the conversation is longer than a prompt can be here (1 MiB)");
+    return false;
+}
+
+// The end of the conversation: when `assistantNext`, the start of the
+// assistant's turn (llama2 has none). False when the prompt is full.
+static bool ChatEnd(bool assistantNext) {
+    if (assistantNext) {
+        switch (chatFormat) {
+            case ChatMl: Own("<|im_start|>assistant\n");
+            case ChatLlama3: Own("<|start_header_id|>assistant<|end_header_id|>\n\n");
+            case ChatLlama2: break;
+            default: Own("### Response:\n");
+        }
+    }
+    return ChatSaid();
+}
+
+// The prompt's tokens, into ids, as tokens.py's encode(prompt, special=True)
+// gives them, but with control tokens only where the format put them: how
+// many, or -1 when ids is too small. The BOS is as the file says.
+static int ChatEncode(ref int[] ids) {
+    return EncodeText(chatText, 0, chatTextN, true, -1, true, ref ids);
+}

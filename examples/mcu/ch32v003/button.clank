@@ -1,0 +1,40 @@
+// A button: the LED is lit while it is held, and each press is counted on
+// the console.
+//
+// Wire a push button from PC1 to GND, an LED and a resistor of a few
+// hundred ohms from PD4 to GND, and a 3.3 V USB-serial adapter's RX to
+// PD5 for the console (115,200 baud).
+//
+//     clanker build examples/mcu/ch32v003/button.clank --chip ch32v003 --elf button.elf
+//
+// PinIn with Pull.Up holds the pin high through the chip's pull-up, and
+// the button pulls it low while it is down. (This chip has pull-downs
+// too: Pull.Down, for a button wired to 3.3 V instead.)
+//
+// Main reads the pin over and over (it polls) and acts when what it reads
+// changes. A button's contacts bounce for a millisecond or two after each
+// change; the program waits 20 milliseconds before it reads again, so the
+// bounces fall in the wait.
+
+const int Button = PC1;
+const int Light = PD4;
+
+void Main() {
+    PinOut(Light);
+    PinIn(Button, Pull.Up);
+    Delay(10);                              // a moment for the pull to lift the pin
+    bool wasDown = false;
+    uint presses = 0;
+    Print("press the button on PC1\n");
+    while (true) {
+        bool down = !PinRead(Button);       // low while held
+        if (down == wasDown) continue;
+        wasDown = down;
+        PinSet(Light, down);
+        if (down) {
+            presses++;
+            Print($"pressed {presses} {(presses == 1 ? "time" : "times")}\n");
+        }
+        DelayMs(20);
+    }
+}

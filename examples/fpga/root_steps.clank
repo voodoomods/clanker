@@ -1,0 +1,42 @@
+// The root, a round a clock: the sum of root.clank, where the program
+// keeps the step it is at in a variable of its own. Nine clocks a
+// root (one to take the number in, eight rounds), one round's logic, and
+// no new number taken until it is done.
+//
+//     clanker fpga build examples/fpga/root_steps.clank --board BOARD.toml
+public static byte root;
+public static ushort of;
+
+static ushort rest;
+static ushort got;
+static ushort one;          // the bit being tried; 0 when there is nothing to do
+static ushort number;
+
+// One round of the root: `one` is the bit being tried, a power of four.
+void Round(ref ushort rest, ref ushort got, ushort one) {
+    ushort trial = (ushort)(got + one);
+    if (rest >= trial) {
+        rest -= trial;
+        got = (ushort)((got >> 1) + one);
+    } else {
+        got >>= 1;
+    }
+}
+
+void Tick(ushort data, bool valid) {
+    if (one == 0) {
+        if (valid) {
+            rest = data;
+            got = 0;
+            one = 0x4000;
+            number = data;
+        }
+        return;
+    }
+    Round(ref rest, ref got, one);
+    one >>= 2;
+    if (one == 0) {
+        root = (byte)got;
+        of = number;
+    }
+}

@@ -1,0 +1,33 @@
+// Blink, three times over: the LED marked L, and the two marked RX and TX,
+// lit one after another.
+//
+//     clanker build examples/mcu/arduino-leonardo/blink.clank --board arduino-leonardo --elf blink.elf
+//
+// The board file names all three. `Led` is L, pin 13, the chip's PC7: it
+// lights when the pin is high. `LedRx` (PB0) and `LedTx` (PD5) are wired
+// the other way round, from the supply to the pin, and light when the pin
+// is low. On a Leonardo they are the program's: clanker's USB console
+// doesn't use them.
+//
+// Lit() hides which way round each is, so the loop only says which LED is
+// on. PinSet takes the level as a `bool`.
+
+const uint Step = 200;              // milliseconds each LED is on
+
+static void Lit(int which) {
+    PinSet(Led, which == 0);
+    PinSet(LedRx, which != 1);      // lit low
+    PinSet(LedTx, which != 2);      // lit low
+}
+
+void Main() {
+    PinOut(Led);
+    PinOut(LedRx);
+    PinOut(LedTx);
+    while (true) {
+        for (int which = 0; which < 3; which++) {
+            Lit(which);
+            DelayMs(Step);
+        }
+    }
+}

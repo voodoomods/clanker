@@ -1,0 +1,2477 @@
+{
+ "area": "small-chips",
+ "title": "Small chips: firmware size",
+ "intro": "The same small programs in clanker and in C on each chip's usual library, by bytes of flash and RAM: the ATmega328P against avr-libc, the ATmega32U4 against the Arduino core, the CH32V003 against ch32fun, the RP2040 against the Pico SDK, the ESP32 against ESP-IDF, the nRF52840 against C with no SDK, the ESP32-P4 against ESP-IDF.",
+ "groups": [
+  {
+   "id": "atmega328p-flash",
+   "title": "ATmega328P (Arduino Uno): flash",
+   "metric": "bytes of flash",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C on avr-libc (avr-gcc 7.3.0, -Os)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello: one line on the console; clanker -Os",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 257,
+       "shown": "257",
+       "quote": "| hello: one line on the console | 252, 26 | 257, 25 | 249, 25 | 3 bytes smaller (at `-Os`: 5 bytes larger) |"
+      },
+      "c": {
+       "v": 252,
+       "shown": "252",
+       "quote": "| hello: one line on the console | 252, 26 | 257, 25 | 249, 25 | 3 bytes smaller (at `-Os`: 5 bytes larger) |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": "The -Os column is the rerun of 2026-12-13, after [Small] and the print sweep."
+    },
+    {
+     "label": "hello: one line on the console; clanker -Oz",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 249,
+       "shown": "249",
+       "quote": "| hello: one line on the console | 252, 26 | 257, 25 | 249, 25 | 3 bytes smaller (at `-Os`: 5 bytes larger) |"
+      },
+      "c": {
+       "v": 252,
+       "shown": "252",
+       "quote": "| hello: one line on the console | 252, 26 | 257, 25 | 249, 25 | 3 bytes smaller (at `-Os`: 5 bytes larger) |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "blink: a pin every millisecond; clanker -Os",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 182,
+       "shown": "182",
+       "quote": "| blink: a pin every millisecond | 196, 0 | 182, 0 | 182, 0 | 14 bytes smaller (7%) |"
+      },
+      "c": {
+       "v": 196,
+       "shown": "196",
+       "quote": "| blink: a pin every millisecond | 196, 0 | 182, 0 | 182, 0 | 14 bytes smaller (7%) |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": "The -Os column is the rerun of 2026-12-13, after [Small] and the print sweep."
+    },
+    {
+     "label": "blink: a pin every millisecond; clanker -Oz",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 182,
+       "shown": "182",
+       "quote": "| blink: a pin every millisecond | 196, 0 | 182, 0 | 182, 0 | 14 bytes smaller (7%) |"
+      },
+      "c": {
+       "v": 196,
+       "shown": "196",
+       "quote": "| blink: a pin every millisecond | 196, 0 | 182, 0 | 182, 0 | 14 bytes smaller (7%) |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "pins: outputs, an input with a pull, waits; clanker -Os",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 347,
+       "shown": "347",
+       "quote": "| pins: outputs, an input with a pull, waits | 350, 22 | 347, 17 | 349, 17 | 1 byte smaller |"
+      },
+      "c": {
+       "v": 350,
+       "shown": "350",
+       "quote": "| pins: outputs, an input with a pull, waits | 350, 22 | 347, 17 | 349, 17 | 1 byte smaller |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": "The -Os column is the rerun of 2026-12-13, after [Small] and the print sweep."
+    },
+    {
+     "label": "pins: outputs, an input with a pull, waits; clanker -Oz",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 349,
+       "shown": "349",
+       "quote": "| pins: outputs, an input with a pull, waits | 350, 22 | 347, 17 | 349, 17 | 1 byte smaller |"
+      },
+      "c": {
+       "v": 350,
+       "shown": "350",
+       "quote": "| pins: outputs, an input with a pull, waits | 350, 22 | 347, 17 | 349, 17 | 1 byte smaller |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "ticks: a timer interrupt, a count printed; clanker -Os",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 952,
+       "shown": "952",
+       "quote": "| ticks: a timer interrupt, a count printed | 670, 26 | 952, 60 | 964, 60 | **44% larger** |"
+      },
+      "c": {
+       "v": 670,
+       "shown": "670",
+       "quote": "| ticks: a timer interrupt, a count printed | 670, 26 | 952, 60 | 964, 60 | **44% larger** |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261215-sizes.txt",
+     "as_of": "2026-12-15",
+     "note": "As built on 2026-12-15: 10 bytes more than on the 13th, since the program's last read of the handler's count went into an atomic block."
+    },
+    {
+     "label": "ticks: a timer interrupt, a count printed; clanker -Oz",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 964,
+       "shown": "964",
+       "quote": "| ticks: a timer interrupt, a count printed | 670, 26 | 952, 60 | 964, 60 | **44% larger** |"
+      },
+      "c": {
+       "v": 670,
+       "shown": "670",
+       "quote": "| ticks: a timer interrupt, a count printed | 670, 26 | 952, 60 | 964, 60 | **44% larger** |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261215-sizes.txt",
+     "as_of": "2026-12-15",
+     "note": "As built on 2026-12-15: 10 bytes more than on the 13th, since the program's last read of the handler's count went into an atomic block."
+    },
+    {
+     "label": "arith: 32- and 64-bit multiply and divide, printed; clanker -Os",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4038,
+       "shown": "4,038",
+       "quote": "| arith: 32- and 64-bit multiply and divide, printed | 3,782, 98 | 4,038, 128 | 4,012, 128 | **6% larger** |"
+      },
+      "c": {
+       "v": 3782,
+       "shown": "3,782",
+       "quote": "| arith: 32- and 64-bit multiply and divide, printed | 3,782, 98 | 4,038, 128 | 4,012, 128 | **6% larger** |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": "The -Os column is the rerun of 2026-12-13, after [Small] and the print sweep."
+    },
+    {
+     "label": "arith: 32- and 64-bit multiply and divide, printed; clanker -Oz",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4012,
+       "shown": "4,012",
+       "quote": "| arith: 32- and 64-bit multiply and divide, printed | 3,782, 98 | 4,038, 128 | 4,012, 128 | **6% larger** |"
+      },
+      "c": {
+       "v": 3782,
+       "shown": "3,782",
+       "quote": "| arith: 32- and 64-bit multiply and divide, printed | 3,782, 98 | 4,038, 128 | 4,012, 128 | **6% larger** |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    }
+   ],
+   "caveat": "C is avr-gcc 7.3.0 on avr-libc at -Os; both sides are checked in the simavr emulator and must print the same and move the pins at the same times. clanker's side also runs on an Arduino Uno R3; Arduino sketches were not measured."
+  },
+  {
+   "id": "atmega328p-ram",
+   "title": "ATmega328P (Arduino Uno): RAM before the stack",
+   "metric": "bytes of RAM before the stack",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C on avr-libc (avr-gcc 7.3.0, -Os)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello: one line on the console; clanker -Os",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 25,
+       "shown": "25",
+       "quote": "| hello: one line on the console | 252, 26 | 257, 25 | 249, 25 | 3 bytes smaller (at `-Os`: 5 bytes larger) |"
+      },
+      "c": {
+       "v": 26,
+       "shown": "26",
+       "quote": "| hello: one line on the console | 252, 26 | 257, 25 | 249, 25 | 3 bytes smaller (at `-Os`: 5 bytes larger) |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": "The -Os column is the rerun of 2026-12-13, after [Small] and the print sweep."
+    },
+    {
+     "label": "hello: one line on the console; clanker -Oz",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 25,
+       "shown": "25",
+       "quote": "| hello: one line on the console | 252, 26 | 257, 25 | 249, 25 | 3 bytes smaller (at `-Os`: 5 bytes larger) |"
+      },
+      "c": {
+       "v": 26,
+       "shown": "26",
+       "quote": "| hello: one line on the console | 252, 26 | 257, 25 | 249, 25 | 3 bytes smaller (at `-Os`: 5 bytes larger) |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "blink: a pin every millisecond; clanker -Os",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 0,
+       "shown": "0",
+       "quote": "| blink: a pin every millisecond | 196, 0 | 182, 0 | 182, 0 | 14 bytes smaller (7%) |"
+      },
+      "c": {
+       "v": 0,
+       "shown": "0",
+       "quote": "| blink: a pin every millisecond | 196, 0 | 182, 0 | 182, 0 | 14 bytes smaller (7%) |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": "The -Os column is the rerun of 2026-12-13, after [Small] and the print sweep."
+    },
+    {
+     "label": "blink: a pin every millisecond; clanker -Oz",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 0,
+       "shown": "0",
+       "quote": "| blink: a pin every millisecond | 196, 0 | 182, 0 | 182, 0 | 14 bytes smaller (7%) |"
+      },
+      "c": {
+       "v": 0,
+       "shown": "0",
+       "quote": "| blink: a pin every millisecond | 196, 0 | 182, 0 | 182, 0 | 14 bytes smaller (7%) |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "pins: outputs, an input with a pull, waits; clanker -Os",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 17,
+       "shown": "17",
+       "quote": "| pins: outputs, an input with a pull, waits | 350, 22 | 347, 17 | 349, 17 | 1 byte smaller |"
+      },
+      "c": {
+       "v": 22,
+       "shown": "22",
+       "quote": "| pins: outputs, an input with a pull, waits | 350, 22 | 347, 17 | 349, 17 | 1 byte smaller |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": "The -Os column is the rerun of 2026-12-13, after [Small] and the print sweep."
+    },
+    {
+     "label": "pins: outputs, an input with a pull, waits; clanker -Oz",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 17,
+       "shown": "17",
+       "quote": "| pins: outputs, an input with a pull, waits | 350, 22 | 347, 17 | 349, 17 | 1 byte smaller |"
+      },
+      "c": {
+       "v": 22,
+       "shown": "22",
+       "quote": "| pins: outputs, an input with a pull, waits | 350, 22 | 347, 17 | 349, 17 | 1 byte smaller |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "ticks: a timer interrupt, a count printed; clanker -Os",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 60,
+       "shown": "60",
+       "quote": "| ticks: a timer interrupt, a count printed | 670, 26 | 952, 60 | 964, 60 | **44% larger** |"
+      },
+      "c": {
+       "v": 26,
+       "shown": "26",
+       "quote": "| ticks: a timer interrupt, a count printed | 670, 26 | 952, 60 | 964, 60 | **44% larger** |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261215-sizes.txt",
+     "as_of": "2026-12-15",
+     "note": "As built on 2026-12-15: 10 bytes more than on the 13th, since the program's last read of the handler's count went into an atomic block."
+    },
+    {
+     "label": "ticks: a timer interrupt, a count printed; clanker -Oz",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 60,
+       "shown": "60",
+       "quote": "| ticks: a timer interrupt, a count printed | 670, 26 | 952, 60 | 964, 60 | **44% larger** |"
+      },
+      "c": {
+       "v": 26,
+       "shown": "26",
+       "quote": "| ticks: a timer interrupt, a count printed | 670, 26 | 952, 60 | 964, 60 | **44% larger** |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261215-sizes.txt",
+     "as_of": "2026-12-15",
+     "note": "As built on 2026-12-15: 10 bytes more than on the 13th, since the program's last read of the handler's count went into an atomic block."
+    },
+    {
+     "label": "arith: 32- and 64-bit multiply and divide, printed; clanker -Os",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 128,
+       "shown": "128",
+       "quote": "| arith: 32- and 64-bit multiply and divide, printed | 3,782, 98 | 4,038, 128 | 4,012, 128 | **6% larger** |"
+      },
+      "c": {
+       "v": 98,
+       "shown": "98",
+       "quote": "| arith: 32- and 64-bit multiply and divide, printed | 3,782, 98 | 4,038, 128 | 4,012, 128 | **6% larger** |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": "The -Os column is the rerun of 2026-12-13, after [Small] and the print sweep."
+    },
+    {
+     "label": "arith: 32- and 64-bit multiply and divide, printed; clanker -Oz",
+     "board": "atmega328p",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 128,
+       "shown": "128",
+       "quote": "| arith: 32- and 64-bit multiply and divide, printed | 3,782, 98 | 4,038, 128 | 4,012, 128 | **6% larger** |"
+      },
+      "c": {
+       "v": 98,
+       "shown": "98",
+       "quote": "| arith: 32- and 64-bit multiply and divide, printed | 3,782, 98 | 4,038, 128 | 4,012, 128 | **6% larger** |"
+      }
+     },
+     "source": "bench/atmega328p/README.md",
+     "run": "bench/atmega328p/results/20261213-rerun2-sizes.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    }
+   ],
+   "caveat": "C is avr-gcc 7.3.0 on avr-libc at -Os; both sides are checked in the simavr emulator and must print the same and move the pins at the same times. clanker's side also runs on an Arduino Uno R3; Arduino sketches were not measured."
+  },
+  {
+   "id": "atmega32u4-flash",
+   "title": "ATmega32U4 (Arduino Leonardo): flash",
+   "metric": "bytes of flash",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "arduino",
+     "name": "Arduino sketch (Arduino core, -Os)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "USB console hello, clanker -O2",
+     "board": "atmega32u4",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 2715,
+       "shown": "2,715",
+       "quote": "| clanker `-O2` | 2,715 | 175 |"
+      },
+      "arduino": {
+       "v": 3604,
+       "shown": "3,604",
+       "quote": "| Arduino sketch (the Arduino core, `-Os`, whole-program optimisation) | 3,604 | 175 |"
+      }
+     },
+     "source": "bench/atmega32u4/README.md",
+     "run": "bench/atmega32u4/results/20261213-leonardo.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "USB console hello, clanker -Os",
+     "board": "atmega32u4",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 1997,
+       "shown": "1,997",
+       "quote": "| clanker `-Os` | **1,997** | 175 |"
+      },
+      "arduino": {
+       "v": 3604,
+       "shown": "3,604",
+       "quote": "| Arduino sketch (the Arduino core, `-Os`, whole-program optimisation) | 3,604 | 175 |"
+      }
+     },
+     "source": "bench/atmega32u4/README.md",
+     "run": "bench/atmega32u4/results/20261213-leonardo.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "USB console hello, clanker -Oz",
+     "board": "atmega32u4",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 1883,
+       "shown": "1,883",
+       "quote": "| clanker `-Oz` | **1,883** | 175 |"
+      },
+      "arduino": {
+       "v": 3604,
+       "shown": "3,604",
+       "quote": "| Arduino sketch (the Arduino core, `-Os`, whole-program optimisation) | 3,604 | 175 |"
+      }
+     },
+     "source": "bench/atmega32u4/README.md",
+     "run": "bench/atmega32u4/results/20261213-leonardo.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    }
+   ],
+   "caveat": "One program, a USB serial console that says hello, on an Arduino Leonardo; both were loaded and said the same. The Arduino core carries more (a millisecond timer, the device's name, room for more USB functions), and clanker's console reads nothing yet. LUFA was not measured."
+  },
+  {
+   "id": "atmega32u4-ram",
+   "title": "ATmega32U4 (Arduino Leonardo): RAM",
+   "metric": "bytes of RAM",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "arduino",
+     "name": "Arduino sketch (Arduino core, -Os)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "USB console hello, clanker -O2",
+     "board": "atmega32u4",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 175,
+       "shown": "175",
+       "quote": "| clanker `-O2` | 2,715 | 175 |"
+      },
+      "arduino": {
+       "v": 175,
+       "shown": "175",
+       "quote": "| Arduino sketch (the Arduino core, `-Os`, whole-program optimisation) | 3,604 | 175 |"
+      }
+     },
+     "source": "bench/atmega32u4/README.md",
+     "run": "bench/atmega32u4/results/20261213-leonardo.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "USB console hello, clanker -Os",
+     "board": "atmega32u4",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 175,
+       "shown": "175",
+       "quote": "| clanker `-Os` | **1,997** | 175 |"
+      },
+      "arduino": {
+       "v": 175,
+       "shown": "175",
+       "quote": "| Arduino sketch (the Arduino core, `-Os`, whole-program optimisation) | 3,604 | 175 |"
+      }
+     },
+     "source": "bench/atmega32u4/README.md",
+     "run": "bench/atmega32u4/results/20261213-leonardo.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "USB console hello, clanker -Oz",
+     "board": "atmega32u4",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 175,
+       "shown": "175",
+       "quote": "| clanker `-Oz` | **1,883** | 175 |"
+      },
+      "arduino": {
+       "v": 175,
+       "shown": "175",
+       "quote": "| Arduino sketch (the Arduino core, `-Os`, whole-program optimisation) | 3,604 | 175 |"
+      }
+     },
+     "source": "bench/atmega32u4/README.md",
+     "run": "bench/atmega32u4/results/20261213-leonardo.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    }
+   ],
+   "caveat": "One program, a USB serial console that says hello, on an Arduino Leonardo; both were loaded and said the same. The Arduino core carries more (a millisecond timer, the device's name, room for more USB functions), and clanker's console reads nothing yet. LUFA was not measured."
+  },
+  {
+   "id": "ch32v003-flash",
+   "title": "CH32V003: flash",
+   "metric": "bytes of flash",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C on ch32fun (GCC 15.2.0, -Os -flto)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello: one line on the console; clanker -Os",
+     "board": "ch32v003",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 646,
+       "shown": "646",
+       "quote": "| hello: one line on the console | 736 | 646 | 608 | 17% smaller |"
+      },
+      "c": {
+       "v": 736,
+       "shown": "736",
+       "quote": "| hello: one line on the console | 736 | 646 | 608 | 17% smaller |"
+      }
+     },
+     "source": "bench/ch32v003/README.md",
+     "run": "bench/ch32v003/results/20261213-model-sizes-rerun2.txt",
+     "as_of": "2026-12-13",
+     "note": "The -Os column is the rerun of 2026-12-13, after [Small] and the print sweep."
+    },
+    {
+     "label": "hello: one line on the console; clanker -Oz",
+     "board": "ch32v003",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 608,
+       "shown": "608",
+       "quote": "| hello: one line on the console | 736 | 646 | 608 | 17% smaller |"
+      },
+      "c": {
+       "v": 736,
+       "shown": "736",
+       "quote": "| hello: one line on the console | 736 | 646 | 608 | 17% smaller |"
+      }
+     },
+     "source": "bench/ch32v003/README.md",
+     "run": "bench/ch32v003/results/20261213-model-sizes-rerun2.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "blink: a pin every millisecond; clanker -Os",
+     "board": "ch32v003",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 656,
+       "shown": "656",
+       "quote": "| blink: a pin every millisecond | 652 | 656 | 628 | 4% smaller (at `-Os`: 4 bytes larger) |"
+      },
+      "c": {
+       "v": 652,
+       "shown": "652",
+       "quote": "| blink: a pin every millisecond | 652 | 656 | 628 | 4% smaller (at `-Os`: 4 bytes larger) |"
+      }
+     },
+     "source": "bench/ch32v003/README.md",
+     "run": "bench/ch32v003/results/20261213-model-sizes-rerun2.txt",
+     "as_of": "2026-12-13",
+     "note": "The -Os column is the rerun of 2026-12-13, after [Small] and the print sweep."
+    },
+    {
+     "label": "blink: a pin every millisecond; clanker -Oz",
+     "board": "ch32v003",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 628,
+       "shown": "628",
+       "quote": "| blink: a pin every millisecond | 652 | 656 | 628 | 4% smaller (at `-Os`: 4 bytes larger) |"
+      },
+      "c": {
+       "v": 652,
+       "shown": "652",
+       "quote": "| blink: a pin every millisecond | 652 | 656 | 628 | 4% smaller (at `-Os`: 4 bytes larger) |"
+      }
+     },
+     "source": "bench/ch32v003/README.md",
+     "run": "bench/ch32v003/results/20261213-model-sizes-rerun2.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "pins: outputs, an input with a pull, waits; clanker -Os",
+     "board": "ch32v003",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 887,
+       "shown": "887",
+       "quote": "| pins: outputs, an input with a pull, waits | 924 | 887 | 849 | 8% smaller |"
+      },
+      "c": {
+       "v": 924,
+       "shown": "924",
+       "quote": "| pins: outputs, an input with a pull, waits | 924 | 887 | 849 | 8% smaller |"
+      }
+     },
+     "source": "bench/ch32v003/README.md",
+     "run": "bench/ch32v003/results/20261213-model-sizes-rerun2.txt",
+     "as_of": "2026-12-13",
+     "note": "The -Os column is the rerun of 2026-12-13, after [Small] and the print sweep."
+    },
+    {
+     "label": "pins: outputs, an input with a pull, waits; clanker -Oz",
+     "board": "ch32v003",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 849,
+       "shown": "849",
+       "quote": "| pins: outputs, an input with a pull, waits | 924 | 887 | 849 | 8% smaller |"
+      },
+      "c": {
+       "v": 924,
+       "shown": "924",
+       "quote": "| pins: outputs, an input with a pull, waits | 924 | 887 | 849 | 8% smaller |"
+      }
+     },
+     "source": "bench/ch32v003/README.md",
+     "run": "bench/ch32v003/results/20261213-model-sizes-rerun2.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "ticks: a timer interrupt, a count printed; clanker -Os",
+     "board": "ch32v003",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 1120,
+       "shown": "1,120",
+       "quote": "| ticks: a timer interrupt, a count printed | 1,772 | 1,120 | 1,056 | 40% smaller |"
+      },
+      "c": {
+       "v": 1772,
+       "shown": "1,772",
+       "quote": "| ticks: a timer interrupt, a count printed | 1,772 | 1,120 | 1,056 | 40% smaller |"
+      }
+     },
+     "source": "bench/ch32v003/README.md",
+     "run": "bench/ch32v003/results/20261213-model-sizes-rerun2.txt",
+     "as_of": "2026-12-13",
+     "note": "The -Os column is the rerun of 2026-12-13, after [Small] and the print sweep."
+    },
+    {
+     "label": "ticks: a timer interrupt, a count printed; clanker -Oz",
+     "board": "ch32v003",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 1056,
+       "shown": "1,056",
+       "quote": "| ticks: a timer interrupt, a count printed | 1,772 | 1,120 | 1,056 | 40% smaller |"
+      },
+      "c": {
+       "v": 1772,
+       "shown": "1,772",
+       "quote": "| ticks: a timer interrupt, a count printed | 1,772 | 1,120 | 1,056 | 40% smaller |"
+      }
+     },
+     "source": "bench/ch32v003/README.md",
+     "run": "bench/ch32v003/results/20261213-model-sizes-rerun2.txt",
+     "as_of": "2026-12-13",
+     "note": ""
+    },
+    {
+     "label": "arith: 32- and 64-bit multiply and divide, printed; clanker -Os",
+     "board": "ch32v003",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3598,
+       "shown": "3,598",
+       "quote": "| arith: 32- and 64-bit multiply and divide, printed | 7,160 | 3,598 | 3,480 | 51% smaller |"
+      },
+      "c": {
+       "v": 7160,
+       "shown": "7,160",
+       "quote": "| arith: 32- and 64-bit multiply and divide, printed | 7,160 | 3,598 | 3,480 | 51% smaller |"
+      }
+     },
+     "source": "bench/ch32v003/README.md",
+     "run": "bench/ch32v003/results/20261215-model-sizes.txt",
+     "as_of": "2026-12-15",
+     "note": "As built on 2026-12-15: 2 bytes smaller than on the 13th."
+    },
+    {
+     "label": "arith: 32- and 64-bit multiply and divide, printed; clanker -Oz",
+     "board": "ch32v003",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3480,
+       "shown": "3,480",
+       "quote": "| arith: 32- and 64-bit multiply and divide, printed | 7,160 | 3,598 | 3,480 | 51% smaller |"
+      },
+      "c": {
+       "v": 7160,
+       "shown": "7,160",
+       "quote": "| arith: 32- and 64-bit multiply and divide, printed | 7,160 | 3,598 | 3,480 | 51% smaller |"
+      }
+     },
+     "source": "bench/ch32v003/README.md",
+     "run": "bench/ch32v003/results/20261215-model-sizes.txt",
+     "as_of": "2026-12-15",
+     "note": "As built on 2026-12-15: 2 bytes smaller than on the 13th."
+    }
+   ],
+   "caveat": "Nothing here has run on a chip: both sides run on a software model of the CH32V003 written for this project, which must print the same and move the pins at the same times; sizes don't depend on the model."
+  },
+  {
+   "id": "rp2040-flash",
+   "title": "RP2040: flash",
+   "metric": "bytes of flash",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C on the Pico SDK (GCC 14.2.1, -Os)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello: one line on the console; clanker -Os",
+     "board": "rp2040",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 2708,
+       "shown": "2,708",
+       "quote": "| hello: one line on the console | 16,052, 2,296 | 2,708, 2,204 | 3,068, 2,536 |"
+      },
+      "c": {
+       "v": 16052,
+       "shown": "16,052",
+       "quote": "| hello: one line on the console | 16,052, 2,296 | 2,708, 2,204 | 3,068, 2,536 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "hello: one line on the console; clanker -O2",
+     "board": "rp2040",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3068,
+       "shown": "3,068",
+       "quote": "| hello: one line on the console | 16,052, 2,296 | 2,708, 2,204 | 3,068, 2,536 |"
+      },
+      "c": {
+       "v": 16052,
+       "shown": "16,052",
+       "quote": "| hello: one line on the console | 16,052, 2,296 | 2,708, 2,204 | 3,068, 2,536 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "pins: an output, an input with its pulls, waits; clanker -Os",
+     "board": "rp2040",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3116,
+       "shown": "3,116",
+       "quote": "| pins: an output, an input with its pulls, waits | 16,612, 2,296 | 3,116, 2,612 | 3,572, 3,040 |"
+      },
+      "c": {
+       "v": 16612,
+       "shown": "16,612",
+       "quote": "| pins: an output, an input with its pulls, waits | 16,612, 2,296 | 3,116, 2,612 | 3,572, 3,040 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "pins: an output, an input with its pulls, waits; clanker -O2",
+     "board": "rp2040",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3572,
+       "shown": "3,572",
+       "quote": "| pins: an output, an input with its pulls, waits | 16,612, 2,296 | 3,116, 2,612 | 3,572, 3,040 |"
+      },
+      "c": {
+       "v": 16612,
+       "shown": "16,612",
+       "quote": "| pins: an output, an input with its pulls, waits | 16,612, 2,296 | 3,116, 2,612 | 3,572, 3,040 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the timer's alarm, a count printed; clanker -Os",
+     "board": "rp2040",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3012,
+       "shown": "3,012",
+       "quote": "| ticks: the timer's alarm, a count printed | 18,268, 2,448 | 3,012, 2,524 | 3,408, 2,892 |"
+      },
+      "c": {
+       "v": 18268,
+       "shown": "18,268",
+       "quote": "| ticks: the timer's alarm, a count printed | 18,268, 2,448 | 3,012, 2,524 | 3,408, 2,892 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the timer's alarm, a count printed; clanker -O2",
+     "board": "rp2040",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3408,
+       "shown": "3,408",
+       "quote": "| ticks: the timer's alarm, a count printed | 18,268, 2,448 | 3,012, 2,524 | 3,408, 2,892 |"
+      },
+      "c": {
+       "v": 18268,
+       "shown": "18,268",
+       "quote": "| ticks: the timer's alarm, a count printed | 18,268, 2,448 | 3,012, 2,524 | 3,408, 2,892 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, 500 alarms, the clock's speed; clanker -Os",
+     "board": "rp2040",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3092,
+       "shown": "3,092",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 18,652, 2,444 | 3,092, 2,600 | 3,532, 3,012 |"
+      },
+      "c": {
+       "v": 18652,
+       "shown": "18,652",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 18,652, 2,444 | 3,092, 2,600 | 3,532, 3,012 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, 500 alarms, the clock's speed; clanker -O2",
+     "board": "rp2040",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3532,
+       "shown": "3,532",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 18,652, 2,444 | 3,092, 2,600 | 3,532, 3,012 |"
+      },
+      "c": {
+       "v": 18652,
+       "shown": "18,652",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 18,652, 2,444 | 3,092, 2,600 | 3,532, 3,012 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "arith: divides, 64-bit sums, floats, printed; clanker -Os",
+     "board": "rp2040",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5980,
+       "shown": "5,980",
+       "quote": "| arith: divides, 64-bit sums, floats, printed | 17,132, 2,376 | 5,980, 5,476 | 7,476, 6,944 |"
+      },
+      "c": {
+       "v": 17132,
+       "shown": "17,132",
+       "quote": "| arith: divides, 64-bit sums, floats, printed | 17,132, 2,376 | 5,980, 5,476 | 7,476, 6,944 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "arith: divides, 64-bit sums, floats, printed; clanker -O2",
+     "board": "rp2040",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 7476,
+       "shown": "7,476",
+       "quote": "| arith: divides, 64-bit sums, floats, printed | 17,132, 2,376 | 5,980, 5,476 | 7,476, 6,944 |"
+      },
+      "c": {
+       "v": 17132,
+       "shown": "17,132",
+       "quote": "| arith: divides, 64-bit sums, floats, printed | 17,132, 2,376 | 5,980, 5,476 | 7,476, 6,944 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    }
+   ],
+   "caveat": "C is the Pico SDK as PlatformIO builds it, with its defaults: its printf stays linked though the programs call none of it. The C programs were built and sized, not run. clanker's firmware runs from RAM on this chip, so its code is in both its flash and its RAM figures."
+  },
+  {
+   "id": "rp2040-ram",
+   "title": "RP2040: RAM before the stack",
+   "metric": "bytes of RAM",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C on the Pico SDK (GCC 14.2.1, -Os)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello: one line on the console; clanker -Os",
+     "board": "rp2040",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 2204,
+       "shown": "2,204",
+       "quote": "| hello: one line on the console | 16,052, 2,296 | 2,708, 2,204 | 3,068, 2,536 |"
+      },
+      "c": {
+       "v": 2296,
+       "shown": "2,296",
+       "quote": "| hello: one line on the console | 16,052, 2,296 | 2,708, 2,204 | 3,068, 2,536 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "hello: one line on the console; clanker -O2",
+     "board": "rp2040",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 2536,
+       "shown": "2,536",
+       "quote": "| hello: one line on the console | 16,052, 2,296 | 2,708, 2,204 | 3,068, 2,536 |"
+      },
+      "c": {
+       "v": 2296,
+       "shown": "2,296",
+       "quote": "| hello: one line on the console | 16,052, 2,296 | 2,708, 2,204 | 3,068, 2,536 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "pins: an output, an input with its pulls, waits; clanker -Os",
+     "board": "rp2040",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 2612,
+       "shown": "2,612",
+       "quote": "| pins: an output, an input with its pulls, waits | 16,612, 2,296 | 3,116, 2,612 | 3,572, 3,040 |"
+      },
+      "c": {
+       "v": 2296,
+       "shown": "2,296",
+       "quote": "| pins: an output, an input with its pulls, waits | 16,612, 2,296 | 3,116, 2,612 | 3,572, 3,040 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "pins: an output, an input with its pulls, waits; clanker -O2",
+     "board": "rp2040",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3040,
+       "shown": "3,040",
+       "quote": "| pins: an output, an input with its pulls, waits | 16,612, 2,296 | 3,116, 2,612 | 3,572, 3,040 |"
+      },
+      "c": {
+       "v": 2296,
+       "shown": "2,296",
+       "quote": "| pins: an output, an input with its pulls, waits | 16,612, 2,296 | 3,116, 2,612 | 3,572, 3,040 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the timer's alarm, a count printed; clanker -Os",
+     "board": "rp2040",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 2524,
+       "shown": "2,524",
+       "quote": "| ticks: the timer's alarm, a count printed | 18,268, 2,448 | 3,012, 2,524 | 3,408, 2,892 |"
+      },
+      "c": {
+       "v": 2448,
+       "shown": "2,448",
+       "quote": "| ticks: the timer's alarm, a count printed | 18,268, 2,448 | 3,012, 2,524 | 3,408, 2,892 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the timer's alarm, a count printed; clanker -O2",
+     "board": "rp2040",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 2892,
+       "shown": "2,892",
+       "quote": "| ticks: the timer's alarm, a count printed | 18,268, 2,448 | 3,012, 2,524 | 3,408, 2,892 |"
+      },
+      "c": {
+       "v": 2448,
+       "shown": "2,448",
+       "quote": "| ticks: the timer's alarm, a count printed | 18,268, 2,448 | 3,012, 2,524 | 3,408, 2,892 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, 500 alarms, the clock's speed; clanker -Os",
+     "board": "rp2040",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 2600,
+       "shown": "2,600",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 18,652, 2,444 | 3,092, 2,600 | 3,532, 3,012 |"
+      },
+      "c": {
+       "v": 2444,
+       "shown": "2,444",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 18,652, 2,444 | 3,092, 2,600 | 3,532, 3,012 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, 500 alarms, the clock's speed; clanker -O2",
+     "board": "rp2040",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3012,
+       "shown": "3,012",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 18,652, 2,444 | 3,092, 2,600 | 3,532, 3,012 |"
+      },
+      "c": {
+       "v": 2444,
+       "shown": "2,444",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 18,652, 2,444 | 3,092, 2,600 | 3,532, 3,012 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "arith: divides, 64-bit sums, floats, printed; clanker -Os",
+     "board": "rp2040",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5476,
+       "shown": "5,476",
+       "quote": "| arith: divides, 64-bit sums, floats, printed | 17,132, 2,376 | 5,980, 5,476 | 7,476, 6,944 |"
+      },
+      "c": {
+       "v": 2376,
+       "shown": "2,376",
+       "quote": "| arith: divides, 64-bit sums, floats, printed | 17,132, 2,376 | 5,980, 5,476 | 7,476, 6,944 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "arith: divides, 64-bit sums, floats, printed; clanker -O2",
+     "board": "rp2040",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 6944,
+       "shown": "6,944",
+       "quote": "| arith: divides, 64-bit sums, floats, printed | 17,132, 2,376 | 5,980, 5,476 | 7,476, 6,944 |"
+      },
+      "c": {
+       "v": 2376,
+       "shown": "2,376",
+       "quote": "| arith: divides, 64-bit sums, floats, printed | 17,132, 2,376 | 5,980, 5,476 | 7,476, 6,944 |"
+      }
+     },
+     "source": "bench/rp2040/README.md",
+     "run": "bench/rp2040/results/20261215T011817Z-rp2040-sizes-single.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    }
+   ],
+   "caveat": "C is the Pico SDK as PlatformIO builds it, with its defaults: its printf stays linked though the programs call none of it. The C programs were built and sized, not run. clanker's firmware runs from RAM on this chip, so its code is in both its flash and its RAM figures."
+  },
+  {
+   "id": "esp32-flash",
+   "title": "ESP32: flash",
+   "metric": "bytes of flash",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C on ESP-IDF 6.1.0 (GCC 14.2, -Os)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello: one line on the console; clanker -Os",
+     "board": "esp32",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3164,
+       "shown": "3,164",
+       "quote": "| hello: one line on the console | 153,792, 13,104 | 3,164, 228 | 2,780, 228 |"
+      },
+      "c": {
+       "v": 153792,
+       "shown": "153,792",
+       "quote": "| hello: one line on the console | 153,792, 13,104 | 3,164, 228 | 2,780, 228 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "hello: one line on the console; clanker -O2",
+     "board": "esp32",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 2780,
+       "shown": "2,780",
+       "quote": "| hello: one line on the console | 153,792, 13,104 | 3,164, 228 | 2,780, 228 |"
+      },
+      "c": {
+       "v": 153792,
+       "shown": "153,792",
+       "quote": "| hello: one line on the console | 153,792, 13,104 | 3,164, 228 | 2,780, 228 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "pins: an output, an input with its pulls, waits; clanker -Os",
+     "board": "esp32",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3964,
+       "shown": "3,964",
+       "quote": "| pins: an output, an input with its pulls, waits | 160,016, 13,160 | 3,964, 320 | 3,856, 240 |"
+      },
+      "c": {
+       "v": 160016,
+       "shown": "160,016",
+       "quote": "| pins: an output, an input with its pulls, waits | 160,016, 13,160 | 3,964, 320 | 3,856, 240 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "pins: an output, an input with its pulls, waits; clanker -O2",
+     "board": "esp32",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3856,
+       "shown": "3,856",
+       "quote": "| pins: an output, an input with its pulls, waits | 160,016, 13,160 | 3,964, 320 | 3,856, 240 |"
+      },
+      "c": {
+       "v": 160016,
+       "shown": "160,016",
+       "quote": "| pins: an output, an input with its pulls, waits | 160,016, 13,160 | 3,964, 320 | 3,856, 240 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the alarm every millisecond, a count printed; clanker -Os",
+     "board": "esp32",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3872,
+       "shown": "3,872",
+       "quote": "| ticks: the alarm every millisecond, a count printed | 162,208, 13,280 | 3,872, 252 | 3,740, 252 |"
+      },
+      "c": {
+       "v": 162208,
+       "shown": "162,208",
+       "quote": "| ticks: the alarm every millisecond, a count printed | 162,208, 13,280 | 3,872, 252 | 3,740, 252 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the alarm every millisecond, a count printed; clanker -O2",
+     "board": "esp32",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3740,
+       "shown": "3,740",
+       "quote": "| ticks: the alarm every millisecond, a count printed | 162,208, 13,280 | 3,872, 252 | 3,740, 252 |"
+      },
+      "c": {
+       "v": 162208,
+       "shown": "162,208",
+       "quote": "| ticks: the alarm every millisecond, a count printed | 162,208, 13,280 | 3,872, 252 | 3,740, 252 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, 500 alarms, the clock's speed; clanker -Os",
+     "board": "esp32",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4188,
+       "shown": "4,188",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 162,288, 13,272 | 4,188, 264 | 4,080, 264 |"
+      },
+      "c": {
+       "v": 162288,
+       "shown": "162,288",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 162,288, 13,272 | 4,188, 264 | 4,080, 264 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, 500 alarms, the clock's speed; clanker -O2",
+     "board": "esp32",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 4080,
+       "shown": "4,080",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 162,288, 13,272 | 4,188, 264 | 4,080, 264 |"
+      },
+      "c": {
+       "v": 162288,
+       "shown": "162,288",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 162,288, 13,272 | 4,188, 264 | 4,080, 264 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "tasks: two tasks and a channel; clanker -Os",
+     "board": "esp32",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 5362,
+       "shown": "5,362",
+       "quote": "| tasks: two tasks and a channel | 154,288, 13,104 | 5,362, 4,752 | 5,218, 4,736 |"
+      },
+      "c": {
+       "v": 154288,
+       "shown": "154,288",
+       "quote": "| tasks: two tasks and a channel | 154,288, 13,104 | 5,362, 4,752 | 5,218, 4,736 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "tasks: two tasks and a channel; clanker -O2",
+     "board": "esp32",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 5218,
+       "shown": "5,218",
+       "quote": "| tasks: two tasks and a channel | 154,288, 13,104 | 5,362, 4,752 | 5,218, 4,736 |"
+      },
+      "c": {
+       "v": 154288,
+       "shown": "154,288",
+       "quote": "| tasks: two tasks and a channel | 154,288, 13,104 | 5,362, 4,752 | 5,218, 4,736 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    }
+   ],
+   "caveat": "C's figure is two images, ESP-IDF's second boot stage and the program's, which has FreeRTOS, ESP-IDF's start, its heap, its console and its logs in it. clanker's is one image, which the chip's ROM loads into RAM. The C has no printf."
+  },
+  {
+   "id": "esp32-ram",
+   "title": "ESP32: RAM for data",
+   "metric": "bytes of RAM for static data",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C on ESP-IDF 6.1.0 (GCC 14.2, -Os)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello: one line on the console; clanker -Os",
+     "board": "esp32",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 228,
+       "shown": "228",
+       "quote": "| hello: one line on the console | 153,792, 13,104 | 3,164, 228 | 2,780, 228 |"
+      },
+      "c": {
+       "v": 13104,
+       "shown": "13,104",
+       "quote": "| hello: one line on the console | 153,792, 13,104 | 3,164, 228 | 2,780, 228 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "hello: one line on the console; clanker -O2",
+     "board": "esp32",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 228,
+       "shown": "228",
+       "quote": "| hello: one line on the console | 153,792, 13,104 | 3,164, 228 | 2,780, 228 |"
+      },
+      "c": {
+       "v": 13104,
+       "shown": "13,104",
+       "quote": "| hello: one line on the console | 153,792, 13,104 | 3,164, 228 | 2,780, 228 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "pins: an output, an input with its pulls, waits; clanker -Os",
+     "board": "esp32",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 320,
+       "shown": "320",
+       "quote": "| pins: an output, an input with its pulls, waits | 160,016, 13,160 | 3,964, 320 | 3,856, 240 |"
+      },
+      "c": {
+       "v": 13160,
+       "shown": "13,160",
+       "quote": "| pins: an output, an input with its pulls, waits | 160,016, 13,160 | 3,964, 320 | 3,856, 240 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "pins: an output, an input with its pulls, waits; clanker -O2",
+     "board": "esp32",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 240,
+       "shown": "240",
+       "quote": "| pins: an output, an input with its pulls, waits | 160,016, 13,160 | 3,964, 320 | 3,856, 240 |"
+      },
+      "c": {
+       "v": 13160,
+       "shown": "13,160",
+       "quote": "| pins: an output, an input with its pulls, waits | 160,016, 13,160 | 3,964, 320 | 3,856, 240 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the alarm every millisecond, a count printed; clanker -Os",
+     "board": "esp32",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 252,
+       "shown": "252",
+       "quote": "| ticks: the alarm every millisecond, a count printed | 162,208, 13,280 | 3,872, 252 | 3,740, 252 |"
+      },
+      "c": {
+       "v": 13280,
+       "shown": "13,280",
+       "quote": "| ticks: the alarm every millisecond, a count printed | 162,208, 13,280 | 3,872, 252 | 3,740, 252 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the alarm every millisecond, a count printed; clanker -O2",
+     "board": "esp32",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 252,
+       "shown": "252",
+       "quote": "| ticks: the alarm every millisecond, a count printed | 162,208, 13,280 | 3,872, 252 | 3,740, 252 |"
+      },
+      "c": {
+       "v": 13280,
+       "shown": "13,280",
+       "quote": "| ticks: the alarm every millisecond, a count printed | 162,208, 13,280 | 3,872, 252 | 3,740, 252 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, 500 alarms, the clock's speed; clanker -Os",
+     "board": "esp32",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 264,
+       "shown": "264",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 162,288, 13,272 | 4,188, 264 | 4,080, 264 |"
+      },
+      "c": {
+       "v": 13272,
+       "shown": "13,272",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 162,288, 13,272 | 4,188, 264 | 4,080, 264 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, 500 alarms, the clock's speed; clanker -O2",
+     "board": "esp32",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 264,
+       "shown": "264",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 162,288, 13,272 | 4,188, 264 | 4,080, 264 |"
+      },
+      "c": {
+       "v": 13272,
+       "shown": "13,272",
+       "quote": "| seconds: waits, 500 alarms, the clock's speed | 162,288, 13,272 | 4,188, 264 | 4,080, 264 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "tasks: two tasks and a channel; clanker -Os",
+     "board": "esp32",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4752,
+       "shown": "4,752",
+       "quote": "| tasks: two tasks and a channel | 154,288, 13,104 | 5,362, 4,752 | 5,218, 4,736 |"
+      },
+      "c": {
+       "v": 13104,
+       "shown": "13,104",
+       "quote": "| tasks: two tasks and a channel | 154,288, 13,104 | 5,362, 4,752 | 5,218, 4,736 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "tasks: two tasks and a channel; clanker -O2",
+     "board": "esp32",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 4736,
+       "shown": "4,736",
+       "quote": "| tasks: two tasks and a channel | 154,288, 13,104 | 5,362, 4,752 | 5,218, 4,736 |"
+      },
+      "c": {
+       "v": 13104,
+       "shown": "13,104",
+       "quote": "| tasks: two tasks and a channel | 154,288, 13,104 | 5,362, 4,752 | 5,218, 4,736 |"
+      }
+     },
+     "source": "bench/esp32/README.md",
+     "run": "bench/esp32/results/20261215T030208Z-esp32-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    }
+   ],
+   "caveat": "Static data only: neither side's stacks or heap. clanker's code runs from RAM on this chip and is not counted here (it is the flash figure); most of the C's runs from flash through the cache."
+  },
+  {
+   "id": "nrf52840-flash",
+   "title": "nRF52840: flash",
+   "metric": "bytes of flash",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C with no SDK (GCC 14.2.1, -Os)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello: one line on the console; clanker -Os",
+     "board": "nrf52840",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 2080,
+       "shown": "2,080",
+       "quote": "| hello: one line on the console | 1,108, 4 | 2,080, 12 | 3,114, 12 |"
+      },
+      "c": {
+       "v": 1108,
+       "shown": "1,108",
+       "quote": "| hello: one line on the console | 1,108, 4 | 2,080, 12 | 3,114, 12 |"
+      }
+     },
+     "source": "bench/nrf52840/README.md",
+     "run": "bench/nrf52840/results/20261215T050812Z-nrf52840-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "hello: one line on the console; clanker -O2",
+     "board": "nrf52840",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3114,
+       "shown": "3,114",
+       "quote": "| hello: one line on the console | 1,108, 4 | 2,080, 12 | 3,114, 12 |"
+      },
+      "c": {
+       "v": 1108,
+       "shown": "1,108",
+       "quote": "| hello: one line on the console | 1,108, 4 | 2,080, 12 | 3,114, 12 |"
+      }
+     },
+     "source": "bench/nrf52840/README.md",
+     "run": "bench/nrf52840/results/20261215T050812Z-nrf52840-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the timer's alarm, a count printed; clanker -Os",
+     "board": "nrf52840",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 2332,
+       "shown": "2,332",
+       "quote": "| ticks: the timer's alarm, a count printed | 1,410, 16 | 2,332, 20 | 3,386, 20 |"
+      },
+      "c": {
+       "v": 1410,
+       "shown": "1,410",
+       "quote": "| ticks: the timer's alarm, a count printed | 1,410, 16 | 2,332, 20 | 3,386, 20 |"
+      }
+     },
+     "source": "bench/nrf52840/README.md",
+     "run": "bench/nrf52840/results/20261215T050812Z-nrf52840-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the timer's alarm, a count printed; clanker -O2",
+     "board": "nrf52840",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3386,
+       "shown": "3,386",
+       "quote": "| ticks: the timer's alarm, a count printed | 1,410, 16 | 2,332, 20 | 3,386, 20 |"
+      },
+      "c": {
+       "v": 1410,
+       "shown": "1,410",
+       "quote": "| ticks: the timer's alarm, a count printed | 1,410, 16 | 2,332, 20 | 3,386, 20 |"
+      }
+     },
+     "source": "bench/nrf52840/README.md",
+     "run": "bench/nrf52840/results/20261215T050812Z-nrf52840-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, 500 alarms, 64-bit time, the cycle counter; clanker -Os",
+     "board": "nrf52840",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 2784,
+       "shown": "2,784",
+       "quote": "| seconds: waits, 500 alarms, 64-bit time, the cycle counter | 1,686, 12 | 2,784, 16 | 4,118, 16 |"
+      },
+      "c": {
+       "v": 1686,
+       "shown": "1,686",
+       "quote": "| seconds: waits, 500 alarms, 64-bit time, the cycle counter | 1,686, 12 | 2,784, 16 | 4,118, 16 |"
+      }
+     },
+     "source": "bench/nrf52840/README.md",
+     "run": "bench/nrf52840/results/20261215T050812Z-nrf52840-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, 500 alarms, 64-bit time, the cycle counter; clanker -O2",
+     "board": "nrf52840",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 4118,
+       "shown": "4,118",
+       "quote": "| seconds: waits, 500 alarms, 64-bit time, the cycle counter | 1,686, 12 | 2,784, 16 | 4,118, 16 |"
+      },
+      "c": {
+       "v": 1686,
+       "shown": "1,686",
+       "quote": "| seconds: waits, 500 alarms, 64-bit time, the cycle counter | 1,686, 12 | 2,784, 16 | 4,118, 16 |"
+      }
+     },
+     "source": "bench/nrf52840/README.md",
+     "run": "bench/nrf52840/results/20261215T050812Z-nrf52840-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    }
+   ],
+   "caveat": "The C side is the least C that does the same: GCC with newlib-nano and a start written for this comparison, not Nordic's SDK, which was not on the computer. It has no checks and no report of where a program stopped. The C programs ran on the board and printed what clanker's print."
+  },
+  {
+   "id": "nrf52840-ram",
+   "title": "nRF52840: RAM before the stack",
+   "metric": "bytes of RAM",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C with no SDK (GCC 14.2.1, -Os)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello: one line on the console; clanker -Os",
+     "board": "nrf52840",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 12,
+       "shown": "12",
+       "quote": "| hello: one line on the console | 1,108, 4 | 2,080, 12 | 3,114, 12 |"
+      },
+      "c": {
+       "v": 4,
+       "shown": "4",
+       "quote": "| hello: one line on the console | 1,108, 4 | 2,080, 12 | 3,114, 12 |"
+      }
+     },
+     "source": "bench/nrf52840/README.md",
+     "run": "bench/nrf52840/results/20261215T050812Z-nrf52840-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "hello: one line on the console; clanker -O2",
+     "board": "nrf52840",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 12,
+       "shown": "12",
+       "quote": "| hello: one line on the console | 1,108, 4 | 2,080, 12 | 3,114, 12 |"
+      },
+      "c": {
+       "v": 4,
+       "shown": "4",
+       "quote": "| hello: one line on the console | 1,108, 4 | 2,080, 12 | 3,114, 12 |"
+      }
+     },
+     "source": "bench/nrf52840/README.md",
+     "run": "bench/nrf52840/results/20261215T050812Z-nrf52840-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the timer's alarm, a count printed; clanker -Os",
+     "board": "nrf52840",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 20,
+       "shown": "20",
+       "quote": "| ticks: the timer's alarm, a count printed | 1,410, 16 | 2,332, 20 | 3,386, 20 |"
+      },
+      "c": {
+       "v": 16,
+       "shown": "16",
+       "quote": "| ticks: the timer's alarm, a count printed | 1,410, 16 | 2,332, 20 | 3,386, 20 |"
+      }
+     },
+     "source": "bench/nrf52840/README.md",
+     "run": "bench/nrf52840/results/20261215T050812Z-nrf52840-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the timer's alarm, a count printed; clanker -O2",
+     "board": "nrf52840",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 20,
+       "shown": "20",
+       "quote": "| ticks: the timer's alarm, a count printed | 1,410, 16 | 2,332, 20 | 3,386, 20 |"
+      },
+      "c": {
+       "v": 16,
+       "shown": "16",
+       "quote": "| ticks: the timer's alarm, a count printed | 1,410, 16 | 2,332, 20 | 3,386, 20 |"
+      }
+     },
+     "source": "bench/nrf52840/README.md",
+     "run": "bench/nrf52840/results/20261215T050812Z-nrf52840-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, 500 alarms, 64-bit time, the cycle counter; clanker -Os",
+     "board": "nrf52840",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 16,
+       "shown": "16",
+       "quote": "| seconds: waits, 500 alarms, 64-bit time, the cycle counter | 1,686, 12 | 2,784, 16 | 4,118, 16 |"
+      },
+      "c": {
+       "v": 12,
+       "shown": "12",
+       "quote": "| seconds: waits, 500 alarms, 64-bit time, the cycle counter | 1,686, 12 | 2,784, 16 | 4,118, 16 |"
+      }
+     },
+     "source": "bench/nrf52840/README.md",
+     "run": "bench/nrf52840/results/20261215T050812Z-nrf52840-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, 500 alarms, 64-bit time, the cycle counter; clanker -O2",
+     "board": "nrf52840",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 16,
+       "shown": "16",
+       "quote": "| seconds: waits, 500 alarms, 64-bit time, the cycle counter | 1,686, 12 | 2,784, 16 | 4,118, 16 |"
+      },
+      "c": {
+       "v": 12,
+       "shown": "12",
+       "quote": "| seconds: waits, 500 alarms, 64-bit time, the cycle counter | 1,686, 12 | 2,784, 16 | 4,118, 16 |"
+      }
+     },
+     "source": "bench/nrf52840/README.md",
+     "run": "bench/nrf52840/results/20261215T050812Z-nrf52840-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    }
+   ],
+   "caveat": "The C side is the least C that does the same: GCC with newlib-nano and a start written for this comparison, not Nordic's SDK, which was not on the computer. It has no checks and no report of where a program stopped. The C programs ran on the board and printed what clanker's print."
+  },
+  {
+   "id": "esp32p4-flash",
+   "title": "ESP32-P4: flash",
+   "metric": "bytes of flash",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C on ESP-IDF 6.1.0 (GCC 15.2, -Os)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello: one line on the console; clanker -Os",
+     "board": "esp32p4",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 2704,
+       "shown": "2,704",
+       "quote": "| hello: one line on the console | 165,568 + 24,080, 62,792 | 2,704, 2,632 | 3,024, 2,952 |"
+      },
+      "c": {
+       "v": 165568,
+       "shown": "165,568",
+       "quote": "| hello: one line on the console | 165,568 + 24,080, 62,792 | 2,704, 2,632 | 3,024, 2,952 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "hello: one line on the console; clanker -O2",
+     "board": "esp32p4",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3024,
+       "shown": "3,024",
+       "quote": "| hello: one line on the console | 165,568 + 24,080, 62,792 | 2,704, 2,632 | 3,024, 2,952 |"
+      },
+      "c": {
+       "v": 165568,
+       "shown": "165,568",
+       "quote": "| hello: one line on the console | 165,568 + 24,080, 62,792 | 2,704, 2,632 | 3,024, 2,952 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "pins: an output, an input with its pulls, waits; clanker -Os",
+     "board": "esp32p4",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4176,
+       "shown": "4,176",
+       "quote": "| pins: an output, an input with its pulls, waits | 173,936 + 24,080, 63,224 | 4,176, 4,114 | 4,880, 4,820 |"
+      },
+      "c": {
+       "v": 173936,
+       "shown": "173,936",
+       "quote": "| pins: an output, an input with its pulls, waits | 173,936 + 24,080, 63,224 | 4,176, 4,114 | 4,880, 4,820 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "pins: an output, an input with its pulls, waits; clanker -O2",
+     "board": "esp32p4",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 4880,
+       "shown": "4,880",
+       "quote": "| pins: an output, an input with its pulls, waits | 173,936 + 24,080, 63,224 | 4,176, 4,114 | 4,880, 4,820 |"
+      },
+      "c": {
+       "v": 173936,
+       "shown": "173,936",
+       "quote": "| pins: an output, an input with its pulls, waits | 173,936 + 24,080, 63,224 | 4,176, 4,114 | 4,880, 4,820 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the timer's alarm, a count printed; clanker -Os",
+     "board": "esp32p4",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3344,
+       "shown": "3,344",
+       "quote": "| ticks: the timer's alarm, a count printed | 173,648 + 24,080, 63,240 | 3,344, 3,288 | 3,760, 3,712 |"
+      },
+      "c": {
+       "v": 173648,
+       "shown": "173,648",
+       "quote": "| ticks: the timer's alarm, a count printed | 173,648 + 24,080, 63,240 | 3,344, 3,288 | 3,760, 3,712 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the timer's alarm, a count printed; clanker -O2",
+     "board": "esp32p4",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3760,
+       "shown": "3,760",
+       "quote": "| ticks: the timer's alarm, a count printed | 173,648 + 24,080, 63,240 | 3,344, 3,288 | 3,760, 3,712 |"
+      },
+      "c": {
+       "v": 173648,
+       "shown": "173,648",
+       "quote": "| ticks: the timer's alarm, a count printed | 173,648 + 24,080, 63,240 | 3,344, 3,288 | 3,760, 3,712 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, alarms, the clock's speed; clanker -Os",
+     "board": "esp32p4",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3536,
+       "shown": "3,536",
+       "quote": "| seconds: waits, alarms, the clock's speed | 173,840 + 24,080, 63,208 | 3,536, 3,472 | 4,016, 3,966 |"
+      },
+      "c": {
+       "v": 173840,
+       "shown": "173,840",
+       "quote": "| seconds: waits, alarms, the clock's speed | 173,840 + 24,080, 63,208 | 3,536, 3,472 | 4,016, 3,966 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, alarms, the clock's speed; clanker -O2",
+     "board": "esp32p4",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 4016,
+       "shown": "4,016",
+       "quote": "| seconds: waits, alarms, the clock's speed | 173,840 + 24,080, 63,208 | 3,536, 3,472 | 4,016, 3,966 |"
+      },
+      "c": {
+       "v": 173840,
+       "shown": "173,840",
+       "quote": "| seconds: waits, alarms, the clock's speed | 173,840 + 24,080, 63,208 | 3,536, 3,472 | 4,016, 3,966 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    }
+   ],
+   "caveat": "C's figure is the program's image alone; ESP-IDF's boot stage is 24,080 bytes more. It is ESP-IDF with its defaults (FreeRTOS on both cores, printf, the heap, logging): turning parts off would make it smaller, and was not tried. clanker's image is loaded into RAM by the chip's ROM."
+  },
+  {
+   "id": "esp32p4-ram",
+   "title": "ESP32-P4: RAM before the stack",
+   "metric": "bytes of RAM",
+   "unit": "bytes",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "c",
+     "name": "C on ESP-IDF 6.1.0 (GCC 15.2, -Os)",
+     "kind": "c"
+    }
+   ],
+   "rows": [
+    {
+     "label": "hello: one line on the console; clanker -Os",
+     "board": "esp32p4",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 2632,
+       "shown": "2,632",
+       "quote": "| hello: one line on the console | 165,568 + 24,080, 62,792 | 2,704, 2,632 | 3,024, 2,952 |"
+      },
+      "c": {
+       "v": 62792,
+       "shown": "62,792",
+       "quote": "| hello: one line on the console | 165,568 + 24,080, 62,792 | 2,704, 2,632 | 3,024, 2,952 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "hello: one line on the console; clanker -O2",
+     "board": "esp32p4",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 2952,
+       "shown": "2,952",
+       "quote": "| hello: one line on the console | 165,568 + 24,080, 62,792 | 2,704, 2,632 | 3,024, 2,952 |"
+      },
+      "c": {
+       "v": 62792,
+       "shown": "62,792",
+       "quote": "| hello: one line on the console | 165,568 + 24,080, 62,792 | 2,704, 2,632 | 3,024, 2,952 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "pins: an output, an input with its pulls, waits; clanker -Os",
+     "board": "esp32p4",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 4114,
+       "shown": "4,114",
+       "quote": "| pins: an output, an input with its pulls, waits | 173,936 + 24,080, 63,224 | 4,176, 4,114 | 4,880, 4,820 |"
+      },
+      "c": {
+       "v": 63224,
+       "shown": "63,224",
+       "quote": "| pins: an output, an input with its pulls, waits | 173,936 + 24,080, 63,224 | 4,176, 4,114 | 4,880, 4,820 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "pins: an output, an input with its pulls, waits; clanker -O2",
+     "board": "esp32p4",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 4820,
+       "shown": "4,820",
+       "quote": "| pins: an output, an input with its pulls, waits | 173,936 + 24,080, 63,224 | 4,176, 4,114 | 4,880, 4,820 |"
+      },
+      "c": {
+       "v": 63224,
+       "shown": "63,224",
+       "quote": "| pins: an output, an input with its pulls, waits | 173,936 + 24,080, 63,224 | 4,176, 4,114 | 4,880, 4,820 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the timer's alarm, a count printed; clanker -Os",
+     "board": "esp32p4",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3288,
+       "shown": "3,288",
+       "quote": "| ticks: the timer's alarm, a count printed | 173,648 + 24,080, 63,240 | 3,344, 3,288 | 3,760, 3,712 |"
+      },
+      "c": {
+       "v": 63240,
+       "shown": "63,240",
+       "quote": "| ticks: the timer's alarm, a count printed | 173,648 + 24,080, 63,240 | 3,344, 3,288 | 3,760, 3,712 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "ticks: the timer's alarm, a count printed; clanker -O2",
+     "board": "esp32p4",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3712,
+       "shown": "3,712",
+       "quote": "| ticks: the timer's alarm, a count printed | 173,648 + 24,080, 63,240 | 3,344, 3,288 | 3,760, 3,712 |"
+      },
+      "c": {
+       "v": 63240,
+       "shown": "63,240",
+       "quote": "| ticks: the timer's alarm, a count printed | 173,648 + 24,080, 63,240 | 3,344, 3,288 | 3,760, 3,712 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, alarms, the clock's speed; clanker -Os",
+     "board": "esp32p4",
+     "opt": "size",
+     "values": {
+      "clanker": {
+       "v": 3472,
+       "shown": "3,472",
+       "quote": "| seconds: waits, alarms, the clock's speed | 173,840 + 24,080, 63,208 | 3,536, 3,472 | 4,016, 3,966 |"
+      },
+      "c": {
+       "v": 63208,
+       "shown": "63,208",
+       "quote": "| seconds: waits, alarms, the clock's speed | 173,840 + 24,080, 63,208 | 3,536, 3,472 | 4,016, 3,966 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    },
+    {
+     "label": "seconds: waits, alarms, the clock's speed; clanker -O2",
+     "board": "esp32p4",
+     "opt": "speed",
+     "values": {
+      "clanker": {
+       "v": 3966,
+       "shown": "3,966",
+       "quote": "| seconds: waits, alarms, the clock's speed | 173,840 + 24,080, 63,208 | 3,536, 3,472 | 4,016, 3,966 |"
+      },
+      "c": {
+       "v": 63208,
+       "shown": "63,208",
+       "quote": "| seconds: waits, alarms, the clock's speed | 173,840 + 24,080, 63,208 | 3,536, 3,472 | 4,016, 3,966 |"
+      }
+     },
+     "source": "bench/esp32p4/README.md",
+     "run": "bench/esp32p4/results/20261215T044537Z-esp32p4-sizes.txt",
+     "as_of": "2026-12-14",
+     "note": ""
+    }
+   ],
+   "caveat": "Before the stacks and the heap on both sides. clanker's code runs from RAM on this chip, so it is counted here as well as in flash; most of the C's runs from flash through the cache."
+  }
+ ]
+}

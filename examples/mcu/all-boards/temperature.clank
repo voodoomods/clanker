@@ -1,0 +1,34 @@
+// The chip's own temperature, once a second, with the lowest and highest
+// since it started.
+//
+//     clanker build examples/mcu/all-boards/temperature.clank --chip esp32s3 --elf temperature.elf
+//     clanker build examples/mcu/all-boards/temperature.clank --chip stm32h7 --elf temperature.elf
+//     clanker build examples/mcu/all-boards/temperature.clank --chip rp2350 --elf temperature.elf
+//
+// check: run s3 "chip at"
+//
+// Every chip has a temperature sensor inside, read through its analog
+// converter. AdcTemperature gives tenths of a degree Celsius, as an int:
+// 234 is 23.4 degrees. It is the chip's temperature, a few degrees above
+// the room's once the chip has been running, and the S3's and the Pico's
+// sensors are not calibrated: a degree or several off.
+
+// Tenths of a degree, written as degrees: 234 as 23.4, -5 as -0.5.
+void Main() {
+    int lowest = AdcTemperature();
+    int highest = lowest;
+    while (true) {
+        int t = AdcTemperature();
+        if (t < lowest) lowest = t;
+        if (t > highest) highest = t;
+        // PrintFixed(x, 1) prints tenths with a point: 235 as 23.5, -5 as -0.5.
+        Print("chip at ");
+        PrintFixed(t, 1);
+        Print(" C (lowest ");
+        PrintFixed(lowest, 1);
+        Print(", highest ");
+        PrintFixed(highest, 1);
+        Print(")\n");
+        DelayMs(1000);
+    }
+}

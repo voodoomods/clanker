@@ -1,0 +1,1463 @@
+// Text of more than one line: Paragraph, text to read (wrapped, with light
+// markdown, to select and copy), and TextArea, text of several lines to type.
+//
+// ---- Paragraph ----
+//
+// n bytes of a program's text from `at`, wrapped at spaces to the width of
+// its place; a word longer than a line is cut between characters, and '\n'
+// starts a new line. The markdown language models write, lightly:
+//
+// - a line of ``` starts a fenced block, and another ends it: its lines are
+//   in the Mono font in a sunken well, not wrapped at spaces but cut at the
+//   width, with a "Copy" button in the well's corner that copies the block;
+// - `code` is in Mono on a faint ground, **bold** in the Bold font;
+// - a line that starts with # (to ######) and a space is bold;
+// - a line that starts with "- ", "* ", "+ " or a number and ". " is an item
+//   of a list, its later lines indented as far as its text (two spaces
+//   before the mark: one step further in).
+//
+// Text that is still arriving may stop anywhere: a ** or ` that is not yet
+// closed holds to the end of its line, a block that is not yet closed ends
+// where the text does. What a line looks like depends only on the bytes
+// before it and on its own line, so lines already shown stay as they are
+// while text is added after them.
+//
+// The mouse selects (a press, a drag, a double click for a word; Shift and a
+// press to stretch it), Ctrl+C copies the selection's bytes as they are in
+// the source, markdown and all, and Ctrl+A selects the whole paragraph. A
+// press gives the paragraph the focus, as with any widget, but Tab passes it
+// by: a conversation of many paragraphs would be many stops. One paragraph's
+// selection is kept at a time.
+//
+// ---- Lines, worked out once ----
+//
+// A paragraph's lines (where each begins and ends, its height, its kind) are
+// kept in a store, found by a hash of the text with the width, the size,
+// the scale and the markdown switch: a paragraph that did not change costs
+// a hash of its bytes a pass. The store holds 512 layouts, in sets of 8 by
+// the hash; a new one takes the place in its set used longest ago. Their
+// lines are in a ring of 32768: a new layout writes after the last, and
+// layouts whose lines it writes over are forgotten (worked out again when
+// next asked for). A paragraph that changed starts from its own last layout:
+// the lines whose bytes are the same are taken over, all but the last of
+// them, and only the rest is worked out (text added at the end costs its
+// last lines, not the whole). A layout has at most 8192 lines; the text past
+// them is not shown.
+//
+// Only lines in view are drawn, each line its own item (gui.clank, Drawing
+// only what changed), with a key made of its bytes' hash and its place: a
+// line that is added draws itself and nothing above it.
+//
+// ---- TextArea ----
+//
+// Text of several lines to type, in the program's own array (any length):
+// struct Edit keeps the rest. It grows from one line to `rows` with its
+// text, then scrolls. Keys: arrows (up and down by shown lines), Home/End
+// (the shown line), Ctrl+arrows (words), Ctrl+Home/End (the whole text),
+// Page Up/Down, Shift with any of them to select, Backspace/Delete (Ctrl: a
+// word), Ctrl+A/C/X/V. A paste keeps its line breaks; what does not fit in
+// the array is dropped, whole characters at a time. With `sends`, Enter sets
+// `enter` for that pass and Shift+Enter makes a new line; without, Enter
+// makes a new line. The wheel scrolls it, and a drag past its top or bottom
+// scrolls while it selects.
+
+using GuiIn;
+using Gui;
+
+namespace Gui {
+
+struct Edit {
+    public int length;                  // the bytes of the program's array in use
+    public int caret;                   // where the caret is, a byte
+    public int anchor;                  // the selection's other end (caret == anchor: none)
+    public int scroll;                  // how far the lines are moved up, pixels
+    public bool enter;                  // with sends: Enter was pressed in this pass
+    public bool sends;                  // Enter sends, Shift+Enter is a new line; false: Enter is a new line
+    public byte[128] hint;              // grey text shown while it is empty
+    public int hintLength;
+    public int goal;                    // the library's: the x up and down keep to, sub + 1 (0: none)
+    public bool atEnd;                  // the library's: the caret is at the end of a wrapped line, not the next one's start
+
+    // The hint made s (as much as fits, no character cut in two).
+    public void Hint(in byte[] s) {
+        int n = s.Length < 128 ? s.Length : 128;
+        if (n < s.Length) {
+            while (n > 0 && (s[n] & 0xC0) == 0x80) n--;
+        }
+        for (int i = 0; i < n; i++) hint[i] = s[i];
+        hintLength = n;
+    }
+
+    // No text: the program's array is left as it is, unused.
+    public void Clear() {
+        length = 0;
+        caret = 0;
+        anchor = 0;
+        scroll = 0;
+        goal = 0;
+        atEnd = false;
+    }
+}
+
+// n bytes of text from `at`, wrapped, with light markdown (see the top of
+// paper.clank), in the skin's text colour.
+static void Paragraph(in byte[] text, int at, int n) {
+    ParagraphWith(text, at, n, true, false);
+}
+
+// The same with no markdown: every byte as it is (what someone typed).
+static void ParagraphPlain(in byte[] text, int at, int n) {
+    ParagraphWith(text, at, n, false, false);
+}
+
+// Either, in the colour of less important text (dim).
+static void ParagraphWith(in byte[] text, int at, int n, bool markdown, bool dim) {
+    uint id = IdOf("paragraph");
+    at = Clamp(at, 0, text.Length);
+    n = Clamp(n, 0, text.Length - at);
+    int p = look.textSize;
+    int e = LayoutOf(text, at, n, PlaceWidth(), p, markdown, id);
+    n = laidN;
+    placeBare = true;
+    Place(-1, lyH[e]);
+    int x0 = px0;
+    int y0 = py0;
+    int w = pw;
+    int st = Use(id, px0, py0, pw, ph, true);
+    NoTab(id);
+    if (selId == id) {
+        selA = Clamp(selA, 0, n);
+        selB = Clamp(selB, 0, n);
+    }
+    // the mouse
+    if ((st & Down) != 0) {
+        int b = ParaHit(text, at, n, e, markdown, x0, y0, evX, evY);
+        if (doubled) {
+            selId = id;
+            selA = WordStart(text, at, n, b);
+            selB = WordEnd(text, at, n, b);
+        } else if (ShiftHeld() && selId == id) {
+            selB = b;
+        } else {
+            selId = id;
+            selA = b;
+            selB = b;
+        }
+        again = true;
+    } else if ((st & Held) != 0 && evKind == Win.EvMove && selId == id) {
+        int b = ParaHit(text, at, n, e, markdown, x0, y0, evX, evY);
+        if (b != selB) {
+            selB = b;
+            again = true;
+        }
+    }
+    if ((st & Hover) != 0 && gOpened && !hidden) Win.Cursor(Win.CursorText);
+    // the keys
+    int k = KeyFor(id);
+    if (k != 0 && (evMods & Win.ModCtrl) != 0) {
+        if (k == 'C' || k == Win.KInsert) {
+            if (selId == id && selA != selB) CopyBytes(text, at + Min(selA, selB), Max(selA, selB) - Min(selA, selB));
+            Took();
+        } else if (k == 'A') {
+            selId = id;
+            selA = 0;
+            selB = n;
+            Took();
+        }
+    }
+    int sa = -1;
+    int sb = -1;
+    if (selId == id && selA != selB) {
+        sa = Min(selA, selB);
+        sb = Max(selA, selB);
+    }
+    // the lines in view
+    int first = lyFirst[e];
+    int count = lyN[e];
+    int cy0 = Max(layClipY0, 0);
+    int cy1 = Min(layClipY1, sh);
+    int i = FirstInView(first, count, cy0 - y0);
+    uint c = dim ? look.textDim : look.text;
+    for (; i < count; i++) {
+        int li = RingAt(first + i);
+        int ly = y0 + lnY[li];
+        int lh = lnH[li];
+        if (ly >= cy1) break;
+        if (ly + lh <= cy0) continue;
+        int kind = lnKind[li];
+        int bst = 0;
+        bool copied = false;
+        if (kind == KHeader) {
+            uint bid = Mixed(id ^ ((uint)lnSrc[li] * 0x9E3779B1u + 0x51EDu));
+            CopyButtonPlace(x0, ly, w, lh);
+            bst = Use(bid, cbX, cbY, cbW, cbH, true);
+            if ((st & Disabled) == 0 && (bst & Click) != 0) {
+                CopyBlock(text, at, n, first, count, i);
+                copiedId = bid;
+                copiedUntil = Clock() + 1500000uL;
+                again = true;
+            }
+            if (copiedId == bid) {
+                ulong now = Clock();
+                if (now < copiedUntil) {
+                    copied = true;
+                    WakeIn((int)((copiedUntil - now + 999uL) / 1000uL));
+                } else {
+                    copiedId = 0;
+                }
+            }
+        }
+        if (!paint) continue;
+        int iy0 = Max(ly, cy0);
+        int iy1 = Min(ly + lh, cy1);
+        if (iy1 <= iy0) continue;
+        tight = true;
+        ItemStart(x0, iy0, w, iy1 - iy0);
+        if (WholeKey()) {
+            Ink(kind);
+            Ink(lnStart[li]);
+            Ink(lnEnd[li]);
+            Ink(lnBits[li]);
+            Ink(lnX[li]);
+            Ink(lnMark[li]);
+            Ink((long)lnHash[li]);
+            Ink(x0);
+            Ink(ly);
+            Ink(w);
+            Ink(lh);
+            Ink(p);
+            Ink(scale);
+            Ink((long)lookKey);
+            Ink((long)c);
+            Ink((long)look.text);
+            Ink((long)look.fieldText);
+            Ink((long)look.accentText);
+            Ink((long)look.buttonText);
+            Ink((long)look.focus);
+            Ink(markdown ? 1 : 0);
+            bool on = sa >= 0 && sa <= lnEnd[li] && sb > lnStart[li];
+            Ink(on ? Max(sa, lnStart[li]) : -1);
+            Ink(on ? Min(sb, lnEnd[li] + 1) : -1);
+            Ink(bst & (Hover | Held | Focused | Disabled));
+            Ink(focusShown ? 1 : 0);
+            Ink(copied ? 1 : 0);
+            Ink(enabled ? 1 : 0);
+        }
+        if (Whole(40)) {
+            ParaLine(text, at, li, x0, ly, w, c, markdown, sa, sb);
+            if (kind == KHeader) CopyButtonDraw(bst, copied);
+            WholeEnd();
+        }
+    }
+}
+
+// Text of several lines to type into `text` (see the top of paper.clank):
+// true when the text changed. With e.sends, e.enter is true in the pass
+// Enter was pressed.
+static bool TextArea(in byte[] label, ref byte[] text, ref Edit e, int rows) {
+    uint id = IdOf(label);
+    rows = Clamp(rows, 1, 100);
+    int p = look.textSize;
+    int pitch = PitchOf(p);
+    AreaSane(ref e, text.Length);
+    e.enter = false;
+    int full = PlaceWidth();
+    int lw = label.Length > 0 && label[0] != 0 ? Max(TextW(label, p), Pt(look.labelW)) + Pt(12) : 0;
+    int bw = Max(0, full - lw);
+    int padX = Pt(8);
+    int padY = Pt(5);
+    int wrapW = Max(1, bw - 2 * padX - Pt(6));
+    int ent = LayoutOf(text, 0, e.length, wrapW, p, false, id);
+    AreaTrim(ref e);
+    int shown = Clamp(lyN[ent], 1, rows);
+    Place(-1, shown * pitch + 2 * padY);
+    int bx = px0 + lw;
+    int st = Use(id, bx, py0, bw, ph, true);
+    int viewH = ph - 2 * padY;
+    int top = py0 + padY;
+    int tx = bx + padX;
+    bool changed = false;
+    bool moved = false;
+    int caretWas = e.caret;
+    int anchorWas = e.anchor;
+    if ((st & Focused) != 0) {
+        focusText = true;
+        textId = id;
+        if (KeyFor(id) == Win.KTab) {
+            // Tab leaves the box: the end of the pass moves the focus
+        } else if (evKind == Win.EvChar || evKind == Win.EvKeyDown) {
+            int was = e.length;
+            changed = AreaKey(ref text, ref e, ent, rows);
+            moved = evUsed;
+            if (changed || e.length != was) {
+                ent = LayoutOf(text, 0, e.length, wrapW, p, false, id);
+                AreaTrim(ref e);
+                again = true;
+            }
+        }
+    }
+    // the mouse
+    if ((st & Down) != 0) {
+        int b = AreaHit(text, ent, tx, top - e.scroll, evX, evY);
+        if (doubled) {
+            e.anchor = WordStart(text, 0, e.length, b);
+            e.caret = WordEnd(text, 0, e.length, b);
+        } else {
+            e.caret = b;
+            if (!ShiftHeld()) e.anchor = b;
+        }
+        e.goal = 0;
+        e.atEnd = hitAtEnd;
+        moved = true;
+    } else if ((st & Held) != 0 && (evKind == Win.EvMove || (evKind == 0 && (mouseY < top || mouseY >= top + viewH)))) {
+        int my = evKind == Win.EvMove ? evY : mouseY;
+        int mx = evKind == Win.EvMove ? evX : mouseX;
+        // past the top or the bottom: it scrolls, a line a step, while held there
+        int deep = Max(0, lyH[ent] - viewH);
+        if (my < top && e.scroll > 0) {
+            e.scroll = Max(0, e.scroll - pitch);
+            WakeIn(50);
+        } else if (my >= top + viewH && e.scroll < deep) {
+            e.scroll = Min(deep, e.scroll + pitch);
+            WakeIn(50);
+        }
+        int b = AreaHit(text, ent, tx, top - e.scroll, mx, Clamp(my, top, top + viewH - 1));
+        if (b != e.caret) {
+            e.caret = b;
+            e.atEnd = hitAtEnd;
+            e.goal = 0;
+            again = true;
+        }
+    }
+    if ((st & Hover) != 0 && gOpened && !hidden) Win.Cursor(Win.CursorText);
+    // the wheel, when there is more than is shown
+    int most = Max(0, lyH[ent] - viewH);
+    if ((st & Hover) != 0 && evKind == Win.EvWheel && !evUsed && most > 0) {
+        e.scroll = Clamp(e.scroll - evY * pitch * 3 / 120, 0, most);
+        evUsed = true;
+        again = true;
+    }
+    e.scroll = Clamp(e.scroll, 0, most);
+    // the caret kept in view when it moved
+    int cl = CaretLine(ent, e.caret, e.atEnd);
+    if (moved || changed || e.caret != caretWas || e.anchor != anchorWas) {
+        int cy = lnY[cl];
+        if (cy < e.scroll) e.scroll = cy;
+        if (cy + lnH[cl] > e.scroll + viewH) e.scroll = cy + lnH[cl] - viewH;
+        e.scroll = Clamp(e.scroll, 0, most);
+    }
+    if (paint) {
+        if (lw > 0) {
+            ClipTo(px0, py0, lw, ph);
+            Words(Sans, 0, p, px0, Baseline(top, pitch, p), label, enabled ? look.text : look.textDim, true);
+            SetClip();
+        }
+        Well(bx, py0, bw, ph, Pt(Min(look.radius, 5)), false);
+        ClipTo(bx + Pt(3), py0 + Pt(2), bw - Pt(6), ph - Pt(4));
+        int sa = -1;
+        int sb = -1;
+        if (e.caret != e.anchor) {
+            sa = Min(e.caret, e.anchor);
+            sb = Max(e.caret, e.anchor);
+        }
+        uint c = (st & Disabled) != 0 ? Lerp(look.fieldText, look.field, 120) : look.fieldText;
+        int first = lyFirst[ent];
+        int count = lyN[ent];
+        int y0 = top - e.scroll;
+        for (int i = FirstInView(first, count, clipY0 - y0); i < count; i++) {
+            int li = RingAt(first + i);
+            int ly = y0 + lnY[li];
+            if (ly >= clipY1) break;
+            ParaLine(text, 0, li, tx, ly, wrapW, c, false, sa, sb);
+        }
+        if (e.length == 0 && e.hintLength > 0) {
+            TextDraw(Sans, 0, Size64(p), tx * 256, Baseline(top, pitch, p), e.hint, 0, Clamp(e.hintLength, 0, 128),
+                     Lerp(look.fieldText, look.field, 90), 255);
+        }
+        if ((st & Focused) != 0) {
+            walkMd = false;
+            walkP = p;
+            int t = Max(1, Pt(2) * 3 / 4);
+            int cx = (Walk(text, 0, cl, e.caret, false) + 128) / 256;
+            int ly = y0 + lnY[cl];
+            Box(tx + cx, ly + Pt(3), t, lnH[cl] - Pt(6), look.classic ? 0xFF000000u : look.focus, 255);
+        }
+        if (most > 0) {
+            // where the view is in the whole: a thin bar
+            int bh = Max(Pt(12), viewH * viewH / Max(1, lyH[ent]));
+            int by = top + (int)((long)(viewH - bh) * (long)e.scroll / (long)most);
+            Box(bx + bw - Pt(7), by, Max(1, Pt(3)), bh, look.fieldText, 90);
+        }
+        SetClip();
+        if ((st & Focused) != 0 && !look.classic) {
+            Rounded(bx, py0, bw, ph, Pt(Min(look.radius, 5)));
+            ShapeLine(0, Max(1, Pt(1)) * 256 * 3 / 2, look.focus, 200);
+            ShapeGlow(Pt(3), look.focus, 50);
+        }
+    }
+    return changed;
+}
+
+}
+
+namespace GuiIn {
+
+// ---- the store of layouts ----
+
+const int MaxLayouts = 512;
+const int LayoutWays = 8;
+const int MaxLines = 32768;
+const int MaxParaLines = 8192;
+
+// A line's kind.
+const int KText = 0;
+const int KHeading = 1;
+const int KItem = 2;                    // an item of a list
+const int KHeader = 3;                  // a fenced block's first line: ``` and the language
+const int KCode = 4;
+const int KClose = 5;                   // its closing ```
+const int KBlank = 6;
+
+// A line's bits.
+const int BBold = 1;                    // bold at its start
+const int BCode = 2;                    // in `code` at its start
+const int BFirst = 8;                   // it begins a line of the source
+const int BWellEnd = 16;                // the last line of a block not yet closed: the well's bottom
+
+static ulong[512] lyKey;
+static uint[512] lyOwner;               // the widget that made it, for the next layout of its changed text
+static int[512] lyParam;                // the width, size, scale and markdown, hashed
+static int[512] lyFirst, lyN, lyH, lyUsed, lyBytes;
+static bool[512] lyLive;
+static uint[1024] ownWho;               // a widget's last layout, by its id
+static int[1024] ownAt;
+static int lineTop;                     // where the next layout's lines go in the ring
+static int cleanTo;                     // the ring is cleared of older layouts up to here, for the one being made
+
+static int[32768] lnStart, lnEnd;       // the line's bytes, from the paragraph's first
+static int[32768] lnSrc;                // where its line of the source starts
+static int[32768] lnY, lnH, lnX;        // its top and height, and where its text starts, pixels
+static int[32768] lnMark;               // an item's mark (its first byte)
+static byte[32768] lnKind, lnBits;
+static uint[32768] lnHash;              // the hash of its part of the text (see Ranges)
+
+static int laidN;                       // the bytes LayoutOf took: n, or up to a 0 byte
+
+// The layout being made.
+static int lyBase;                      // its first line in the ring
+static int lyOut;                       // its lines so far
+static int lyY;                         // the next line's top, pixels
+static int lyWrap;                      // the width to wrap at, pixels
+static int lyP;
+static bool lyMd;
+static bool lyFence;                    // in a fenced block
+
+static int RingAt(int i) {
+    return Clamp(i, 0, MaxLines - 1);
+}
+
+static int PitchOf(int p) { return Pt(p + 8); }
+static int HeadP(int p) { return p + 2; }
+static int CodePad() { return Pt(10); }
+
+// The hash of n bytes of s from `at` (FNV-1a), stopping at a 0 byte: in
+// len, the bytes before it.
+static ulong TextHash(in byte[] s, int at, int n, out int len) {
+    ulong h = 0xCBF29CE484222325uL;
+    int i = 0;
+    while (i < n) {
+        int b = s[at + i];
+        if (b == 0) break;
+        h = (h ^ (ulong)b) * 0x100000001B3uL;
+        i++;
+    }
+    len = i;
+    return h;
+}
+
+static uint RangeHash(in byte[] s, int at, int n) {
+    uint h = 0x811C9DC5u;
+    int a = Clamp(at, 0, s.Length);
+    int e = Clamp(Plus(a, n), a, s.Length);
+    for (int i = a; i < e; i++) h = (h ^ (uint)s[i]) * 0x01000193u;
+    return h;
+}
+
+// Where line k's part of the text begins (the parts end to end are the text).
+static int RangeStart(int k, int i) {
+    if (i == 0) return 0;
+    return (lnBits[k] & BFirst) != 0 ? lnSrc[k] : lnStart[k];
+}
+
+// The layout of n bytes of s from `at` at width w pixels and p points: its
+// number in the store, made if it is not there. laidN: the bytes it has.
+static int LayoutOf(in byte[] s, int at, int n, int w, int p, bool md, uint owner) {
+    at = Clamp(at, 0, s.Length);
+    n = Clamp(n, 0, s.Length - at);
+    w = Max(1, w);
+    int len = 0;
+    ulong h = TextHash(s, at, n, out len);
+    laidN = len;
+    int param = (int)Mixed((uint)w * 0x9E3779B1u ^ (uint)p * 0x85EBCA77u ^ (uint)scale * 0xC2B2AE3Du ^ (md ? 0x27D4EB2Fu : 0u));
+    ulong key = (h ^ ((ulong)(uint)param << 32) ^ (ulong)(uint)len) * 0x9E3779B97F4A7C15uL;
+    key ^= key >> 31;
+    int set = (int)(key & 63uL) * LayoutWays;
+    for (int k = set; k < set + LayoutWays; k++) {
+        if (lyLive[k] && lyKey[k] == key && lyBytes[k] == len && lyParam[k] == param) {
+            lyUsed[k] = passes;
+            if (owner != 0) {
+                lyOwner[k] = owner;
+                int o = (int)(Mixed(owner) & 1023u);
+                ownWho[o] = owner;
+                ownAt[o] = k;
+            }
+            return k;
+        }
+    }
+    // not there: from the owner's last layout, the lines that are still right
+    int old = -1;
+    if (owner != 0) {
+        int o = (int)(Mixed(owner) & 1023u);
+        int k = ownAt[o];
+        if (ownWho[o] == owner && k >= 0 && k < MaxLayouts && lyLive[k] && lyOwner[k] == owner && lyParam[k] == param) old = k;
+    }
+    int keep = 0;
+    if (old >= 0) {
+        int f = lyFirst[old];
+        int m = lyN[old];
+        int same = 0;
+        for (int i = 0; i < m; i++) {
+            int li = RingAt(f + i);
+            int r0 = RangeStart(li, i);
+            int r1 = i + 1 < m ? RangeStart(RingAt(f + i + 1), i + 1) : lyBytes[old];
+            if (r1 > len || r0 > r1 || RangeHash(s, at + r0, r1 - r0) != lnHash[li]) break;
+            same++;
+        }
+        keep = Max(0, same - 1);
+    }
+    // where its lines go
+    int from = -1;
+    if (old >= 0 && lyFirst[old] + lyN[old] == lineTop && lyFirst[old] + MaxParaLines <= MaxLines) {
+        lyBase = lyFirst[old];          // in place: its first lines are there already
+        lyLive[old] = false;
+    } else {
+        if (lineTop + MaxParaLines > MaxLines) lineTop = 0;
+        lyBase = lineTop;
+        if (keep > 0) from = lyFirst[old];
+    }
+    cleanTo = lyBase;
+    for (int i = 0; i < keep; i++) {
+        Claim(lyBase + i);
+        if (from >= 0) CopyLine(RingAt(from + i), RingAt(lyBase + i));
+    }
+    if (old >= 0) lyLive[old] = false;
+    lyOut = keep;
+    lyWrap = w;
+    lyP = p;
+    lyMd = md;
+    if (keep > 0) {
+        int li = RingAt((from >= 0 ? from : lyBase) + keep);
+        int kind = lnKind[li];
+        lyY = lnY[li];
+        lyFence = kind == KCode || kind == KClose;
+        if ((lnBits[li] & BFirst) != 0) {
+            LayLines(s, at, len, lnSrc[li], false, 0, 0, 0, 0, 0);
+        } else {
+            LayLines(s, at, len, lnStart[li], true, kind, lnBits[li] & (BBold | BCode), lnX[li], lnSrc[li], lnMark[li]);
+        }
+    } else {
+        lyY = 0;
+        lyFence = false;
+        LayLines(s, at, len, 0, false, 0, 0, 0, 0, 0);
+    }
+    // the parts' hashes, for the next change
+    for (int i = Max(0, keep - 1); i < lyOut; i++) {
+        int li = RingAt(lyBase + i);
+        int r0 = RangeStart(li, i);
+        int r1 = i + 1 < lyOut ? RangeStart(RingAt(lyBase + i + 1), i + 1) : len;
+        lnHash[li] = RangeHash(s, at + r0, Max(0, r1 - r0));
+    }
+    // its place in the store: an empty one of its set, or the one used longest ago
+    int put = set;
+    for (int k = set; k < set + LayoutWays; k++) {
+        if (!lyLive[k]) {
+            put = k;
+            break;
+        }
+        if (lyUsed[k] < lyUsed[put]) put = k;
+    }
+    lyKey[put] = key;
+    lyParam[put] = param;
+    lyBytes[put] = len;
+    lyFirst[put] = lyBase;
+    lyN[put] = lyOut;
+    lyH[put] = lyY;
+    lyUsed[put] = passes;
+    lyOwner[put] = owner;
+    lyLive[put] = true;
+    lineTop = lyBase + lyOut;
+    if (owner != 0) {
+        int o = (int)(Mixed(owner) & 1023u);
+        ownWho[o] = owner;
+        ownAt[o] = put;
+    }
+    return put;
+}
+
+// Ring place i is about to be written: layouts that have lines there (in
+// steps of 256) are forgotten.
+static void Claim(int i) {
+    if (i < cleanTo) return;
+    int to = Min(MaxLines, i + 256);
+    for (int k = 0; k < MaxLayouts; k++) {
+        if (lyLive[k] && lyFirst[k] < to && lyFirst[k] + lyN[k] > cleanTo) lyLive[k] = false;
+    }
+    cleanTo = to;
+}
+
+static void CopyLine(int a, int b) {
+    lnStart[b] = lnStart[a];
+    lnEnd[b] = lnEnd[a];
+    lnSrc[b] = lnSrc[a];
+    lnY[b] = lnY[a];
+    lnH[b] = lnH[a];
+    lnX[b] = lnX[a];
+    lnMark[b] = lnMark[a];
+    lnKind[b] = lnKind[a];
+    lnBits[b] = lnBits[a];
+    lnHash[b] = lnHash[a];
+}
+
+static void PutLine(int src, int start, int end, int x, int h, int kind, int bits, int mark) {
+    if (lyOut >= MaxParaLines) return;
+    int k = lyBase + lyOut;
+    if (k >= MaxLines) return;
+    Claim(k);
+    lnStart[k] = start;
+    lnEnd[k] = end;
+    lnSrc[k] = src;
+    lnY[k] = lyY;
+    lnH[k] = h;
+    lnX[k] = x;
+    lnMark[k] = mark;
+    lnKind[k] = (byte)kind;
+    lnBits[k] = (byte)bits;
+    lnHash[k] = 0;
+    lyY += h;
+    lyOut++;
+}
+
+// Where the source line from `from` ends: its '\n', or n.
+static int SrcEnd(in byte[] s, int at, int n, int from) {
+    for (int i = Max(0, from); i < n; i++) {
+        if (s[at + i] == '\n') return i;
+    }
+    return n;
+}
+
+// Whether the source line [a, e) is a fence: up to three spaces, then ```.
+static bool IsFence(in byte[] s, int at, int a, int e) {
+    int i = a;
+    while (i < e && i < a + 3 && s[at + i] == ' ') i++;
+    return i + 3 <= e && s[at + i] == '`' && s[at + i + 1] == '`' && s[at + i + 2] == '`';
+}
+
+// Lines from byte pos to n. cont: pos is inside a source line, which goes on
+// in that kind, style, indent, start and mark.
+static void LayLines(in byte[] s, int at, int n, int pos, bool cont, int kind, int bits, int indent, int src, int mark) {
+    int pitch = PitchOf(lyP);
+    while (lyOut < MaxParaLines) {
+        int le = SrcEnd(s, at, n, cont ? src : pos);
+        int cs = pos;
+        if (!cont) {
+            src = pos;
+            kind = KText;
+            bits = 0;
+            indent = 0;
+            mark = 0;
+            if (!lyMd) {
+                if (le == src) kind = KBlank;
+            } else if (lyFence) {
+                if (IsFence(s, at, src, le)) {
+                    kind = KClose;
+                    lyFence = false;
+                } else {
+                    kind = KCode;
+                    indent = CodePad();
+                }
+            } else if (IsFence(s, at, src, le)) {
+                kind = KHeader;
+                lyFence = true;
+            } else if (le == src) {
+                kind = KBlank;
+            } else {
+                int i = src;
+                while (i < le && s[at + i] == '#' && i < src + 6) i++;
+                if (i > src && (i == le || s[at + i] == ' ')) {
+                    kind = KHeading;
+                    while (i < le && s[at + i] == ' ') i++;
+                    cs = i;
+                } else {
+                    // an item of a list: spaces, then - * + or digits and . or ), then a space
+                    int j = src;
+                    while (j < le && s[at + j] == ' ') j++;
+                    int level = Min((j - src) / 2, 6);
+                    int b = j < le ? s[at + j] : 0;
+                    int after = -1;
+                    bool number = false;
+                    if ((b == '-' || b == '*' || b == '+') && (j + 1 == le || s[at + j + 1] == ' ')) {
+                        after = j + 1;
+                    } else {
+                        int d = j;
+                        while (d < le && d < j + 9 && s[at + d] >= '0' && s[at + d] <= '9') d++;
+                        if (d > j && d < le && (s[at + d] == '.' || s[at + d] == ')') && (d + 1 == le || s[at + d + 1] == ' ')) {
+                            after = d + 1;
+                            number = true;
+                        }
+                    }
+                    if (after >= 0) {
+                        kind = KItem;
+                        mark = j;
+                        int markW = Pt(18);
+                        if (number) {
+                            int nw = (TextWidth(Sans, Size64(lyP), s, at + j, after - j) + 255) / 256 + Pt(6);
+                            markW = Max(markW, nw);
+                        }
+                        indent = level * Pt(18) + markW;
+                        cs = after;
+                        while (cs < le && s[at + cs] == ' ') cs++;
+                    }
+                }
+            }
+            bits = BFirst;
+        }
+        if (kind == KHeader) {
+            PutLine(src, src, le, 0, pitch, kind, bits | (le >= n ? BWellEnd : 0), 0);
+        } else if (kind == KClose) {
+            PutLine(src, src, le, 0, Pt(8), kind, bits, 0);
+        } else if (kind == KBlank) {
+            PutLine(src, src, le, 0, lyMd ? pitch / 2 : pitch, kind, bits, 0);
+        } else {
+            Wrap(s, at, src, cs, le, kind, bits, indent, mark, n);
+        }
+        cont = false;
+        if (le >= n) break;
+        pos = le + 1;
+    }
+}
+
+// The font of a run: 0 Sans, 1 Bold, 2 Mono.
+static int RunFont(int kind, bool bold, bool code) {
+    if (code || kind == KCode || kind == KHeader) return 2;
+    if (bold || kind == KHeading) return 1;
+    return 0;
+}
+
+static int EmOf(int fi) { return fi == 2 ? Em(Mono) : fi == 1 ? Em(Bold) : Em(Sans); }
+
+static int GlyphIn(int fi, int c) {
+    if (fi == 2) return GlyphOf(Mono, c);
+    if (fi == 1) return GlyphOf(Bold, c);
+    return GlyphOf(Sans, c);
+}
+
+static int KernIn(int fi, int a, int b) {
+    if (fi == 2) return Kern(Mono, a, b);
+    if (fi == 1) return Kern(Bold, a, b);
+    return Kern(Sans, a, b);
+}
+
+static int AdvanceIn(int fi, int g) {
+    if (fi == 2) return Advance(Mono, g);
+    if (fi == 1) return Advance(Bold, g);
+    return Advance(Sans, g);
+}
+
+// A marker of the inline markdown at s[at + i] (i < e): its length, 0 for none.
+static int Marker(in byte[] s, int at, int i, int e, bool code) {
+    int b = s[at + i];
+    if (b == '`') return 1;
+    if (!code && b == '*' && i + 1 < e && s[at + i + 1] == '*') return 2;
+    return 0;
+}
+
+// The source line [cs, le), of this kind, wrapped into lines.
+static void Wrap(in byte[] s, int at, int src, int cs, int le, int kind, int bits, int indent, int mark, int n) {
+    int pitch = kind == KHeading ? Pt(HeadP(lyP) + 9) : PitchOf(lyP);
+    int size64 = Size64(kind == KHeading ? HeadP(lyP) : lyP);
+    long k = (long)size64 * 4L;
+    long limit = (long)Max(1, lyWrap - indent - (kind == KCode ? CodePad() : 0)) * 256L;
+    bool md = lyMd && kind != KCode;
+    bool bold = (bits & BBold) != 0;
+    bool code = (bits & BCode) != 0;
+    bool firstPart = (bits & BFirst) != 0;
+    int start = cs;
+    while (lyOut < MaxParaLines) {
+        bool sBold = bold;
+        bool sCode = code;
+        int fi = RunFont(kind, bold, code);
+        int em = EmOf(fi);
+        long pen = 0;
+        int prev = -1;
+        int brk = -1;
+        bool bBold = false;
+        bool bCode = false;
+        int end = le;
+        int i = start;
+        while (i < le) {
+            if (md) {
+                int m = Marker(s, at, i, le, code);
+                if (m > 0) {
+                    if (m == 1) code = !code;
+                    else bold = !bold;
+                    i += m;
+                    int x = (int)(pen / (long)em);
+                    fi = RunFont(kind, bold, code);
+                    em = EmOf(fi);
+                    pen = (long)x * (long)em;
+                    prev = -1;
+                    continue;
+                }
+            }
+            int used = 1;
+            int c = CharAt(s, at + i, at + le, out used);
+            int g = GlyphIn(fi, c);
+            long p2 = pen;
+            if (prev >= 0) p2 += (long)KernIn(fi, prev, g) * k;
+            long right = (p2 + (long)AdvanceIn(fi, g) * k) / (long)em;
+            if (right > limit && i > start && c != ' ') {
+                if (kind != KCode && brk > start) {
+                    end = brk;
+                    bold = bBold;
+                    code = bCode;
+                } else {
+                    end = i;
+                }
+                break;
+            }
+            pen = p2 + (long)AdvanceIn(fi, g) * k;
+            prev = g;
+            i += used;
+            if (c == ' ') {
+                brk = i;
+                bBold = bold;
+                bCode = code;
+            }
+        }
+        int b = (sBold ? BBold : 0) | (sCode ? BCode : 0) | (firstPart ? BFirst : 0);
+        int x = indent;
+        if (i >= le) {
+            // the rest of the source line: the last of a block not yet closed has the well's bottom
+            int h = pitch;
+            if (kind == KCode && le >= n) {
+                b |= BWellEnd;
+                h += Pt(6);
+            }
+            PutLine(src, start, le, x, h, kind, b, mark);
+            return;
+        }
+        PutLine(src, start, end, x, pitch, kind, b, mark);
+        firstPart = false;
+        start = end;
+    }
+}
+
+// The first of count lines from ring place `first` whose bottom is below y
+// (pixels from the paragraph's top).
+static int FirstInView(int first, int count, int y) {
+    int lo = 0;
+    int hi = count;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        int li = RingAt(first + mid);
+        if (lnY[li] + lnH[li] <= y) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+// ---- along a line ----
+
+// Through line li's text (s from `at`): byX, the byte nearest x (sub from
+// the start of its text); else the x (sub) of byte target.
+static int Walk(in byte[] s, int at, int li, int target, bool byX) {
+    int kind = lnKind[li];
+    int a = lnStart[li];
+    int e = lnEnd[li];
+    if (kind == KBlank || kind == KClose || kind == KHeader) return byX ? a : 0;
+    int p = kind == KHeading ? HeadP(walkP) : walkP;
+    long k = (long)Size64(p) * 4L;
+    bool md = walkMd && kind != KCode;
+    bool bold = (lnBits[li] & BBold) != 0;
+    bool code = (lnBits[li] & BCode) != 0;
+    int fi = RunFont(kind, bold, code);
+    int em = EmOf(fi);
+    long pen = 0;
+    int prev = -1;
+    int i = a;
+    while (i < e) {
+        if (!byX && i >= target) return (int)(pen / (long)em);
+        if (md) {
+            int m = Marker(s, at, i, e, code);
+            if (m > 0) {
+                if (m == 1) code = !code;
+                else bold = !bold;
+                i += m;
+                int x = (int)(pen / (long)em);
+                fi = RunFont(kind, bold, code);
+                em = EmOf(fi);
+                pen = (long)x * (long)em;
+                prev = -1;
+                continue;
+            }
+        }
+        int used = 1;
+        int c = CharAt(s, at + i, at + e, out used);
+        int g = GlyphIn(fi, c);
+        if (prev >= 0) pen += (long)KernIn(fi, prev, g) * k;
+        long x0 = pen / (long)em;
+        pen += (long)AdvanceIn(fi, g) * k;
+        long x1 = pen / (long)em;
+        if (byX && (long)target * 2L < x0 + x1) return i;
+        prev = g;
+        i += used;
+    }
+    return byX ? e : (int)(pen / (long)em);
+}
+
+static bool walkMd;                     // the walk's paragraph has markdown
+static int walkP;                       // and its size, points
+
+// ---- drawing a line ----
+
+// Line li of a paragraph (s from `at`) at x0, its top at ly, w pixels wide,
+// in colour c; bytes sa to sb selected (-1: none).
+static void ParaLine(in byte[] s, int at, int li, int x0, int ly, int w, uint c, bool md, int sa, int sb) {
+    int kind = lnKind[li];
+    int lh = lnH[li];
+    int p = look.textSize;
+    walkMd = md;
+    walkP = p;
+    int line = Max(1, Pt(1));
+    uint ground = Lerp(look.field, look.fieldText, 14);
+    uint dark = look.classic ? 0xFF808080u : look.lo;
+    uint light = look.classic ? 0xFFFFFFFFu : look.hi;
+    int darkA = look.classic ? 255 : look.loA / 2;
+    int lightA = look.classic ? 255 : look.hiA / 2;
+    if (kind == KHeader || kind == KCode || kind == KClose) {
+        // the well, a strip of it a line
+        Box(x0, ly, w, lh, ground, 255);
+        Box(x0, ly, line, lh, dark, darkA);
+        Box(x0 + w - line, ly, line, lh, light, lightA);
+        if (kind == KHeader) Box(x0, ly, w, line, dark, darkA);
+        if (kind == KClose || (lnBits[li] & BWellEnd) != 0) Box(x0, ly + lh - line, w, line, light, lightA);
+    }
+    uint tc = kind == KHeader || kind == KCode || kind == KClose ? look.fieldText : c;
+    if (kind == KHeader) {
+        // its language, dim
+        int a = lnStart[li];
+        int e = lnEnd[li];
+        while (a < e && (s[at + a] == ' ' || s[at + a] == '`')) a++;
+        int sp = Max(1, p - 2);
+        if (a < e) TextDraw(Sans, 0, Size64(sp), (x0 + CodePad()) * 256, Baseline(ly, lh, sp), s, at + a, e - a,
+                            Lerp(look.fieldText, ground, 90), 255);
+    }
+    if (kind == KBlank || kind == KHeader || kind == KClose) {
+        if (sa >= 0 && sa <= lnStart[li] && sb > lnEnd[li]) Box(x0 + lnX[li], ly + Pt(2), Pt(5), lh - Pt(4), look.accent, 255);
+        return;
+    }
+    int tx = x0 + lnX[li];
+    int bp = kind == KHeading ? HeadP(p) : p;
+    int base = Baseline(ly, kind == KHeading ? lh : PitchOf(p), bp);
+    // an item's mark
+    if (kind == KItem && (lnBits[li] & BFirst) != 0) {
+        int m = lnMark[li];
+        int b = m >= 0 && m < lnEnd[li] ? s[at + m] : '-';
+        if (b >= '0' && b <= '9') {
+            int d = m;
+            while (d < lnStart[li] && s[at + d] != ' ') d++;
+            int nw = (TextWidth(Sans, Size64(p), s, at + m, d - m) + 255) / 256;
+            TextDraw(Sans, 0, Size64(p), (tx - Pt(6) - nw) * 256, base, s, at + m, d - m, c, 255);
+        } else {
+            int bw = (TextWidth(Sans, Size64(p), Bullet, 0, 3) + 255) / 256;
+            TextDraw(Sans, 0, Size64(p), (tx - Pt(9) - bw / 2) * 256, base, Bullet, 0, 3, c, 255);
+        }
+    }
+    int a = lnStart[li];
+    int e = lnEnd[li];
+    int s0 = Max(sa, a);
+    int s1 = Min(sb, e);
+    bool sel = sa >= 0 && sa <= e && sb > a && (s1 > s0 || sb > e);
+    if (!sel) {
+        LineRuns(s, at, li, tx, base, tc, md, true);
+        return;
+    }
+    int xa = tx + (Walk(s, at, li, s0, false) + 128) / 256;
+    int xb = tx + (Walk(s, at, li, s1, false) + 128) / 256;
+    if (sb > e) xb += Pt(5);            // the line's break is selected too
+    int kx0 = clipX0;
+    int ky0 = clipY0;
+    int kx1 = clipX1;
+    int ky1 = clipY1;
+    // the text outside the selection, then the selection in its own colours
+    ClipTo(kx0, ky0, xa - kx0, ky1 - ky0);
+    LineRuns(s, at, li, tx, base, tc, md, true);
+    clipX0 = kx0; clipY0 = ky0; clipX1 = kx1; clipY1 = ky1;
+    ClipTo(xb, ky0, kx1 - xb, ky1 - ky0);
+    LineRuns(s, at, li, tx, base, tc, md, true);
+    clipX0 = kx0; clipY0 = ky0; clipX1 = kx1; clipY1 = ky1;
+    Box(xa, ly + Pt(1), xb - xa, lh - Pt(2), look.accent, 255);
+    ClipTo(xa, ky0, xb - xa, ky1 - ky0);
+    LineRuns(s, at, li, tx, base, look.accentText, md, false);
+    clipX0 = kx0; clipY0 = ky0; clipX1 = kx1; clipY1 = ky1;
+}
+
+const byte[] Bullet = {0xE2, 0x80, 0xA2};
+
+// Line li's text in runs (a run ends at each marker), at tx, baseline y, in
+// c; grounds: the faint ground behind `code`.
+static void LineRuns(in byte[] s, int at, int li, int tx, int y, uint c, bool md, bool grounds) {
+    int kind = lnKind[li];
+    int p = kind == KHeading ? HeadP(look.textSize) : look.textSize;
+    int size64 = Size64(p);
+    bool mdOn = md && kind != KCode;
+    bool bold = (lnBits[li] & BBold) != 0;
+    bool code = (lnBits[li] & BCode) != 0;
+    int a = lnStart[li];
+    int e = lnEnd[li];
+    int x = tx * 256;
+    int i = a;
+    int lh = lnH[li];
+    while (i < e) {
+        int j = i;
+        if (mdOn) {
+            while (j < e && Marker(s, at, j, e, code) == 0) j++;
+        } else {
+            j = e;
+        }
+        if (j > i) {
+            int fi = RunFont(kind, bold, code);
+            if (code && mdOn && grounds) {
+                int rw = fi == 2 ? TextWidth(Mono, size64, s, at + i, j - i) : TextWidth(Sans, size64, s, at + i, j - i);
+                Box(x / 256 - Pt(1), y - Pt(p), (rw + 255) / 256 + Pt(2), Pt(p + 4), c, 26);
+            }
+            if (fi == 2) x = TextDraw(Mono, 2, size64, x, y, s, at + i, j - i, c, 255);
+            else if (fi == 1) x = TextDraw(Bold, 1, size64, x, y, s, at + i, j - i, c, 255);
+            else x = TextDraw(Sans, 0, size64, x, y, s, at + i, j - i, c, 255);
+        }
+        if (j >= e) break;
+        int m = Marker(s, at, j, e, code);
+        if (m == 1) code = !code;
+        else bold = !bold;
+        i = j + Max(1, m);
+    }
+}
+
+// ---- the mouse in a paragraph ----
+
+// The byte of a paragraph (layout e, at x0, y0) nearest window pixel (x, y).
+static int ParaHit(in byte[] s, int at, int n, int e, bool md, int x0, int y0, int x, int y) {
+    int first = lyFirst[e];
+    int count = lyN[e];
+    if (count == 0 || y < y0) return 0;
+    int i = FirstInView(first, count, y - y0 + 1);
+    if (i >= count) return n;
+    int li = RingAt(first + i);
+    walkMd = md;
+    walkP = look.textSize;
+    int b = Walk(s, at, li, (x - x0 - lnX[li]) * 256, true);
+    return Clamp(b, 0, n);
+}
+
+static bool WordByteAt(in byte[] s, int at, int i) {
+    return WordByte(s[at + i]);
+}
+
+// The start and the end of the word at byte b (bytes from `at`, n of them).
+static int WordStart(in byte[] s, int at, int n, int b) {
+    int i = Clamp(b, 0, n);
+    if (i < n && !WordByteAt(s, at, i)) return i;
+    while (i > 0 && WordByteAt(s, at, i - 1)) i--;
+    return i;
+}
+
+static int WordEnd(in byte[] s, int at, int n, int b) {
+    int i = Clamp(b, 0, n);
+    if (i < n && !WordByteAt(s, at, i)) return Min(n, i + 1);
+    while (i < n && WordByteAt(s, at, i)) i++;
+    return i;
+}
+
+static uint selId;                      // the paragraph that has the selection
+static int selA, selB;                  // its anchor and its moving end, bytes from its first
+
+// The record of the widget just used is not reached by Tab.
+static void NoTab(uint id) {
+    if (hits > 0 && hitId[hits - 1] == id) hitTab[hits - 1] = false;
+}
+
+// ---- the clipboard ----
+
+static byte[65536] bigClip;             // a copy on its way, or a paste
+
+// n bytes of s from `at` to the clipboard (as much as it holds).
+static void CopyBytes(in byte[] s, int at, int n) {
+    at = Clamp(at, 0, s.Length);
+    n = Clamp(n, 0, s.Length - at);
+    if (n == 0) return;
+    if (hidden) {
+        int k = Min(n, 4096);
+        while (k < n && k > 0 && (s[at + k] & 0xC0) == 0x80) k--;
+        for (int i = 0; i < k; i++) clip[i] = s[at + i];
+        clipN = k;
+        return;
+    }
+    int k = Min(n, 65536);
+    while (k < n && k > 0 && (s[at + k] & 0xC0) == 0x80) k--;
+    for (int i = 0; i < k; i++) bigClip[i] = s[at + i];
+    Win.Copy(bigClip, k);
+}
+
+// The clipboard's text into bigClip, line breaks kept, tabs made spaces,
+// other control characters left out: how many bytes.
+static int PasteLines() {
+    int n = 0;
+    if (hidden) {
+        n = Min(clipN, 4096);
+        for (int i = 0; i < n; i++) bigClip[i] = clip[i];
+    } else {
+        n = Win.Paste(ref bigClip);
+    }
+    n = Clamp(n, 0, 65536);
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        byte b = bigClip[i];
+        if (b == '\t') b = ' ';
+        if (b == '\r' || (b < 32 && b != '\n') || b == 127) continue;
+        bigClip[k] = b;
+        k++;
+    }
+    return k;
+}
+
+// ---- a fenced block's Copy button ----
+
+static int cbX, cbY, cbW, cbH;
+static uint copiedId;                   // the button that copied last, "Copied" until copiedUntil
+static ulong copiedUntil;
+
+static void CopyButtonPlace(int x0, int ly, int w, int lh) {
+    int sp = Max(1, look.textSize - 2);
+    cbH = Max(1, lh - Pt(4));
+    cbW = Min(Max(1, w - Pt(8)), TextW("Copied", sp) + Pt(16));
+    cbX = x0 + w - cbW - Pt(4);
+    cbY = ly + Pt(2);
+}
+
+static void CopyButtonDraw(int st, bool copied) {
+    int sp = Max(1, look.textSize - 2);
+    int s = StateOfUse(st);
+    int r = Min(Pt(Min(look.radius, 4)), cbH / 2);
+    // not lit under the pointer: on Gunmetal's lit face a word this
+    // small falls below 4.5 to 1; a press still shows
+    ButtonFace(cbX, cbY, cbW, cbH, r, s == StHover ? StNormal : s, false);
+    inkOff = true;                      // a face ends with it off; this is drawn inside Whole, its key already made
+    int kx0 = clipX0;
+    int ky0 = clipY0;
+    int kx1 = clipX1;
+    int ky1 = clipY1;
+    ClipTo(cbX, cbY, cbW, cbH);
+    int tw = copied ? TextW("Copied", sp) : TextW("Copy", sp);
+    int dy = s == StDown ? Max(1, Pt(1)) : 0;
+    uint c = s == StOff ? Lerp(look.buttonText, look.button, 80) : look.buttonText;
+    int tx = cbX + (cbW - tw) / 2 + dy;
+    int ty = Baseline(cbY, cbH, sp) + dy;
+    if (copied) Words(Sans, 0, sp, tx, ty, "Copied", c, s != StOff);
+    else Words(Sans, 0, sp, tx, ty, "Copy", c, s != StOff);
+    clipX0 = kx0; clipY0 = ky0; clipX1 = kx1; clipY1 = ky1;
+    if ((st & Focused) != 0) FocusRing(cbX, cbY, cbW, cbH, r);
+}
+
+// The code of the block whose header is line h of the layout (count lines
+// from ring place first) to the clipboard: from the line after the header
+// to its closing fence, or to the text's end.
+static void CopyBlock(in byte[] s, int at, int n, int first, int count, int h) {
+    int hl = RingAt(first + h);
+    int a = Min(n, lnEnd[hl] + 1);
+    int e = n;
+    for (int i = h + 1; i < count; i++) {
+        int li = RingAt(first + i);
+        if (lnKind[li] == KClose) {
+            e = Max(a, lnSrc[li] - 1);
+            break;
+        }
+        if (lnKind[li] == KHeader) break;
+    }
+    if (e > a) CopyBytes(s, at + a, e - a);
+}
+
+// ---- the text area's editing ----
+
+static void AreaSane(ref Edit e, int cap) {
+    e.length = Clamp(e.length, 0, cap);
+    e.caret = Clamp(e.caret, 0, e.length);
+    e.anchor = Clamp(e.anchor, 0, e.length);
+    e.hintLength = Clamp(e.hintLength, 0, 128);
+    if (e.scroll < 0) e.scroll = 0;
+}
+
+// The text ends at a 0 byte, if there is one before its length.
+static void AreaTrim(ref Edit e) {
+    if (laidN < e.length) e.length = laidN;
+    e.caret = Clamp(e.caret, 0, e.length);
+    e.anchor = Clamp(e.anchor, 0, e.length);
+}
+
+static int AreaPrev(in byte[] t, int n, int at) {
+    n = Clamp(n, 0, t.Length);
+    at = Clamp(at, 0, n);
+    if (at == 0) return 0;
+    int i = at - 1;
+    int k = 0;
+    while (i > 0 && k < 3 && (t[i] & 0xC0) == 0x80) {
+        i--;
+        k++;
+    }
+    int used = 1;
+    Win.Decode(t, i, n, out used);
+    if (i + used == at) return i;
+    return at - 1;
+}
+
+static int AreaNext(in byte[] t, int n, int at) {
+    n = Clamp(n, 0, t.Length);
+    if (at >= n) return n;
+    if (at < 0) return 0;
+    int used = 1;
+    Win.Decode(t, at, n, out used);
+    return Clamp(at + used, 0, n);
+}
+
+static int AreaPrevWord(in byte[] t, int n, int at) {
+    int i = Clamp(at, 0, Clamp(n, 0, t.Length));
+    while (i > 0 && !WordByte(t[i - 1])) i--;
+    while (i > 0 && WordByte(t[i - 1])) i--;
+    return i;
+}
+
+static int AreaNextWord(in byte[] t, int n, int at) {
+    n = Clamp(n, 0, t.Length);
+    int i = Clamp(at, 0, n);
+    while (i < n && WordByte(t[i])) i++;
+    while (i < n && !WordByte(t[i])) i++;
+    return i;
+}
+
+static void AreaDelete(ref byte[] t, ref Edit e) {
+    int a = Min(e.caret, e.anchor);
+    int b = Max(e.caret, e.anchor);
+    if (a == b) return;
+    int d = b - a;
+    for (int i = a; i + d < e.length && i + d < t.Length; i++) t[i] = t[i + d];
+    e.length -= d;
+    e.caret = a;
+    e.anchor = a;
+}
+
+// n bytes of s from `at` put in at the caret, in place of the selection;
+// what does not fit is dropped, whole characters at a time.
+static void AreaPut(ref byte[] t, ref Edit e, in byte[] s, int at, int n) {
+    AreaDelete(ref t, ref e);
+    at = Clamp(at, 0, s.Length);
+    n = Clamp(n, 0, s.Length - at);
+    int room = t.Length - e.length;
+    if (n > room) {
+        n = Max(0, room);
+        while (n > 0 && at + n < s.Length && (s[at + n] & 0xC0) == 0x80) n--;
+    }
+    if (n <= 0) return;
+    for (int i = e.length - 1; i >= e.caret; i--) {
+        if (i + n < t.Length && i >= 0) t[i + n] = t[i];
+    }
+    for (int i = 0; i < n; i++) {
+        if (e.caret + i < t.Length) t[e.caret + i] = s[at + i];
+    }
+    e.length += n;
+    e.caret += n;
+    e.anchor = e.caret;
+}
+
+static void AreaCopy(in byte[] t, in Edit e) {
+    int a = Min(e.caret, e.anchor);
+    int b = Max(e.caret, e.anchor);
+    if (b > a) CopyBytes(t, a, b - a);
+}
+
+static bool hitAtEnd;                   // the byte AreaHit found is at the end of a wrapped line
+
+// The byte of a text area's text (layout ent, its text at tx, its first
+// line's top at y0) nearest window pixel (x, y).
+static int AreaHit(in byte[] t, int ent, int tx, int y0, int x, int y) {
+    hitAtEnd = false;
+    int first = lyFirst[ent];
+    int count = lyN[ent];
+    if (count == 0) return 0;
+    int i = Clamp(FirstInView(first, count, y - y0 + 1), 0, count - 1);
+    int li = RingAt(first + i);
+    walkMd = false;
+    walkP = look.textSize;
+    int b = Walk(t, 0, li, (x - tx - lnX[li]) * 256, true);
+    if (i + 1 < count && b == lnEnd[li] && lnStart[RingAt(first + i + 1)] == b) hitAtEnd = true;
+    return b;
+}
+
+// The line (a ring place) the caret is shown on.
+static int CaretLine(int ent, int caret, bool atEnd) {
+    int first = lyFirst[ent];
+    int count = lyN[ent];
+    if (count == 0) return RingAt(first);
+    int lo = 0;
+    int hi = count - 1;
+    while (lo < hi) {
+        int mid = (lo + hi + 1) / 2;
+        if (lnStart[RingAt(first + mid)] <= caret) lo = mid;
+        else hi = mid - 1;
+    }
+    if (atEnd && lo > 0 && lnStart[RingAt(first + lo)] == caret && lnEnd[RingAt(first + lo - 1)] == caret) lo--;
+    return RingAt(first + lo);
+}
+
+// The caret to line i of the layout (clamped), at the goal's x.
+static void AreaToLine(in byte[] t, ref Edit e, int ent, int i) {
+    int first = lyFirst[ent];
+    int count = lyN[ent];
+    int cl = CaretLine(ent, e.caret, e.atEnd);
+    walkMd = false;
+    walkP = look.textSize;
+    if (e.goal == 0) e.goal = Walk(t, 0, cl, e.caret, false) + lnX[cl] * 256 + 1;
+    if (i < 0) {
+        e.caret = 0;
+        e.atEnd = false;
+        return;
+    }
+    if (i >= count) {
+        e.caret = e.length;
+        e.atEnd = false;
+        return;
+    }
+    int li = RingAt(first + i);
+    int b = Walk(t, 0, li, e.goal - 1 - lnX[li] * 256, true);
+    e.caret = Clamp(b, 0, e.length);
+    e.atEnd = i + 1 < count && b == lnEnd[li] && lnStart[RingAt(first + i + 1)] == b;
+}
+
+// A key or a character typed into a focused text area: whether the text changed.
+static bool AreaKey(ref byte[] t, ref Edit e, int ent, int rows) {
+    bool shift = (evMods & Win.ModShift) != 0;
+    bool ctrl = (evMods & Win.ModCtrl) != 0;
+    if (evKind == Win.EvChar && !evUsed) {
+        int c = evCode;
+        if (c < 32 || c == 127 || (ctrl && (evMods & Win.ModAlt) == 0)) return false;
+        byte[4] b;
+        int n = Win.Encode(c, ref b, 0);
+        int was = e.length;
+        int caretWas = e.caret;
+        AreaPut(ref t, ref e, b, 0, n);
+        e.goal = 0;
+        e.atEnd = false;
+        Took();
+        return e.length != was || e.caret != caretWas;
+    }
+    if (evKind != Win.EvKeyDown || evUsed) return false;
+    int k = evKey;
+    int first = lyFirst[ent];
+    int count = lyN[ent];
+    int cl = CaretLine(ent, e.caret, e.atEnd);
+    int ci = Clamp(cl - first, 0, Max(0, count - 1));
+    if (k == Win.KUp || k == Win.KDown || k == Win.KPageUp || k == Win.KPageDown) {
+        if (ctrl && (k == Win.KPageUp || k == Win.KPageDown)) return false;
+        int d = k == Win.KUp ? -1 : k == Win.KDown ? 1 : k == Win.KPageUp ? -rows : rows;
+        AreaToLine(t, ref e, ent, ci + d);
+        if (!shift) e.anchor = e.caret;
+        Took();
+        return false;
+    }
+    int to = -1;
+    bool keepGoal = false;
+    bool end = false;
+    if (k == Win.KLeft) {
+        if (!shift && e.caret != e.anchor) to = Min(e.caret, e.anchor);
+        else to = ctrl ? AreaPrevWord(t, e.length, e.caret) : AreaPrev(t, e.length, e.caret);
+    } else if (k == Win.KRight) {
+        if (!shift && e.caret != e.anchor) to = Max(e.caret, e.anchor);
+        else to = ctrl ? AreaNextWord(t, e.length, e.caret) : AreaNext(t, e.length, e.caret);
+    } else if (k == Win.KHome) {
+        to = ctrl ? 0 : lnStart[cl];
+    } else if (k == Win.KEnd) {
+        if (ctrl) {
+            to = e.length;
+        } else {
+            to = lnEnd[cl];
+            end = ci + 1 < count && lnStart[RingAt(first + ci + 1)] == to;
+        }
+    } else if (k == Win.KBackspace || k == Win.KDelete) {
+        if (e.caret == e.anchor) {
+            if (k == Win.KBackspace) e.anchor = ctrl ? AreaPrevWord(t, e.length, e.caret) : AreaPrev(t, e.length, e.caret);
+            else e.anchor = ctrl ? AreaNextWord(t, e.length, e.caret) : AreaNext(t, e.length, e.caret);
+        }
+        int was = e.length;
+        AreaDelete(ref t, ref e);
+        e.goal = 0;
+        e.atEnd = false;
+        Took();
+        return e.length != was;
+    } else if (k == Win.KEnter) {
+        if (e.sends && !shift) {
+            e.enter = true;
+            Took();
+            return false;
+        }
+        int was = e.length;
+        AreaPut(ref t, ref e, "\n", 0, 1);
+        e.goal = 0;
+        e.atEnd = false;
+        Took();
+        return e.length != was;
+    } else if (ctrl && k == 'A') {
+        e.anchor = 0;
+        e.caret = e.length;
+        e.atEnd = false;
+        Took();
+        return false;
+    } else if (ctrl && (k == 'C' || k == Win.KInsert)) {
+        AreaCopy(t, e);
+        Took();
+        return false;
+    } else if (ctrl && k == 'X') {
+        AreaCopy(t, e);
+        int was = e.length;
+        AreaDelete(ref t, ref e);
+        e.goal = 0;
+        Took();
+        return e.length != was;
+    } else if ((ctrl && k == 'V') || (shift && k == Win.KInsert)) {
+        int was = e.length;
+        int caretWas = e.caret;
+        int n = PasteLines();
+        AreaPut(ref t, ref e, bigClip, 0, n);
+        e.goal = 0;
+        e.atEnd = false;
+        Took();
+        return e.length != was || e.caret != caretWas;
+    } else {
+        return false;
+    }
+    e.caret = Clamp(to, 0, e.length);
+    e.atEnd = end;
+    if (!keepGoal) e.goal = 0;
+    if (!shift) e.anchor = e.caret;
+    Took();
+    return false;
+}
+
+}

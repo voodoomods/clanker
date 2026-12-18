@@ -1,0 +1,47 @@
+// The ATmega32U4's console on USART1's sender, PD3 (an Arduino Leonardo's
+// pin 1, "TX"): for a board with a USB bridge of its own, or a bridge wired
+// to that pin, and for simavr (`console = "uart"`, the chip's default).
+// 115200 baud, 8 bits, no parity. Nothing here needs an interrupt.
+
+namespace Chip;
+
+registers USART1 at 0xC8 {
+    byte UCSR1A at 0;               // bit 5 room for a byte, bit 6 all sent, bit 1 the baud rate doubled
+    byte UCSR1B at 1;               // bit 3 the sender, bit 4 the receiver
+    byte UCSR1C at 2;               // 6: 8 bits, no parity, one stop bit
+    byte UBRR1L at 4;               // the clock divided by 8 times the baud rate (doubled), less 1
+    byte UBRR1H at 5;
+    byte UDR1 at 6;
+}
+
+// 16 MHz / (8 * 17) is 117647, 2.1% fast: what an Arduino sets for 115200
+// and what a USB bridge takes.
+static void ConsoleOn() {
+    USART1.UCSR1A = 2;
+    USART1.UBRR1H = 0;
+    USART1.UBRR1L = (byte)((ClockHz / 4 / 115200 - 1) / 2);
+    USART1.UCSR1C = 6;
+    USART1.UCSR1B = 8;
+}
+
+static void ConsoleReady() { }
+
+// Writes count bytes of s, from s[start] on, and waits for room for each.
+static void Write(in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length
+    requires start + count <= s.Length
+{
+    for (ushort i = 0; i < count; i++) {
+        while ((USART1.UCSR1A & 0x20) == 0) { }
+        USART1.UDR1 = s[start + i];
+    }
+}
+
+// Where a program that has stopped ends: asleep with its interrupts off,
+// nothing wakes the processor; the sender goes on sending what it was
+// given.
+static void ConsoleHalt() {
+    InterruptsOff();
+    while (true) Wait();
+}

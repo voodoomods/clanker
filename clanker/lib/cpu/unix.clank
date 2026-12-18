@@ -1,0 +1,14 @@
+// What the libraries that talk to a server on this computer ask of Linux
+// (x11.clank a window's, pulse.clank the sound's). Compiled into a program
+// that uses one of them; the bodies are clanker/lib/cpu/unix.ll's.
+
+namespace Unix;
+
+extern long UnixSocket();                                   // a unix stream socket, or -errno
+extern long UnixConnect(int fd, in byte[] path, int n);     // 0, or -errno; a 0 first: the abstract name
+extern long UnixSend(int fd, in byte[] s, int start, int count);    // sent, or -errno (no SIGPIPE)
+extern long UnixPoll(int fd, int ms);                       // 1 readable, 0 the time is up, or -errno
+extern int UnixEnv(in byte[] name, int n, ref byte[] into); // the variable's length, -1 for none
+extern long UnixOpenFile(in byte[] path, int n);            // a descriptor to read, or -errno
+extern long UnixClose(int fd);
+extern int UnixHost(ref byte[] into);                       // the computer's name

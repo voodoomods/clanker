@@ -1,0 +1,142 @@
+// The STM32H7's SPI 1 to 3, as the side that gives the clock.
+//
+// Eight bits at a time, the most significant first. The device's select
+// line is a pin of the program's (PinOut, PinLow, PinHigh). The clock is
+// 100 MHz (PLL1's second output) divided by a power of two from 2 to 256:
+// 50 MHz down to 390,625 Hz. The registers, their bits and the order of
+// the steps are ST's (stm32h743xx.h, stm32h7xx_hal_spi.c).
+
+namespace Chip;
+
+const uint SpiClockHz = 100000000;
+
+registers Spi {
+    uint CR1 at 0x00 {
+        bool SPE at 0;          // on
+        bool CSTART at 9;       // written 1: bytes given to it are sent
+        bool SSI at 12;         // the select line it would listen to, held high
+    }
+    uint CR2 at 0x04;           // how many bytes: 0 is until told otherwise
+    uint CFG1 at 0x08 {
+        uint DSIZE at 4:0;      // bits a time, less 1
+        uint FTHLV at 8:5;      // how many make it say "there is one", less 1
+        bool RXDMAEN at 14;     // a DMA stream takes what comes in
+        bool TXDMAEN at 15;     // a DMA stream gives what goes out
+        uint MBR at 30:28;      // the clock divided by 2 that many times and once more
+    }
+    uint CFG2 at 0x0C {
+        bool MASTER at 22;      // it gives the clock
+        bool LSBFRST at 23;
+        bool CPHA at 24;        // read on the clock's second edge
+        bool CPOL at 25;        // the clock rests high
+        bool SSM at 26;         // its select line is the SSI bit, not a pin
+        bool AFCNTR at 31;      // its pins stay its own while it is off
+    }
+    uint SR at 0x14 {
+        bool RXP at 0;          // a byte has come in
+        bool TXP at 1;          // there is room for a byte to send
+        bool EOT at 3;          // the bytes CR2 asked for have all gone out and come in
+        bool OVR at 6;          // a byte came in with no room left
+        bool TXC at 12;         // everything given to it has gone out
+    }
+    uint IFCR at 0x18;          // written 1, a flag is taken back
+    byte TXDR at 0x20;
+    byte RXDR at 0x30;
+}
+
+Spi SPI1 at 0x40013000;
+Spi SPI2 at 0x40003800;
+Spi SPI3 at 0x40003C00;
+
+static void SpiStart(Spi s) {
+    s.CR1.SPE = true;
+    s.CR1.CSTART = true;
+}
+
+// On, at the fastest clock that is not over hz (SpiHz says which), in
+// mode 0: the clock rests low and a bit is read on its first edge.
+static void SpiOn(Spi s, uint hz)
+    requires hz > 0
+{
+    atomic {
+        if (s == SPI1) RCC.APB2ENR.SPI1EN = true;
+        else if (s == SPI2) RCC.APB1LENR.SPI2EN = true;
+        else RCC.APB1LENR.SPI3EN = true;
+        uint settle = RCC.APB1LENR;
+    }
+    s.CR1 = 1 << 12;
+    uint halvings = 0;
+    while (halvings < 7 && (SpiClockHz >> (int)(halvings + 1)) > hz) halvings++;
+    s.CFG1.Write(DSIZE: 7, FTHLV: 0, MBR: halvings);
+    s.CFG2.Write(MASTER: true, SSM: true, AFCNTR: true);
+    s.CR2 = 0;
+    SpiStart(s);
+}
+
+static void SpiOff(Spi s) {
+    while (!s.SR.TXC) { }
+    s.CR1.SPE = false;
+}
+
+// The clock it has.
+static uint SpiHz(Spi s) {
+    return SpiClockHz >> (int)(s.CFG1.MBR + 1);
+}
+
+// The mode, 0 to 3: 2 and 3 rest the clock high, 1 and 3 read a bit on its
+// second edge.
+static void SpiMode(Spi s, int mode) {
+    while (!s.SR.TXC) { }
+    s.CR1.SPE = false;
+    s.CFG2.Update(CPOL: (mode & 2) != 0, CPHA: (mode & 1) != 0);
+    SpiStart(s);
+}
+
+// The three pins: function is the number the data sheet gives for this
+// SPI on those pins (5 for SPI1 on PA5, PA7 and PA6).
+static void SpiPins(Spi s, int clock, int output, int input, uint function)
+    requires 0 <= clock && clock < Pins
+    requires 0 <= output && output < Pins
+    requires 0 <= input && input < Pins
+    requires function < 16          // the chip has 16 of them for a pin
+{
+    PinTo(clock, function);
+    PinTo(output, function);
+    PinTo(input, function);
+}
+
+// One byte out, and the one that came in meanwhile.
+static byte SpiByte(Spi s, byte b) {
+    while (!s.SR.TXP) { }
+    s.TXDR = b;
+    while (!s.SR.RXP) { }
+    return s.RXDR;
+}
+
+// Sends the first array while filling the second with what comes in: as
+// many bytes as the shorter has. Up to 8 bytes are on their way at a time.
+static void SpiSwap(Spi s, in byte[] send, ref byte[] take) {
+    int n = send.Length < take.Length ? send.Length : take.Length;
+    int sent = 0;
+    int got = 0;
+    while (got < n) {
+        if (sent < n && sent - got < 8 && s.SR.TXP) {
+            s.TXDR = send[sent];
+            sent++;
+        }
+        if (s.SR.RXP) {
+            take[got] = s.RXDR;
+            got++;
+        }
+    }
+}
+
+// Sends every byte; what comes in meanwhile is dropped.
+static void SpiSend(Spi s, in byte[] bytes) {
+    for (int i = 0; i < bytes.Length; i++) SpiByte(s, bytes[i]);
+}
+
+// Fills the array with what comes in while as many zeros go out.
+static void SpiTake(Spi s, ref byte[] into) {
+    for (int i = 0; i < into.Length; i++) into[i] = SpiByte(s, 0);
+}

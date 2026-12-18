@@ -1,0 +1,115 @@
+// The console, over the debug probe: SEGGER's RTT. The firmware keeps a
+// block of memory at a known address that says where a ring buffer is, and
+// the probe reads the buffer while the program runs (OpenOCD's `rtt`
+// commands, or a J-Link). No pins, no UART, no interrupt.
+//
+// The block and the buffers are written here as registers, because that is
+// what they are to the program: memory something else reads and writes. A
+// chip's library says where they go with RttBase (on the STM32H7, the start
+// of the memory no cache stands in front of).
+//
+// Needs from the chip's library: RttBase, ClockHz and Ticks().
+
+namespace Console;
+
+using Chip;
+using Core;
+
+const uint RttUpSize = 0x2000;      // bytes of output the probe may leave unread
+const uint RttDownSize = 16;
+
+registers RTT at RttBase {
+    byte[16] ID at 0;               // "SEGGER RTT": what the probe looks for
+    int MaxUp at 16;                // buffers to the probe
+    int MaxDown at 20;              // buffers from it
+    uint UpName at 24;
+    uint UpBuffer at 28;
+    uint UpSize at 32;
+    uint UpWrite at 36;             // where the program writes next
+    uint UpRead at 40;              // where the probe reads next: the probe moves it
+    uint UpFlags at 44;
+    uint DownName at 48;
+    uint DownBuffer at 52;
+    uint DownSize at 56;
+    uint DownWrite at 60;
+    uint DownRead at 64;
+    uint DownFlags at 68;
+    byte[16] Name at 72;            // the two buffers' name, for the probe's list
+    byte[0x2000] Up at 0x100;
+    byte[16] Down at 0x2100;
+}
+
+static void RttName(in byte[] s)
+    requires s.Length <= 16
+{
+    for (int i = 0; i < s.Length; i++) RTT.Name[i] = s[i];
+}
+
+static void RttId(in byte[] s)
+    requires s.Length <= 16
+{
+    for (int i = 0; i < s.Length; i++) RTT.ID[i] = s[i];
+}
+
+// Sets the block up. The ID goes in last: a probe that finds it finds the
+// rest in place.
+static void ConsoleOn() {
+    for (int i = 0; i < 16; i++) {
+        RTT.ID[i] = 0;
+        RTT.Name[i] = 0;
+    }
+    RttName("Terminal");
+    RTT.MaxUp = 1;
+    RTT.MaxDown = 1;
+    RTT.UpName = RttBase + 72;
+    RTT.UpBuffer = RttBase + 0x100;
+    RTT.UpSize = RttUpSize;
+    RTT.UpWrite = 0;
+    RTT.UpRead = 0;
+    RTT.UpFlags = 0;
+    RTT.DownName = RttBase + 72;
+    RTT.DownBuffer = RttBase + 0x2100;
+    RTT.DownSize = RttDownSize;
+    RTT.DownWrite = 0;
+    RTT.DownRead = 0;
+    RTT.DownFlags = 0;
+    RttId("SEGGER RTT");
+}
+
+// Writes count bytes of s, from s[start] on. When the buffer is full and no
+// probe has read for two seconds, the rest is dropped: a program with no
+// probe attached must not stop at its first message.
+static void Write(in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length
+    requires start + count <= s.Length
+{
+    int i = start;
+    int end = start + count;
+    bool waiting = false;
+    uint since = 0;
+    while (i < end) {
+        uint wr = RTT.UpWrite;
+        uint rd = RTT.UpRead;
+        uint space = rd > wr ? rd - wr - 1 : RttUpSize - wr + rd - 1;
+        if (space == 0) {
+            if (!waiting) {
+                waiting = true;
+                since = Ticks();
+            }
+            if (Ticks() - since > 2 * ClockHz) return;
+            continue;
+        }
+        waiting = false;
+        uint chunk = RttUpSize - wr;            // up to the buffer's end, then around
+        if (chunk > space) chunk = space;
+        if (chunk > (uint)(end - i)) chunk = (uint)(end - i);
+        for (uint k = 0; k < chunk; k++) {
+            RTT.Up[wr + k] = s[i];
+            i++;
+        }
+        wr += chunk;
+        if (wr == RttUpSize) wr = 0;
+        RTT.UpWrite = wr;                       // now the probe sees them
+    }
+}

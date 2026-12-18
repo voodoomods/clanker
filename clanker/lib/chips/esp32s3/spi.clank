@@ -1,0 +1,53 @@
+// The ESP32-S3's SPI2 and SPI3: what is its own. The rest is the
+// Espressif chips' (clanker/lib/arch/espressif/spi.clank). The registers,
+// their bits and the order of the steps are ESP-IDF 6.1's (soc/spi_reg.h,
+// hal/spi_ll.h).
+
+namespace Chip;
+
+const uint SpiClockHz = 80000000;
+
+Spi SPI2 at 0x60024000;
+Spi SPI3 at 0x60025000;
+
+// The SPI's clocks on and its reset, then its own clock: the bus's 80 MHz.
+static void SpiClocks(Spi s) {
+    atomic {
+        if (s == SPI2) {
+            SYSTEM.PERIP_CLK_EN0.SPI2_CLK_EN = true;
+            SYSTEM.PERIP_RST_EN0.SPI2_RST = true;
+            SYSTEM.PERIP_RST_EN0.SPI2_RST = false;
+        } else {
+            SYSTEM.PERIP_CLK_EN0.SPI3_CLK_EN = true;
+            SYSTEM.PERIP_RST_EN0.SPI3_RST = true;
+            SYSTEM.PERIP_RST_EN0.SPI3_RST = false;
+        }
+    }
+    s.CLK_GATE.Write(CLK_EN: true, MST_CLK_ACTIVE: true, MST_CLK_SEL: true);
+}
+
+static void SpiOff(Spi s) {
+    s.CLK_GATE = 0;
+}
+
+static void SpiDrives(int pin, uint signal)
+    requires 0 <= pin && pin < Pins
+{
+    PinThroughMatrix(pin);
+    GPIO.FUNC_OUT_SEL_CFG[pin].Write(OUT_SEL: signal, OEN_SEL: true);
+    if (pin < 32) GPIO.ENABLE_W1TS = (uint)1 << pin;
+    else GPIO.ENABLE1_W1TS = (uint)1 << (pin - 32);
+}
+
+// The three pins, any; -1 is no pin. The same pin as output and input
+// makes the SPI hear itself.
+static void SpiPins(Spi s, int clock, int output, int input)
+    requires -1 <= clock && clock < Pins
+    requires -1 <= output && output < Pins
+    requires -1 <= input && input < Pins
+{
+    uint first = s == SPI2 ? (uint)101 : 66;    // the clock's signal; the input's and the output's follow
+    if (clock >= 0) SpiDrives(clock, first);
+    if (output >= 0) SpiDrives(output, first + 2);
+    if (input >= 0) PinFeeds(input, first + 1);
+}

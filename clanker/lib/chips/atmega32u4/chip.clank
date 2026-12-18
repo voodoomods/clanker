@@ -1,0 +1,112 @@
+// Microchip's ATmega32U4, the chip of the Arduino Leonardo and Micro and of
+// the small boards made like them: an 8-bit AVR with 32 KB of flash, 2.5 KB
+// of RAM and a USB device of its own. This file is the chip's start: its
+// interrupts, and how a program ends.
+//
+// The registers and their bits are the datasheet's (Atmel-7766). Tried in
+// simavr, an emulator of the chip, and on an Arduino Leonardo.
+//
+// The clock is the board's: a Leonardo has a 16 MHz crystal, and the chip's
+// fuses, set when the board was made, choose it. Nothing here sets a clock
+// up. A board with another crystal (the 8 MHz ones at 3.3 V) needs another
+// ClockHz, which is not a setting yet.
+//
+// The console is one of two, by the `console` setting: the chip's own USB
+// port, as a serial port to the computer (usb.clank: what a Leonardo's
+// board file asks for), or USART1's sender on PD3 (uart.clank).
+//
+// On this chip a program's texts and tables are in RAM, with its
+// variables: the processor can't read flash as memory. 2.5 KB is all there
+// is, and the stack is in it too.
+
+namespace Chip;
+
+using Console;
+global using Chip;          // a program names what is here without `Chip.`
+
+const uint ClockHz = 16000000;      // a Leonardo's crystal
+const int IrqMost = 43;             // the chip's interrupts are 1 to 42, the vectors of the datasheet's table
+
+const int IrqPins = 1;              // what PinWatch asks for: the handler of every watched pin
+const int IrqPinD0 = 1;             // INT0: PD0's changes, in a program that sets the registers itself
+const int IrqPinD1 = 2;             // INT1: PD1's
+const int IrqPinD2 = 3;             // INT2: PD2's
+const int IrqPinD3 = 4;             // INT3: PD3's
+const int IrqPinE6 = 7;             // INT6: PE6's
+const int IrqUsbGeneral = 10;       // the USB bus: a reset, mostly
+const int IrqUsbEndpoint = 11;      // a USB endpoint: a request on endpoint 0
+const int IrqTimer1Compare = 17;    // TIMER1_COMPA: what TickEvery asks for
+const int IrqAlarm = 18;            // TIMER1_COMPB: what AlarmIn and AlarmEvery ask for
+const int IrqTimer1Overflow = 20;
+const int IrqUart = 25;             // USART1_RX: what UartListen asks for
+const int IrqUsartReceived = 25;    // USART1's
+
+registers SLEEP at 0x53 {
+    byte SMCR at 0;                 // bit 0: `sleep` sleeps; bits 3:1 how deep, 0 the lightest (devices go on)
+}
+
+// The compiler's own on this chip.
+extern void Wait();             // sleeps until an interrupt
+extern void InterruptsOff();    // none is taken until InterruptsOn; they stay pending
+extern void InterruptsOn();
+extern int Cores();
+extern bool Handled();          // whether the firmware has an interrupt handler: the compiler knows
+extern bool ConsoleWaits();     // whether the firmware was built with `console_wait=open`
+// Goes round `turns` times (0 is 65536), four cycles a turn: a wait counted
+// in instructions. Exact only where nothing interrupts it.
+extern void Spin(ushort turns);
+// Said by a function that asks the chip for an interrupt: a program that
+// calls it must have a handler for that interrupt, or it is not compiled.
+extern void NeedsHandler(int irq);
+// Whether the program reaches a function that asks for this interrupt.
+extern bool Asked(int irq);
+
+// What the startup code calls before Main. The chip's interrupts are off
+// until here: a boot loader leaves them so. They go on if the firmware has
+// a handler, which one with the USB console always has. In one with none
+// they stay off: an interrupt a device asks for is then never taken, so
+// none can arrive with nowhere to go, and the firmware doesn't carry Fault
+// and its text. (A program that calls InterruptsOn itself gets both.)
+static void Boot() {
+    SLEEP.SMCR = 1;
+    ConsoleOn();
+    TimeOn();
+    if (Handled()) InterruptsOn();
+    ConsoleReady();
+}
+
+// The end of a program that has nothing left to do, and what the startup
+// code calls when Main returns: the chip sleeps, its interrupts go on
+// being handled, and the console goes on sending what it was given.
+static void Finish() {
+    while (true) Wait();
+}
+
+// The line number in what a failed check prints (Console.StopAt). Through
+// PrintInt: a 64-bit division is a long routine on this processor, and a
+// program that prints no `long` should not carry it for this.
+static void StopLine(int line) { PrintInt(line); }
+
+// PrintInt and PrintUInt keep their own 32-bit routine (Console), for the
+// same reason.
+const bool DecimalsByLong = false;
+
+// For the chips with two cores (print.clank's StopAt asks): there is no
+// other core here.
+static void OtherStill() { }
+
+// Where Fault ends: the program stops where it is, its interrupts off. The
+// pins stay as they are; the console's file says what goes on (with the
+// USB one, the computer's requests are still answered).
+static void Halt() {
+    ConsoleHalt();
+}
+
+// Where an interrupt goes that the program let through and has no handler
+// for. The chip doesn't say which one it was: every vector without a
+// handler leads here. (An AVR has no exceptions: a wrong address or a
+// division by zero is not something the processor notices.)
+static void Fault() {
+    Print("\nfault: an interrupt with no handler\n");     // short: a text is RAM here
+    Halt();
+}

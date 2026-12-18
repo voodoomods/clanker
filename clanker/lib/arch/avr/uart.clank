@@ -1,0 +1,139 @@
+// The UART of an ATmega: one (the chip's USART, with its clock pin left
+// alone). On the ATmega32U4 it is UART1, on PD3 (sender) and PD2
+// (receiver), an Arduino Leonardo's pins 1 and 0; on the ATmega328P UART0,
+// on PD1 and PD0, which on an Arduino Uno is also the console and the
+// board's USB port. The pins are the chip's choice: there is no UartPins.
+//
+//     UartOn(UART1, 9600);
+//     UartSendAll(UART1, "AT\r\n");
+//     byte b;
+//     if (UartTake(UART1, out b)) ...
+//
+// The chip holds the byte that arrived and the one arriving, and no more:
+// a program takes each before the next but one has come (174 microseconds
+// at 115,200 baud), or bytes are lost and UartErrors says so. A handler
+// does it in time: UartListen, and the one marked [Interrupt(IrqUart)]
+// calls UartTake until it says no.
+//
+// The registers are the datasheet's (ATmega16U4/32U4, chapter 18;
+// ATmega328P, chapter 19).
+
+namespace Chip;
+
+// Whether a byte arrives with a check bit, and which.
+enum Parity : byte { None, Even, Odd }
+
+// What UartErrors reports, added up.
+const uint UartOverrun = 1;         // bytes arrived with no room left for them, and are lost
+const uint UartFraming = 2;         // a byte's stop bit was not there
+const uint UartParity = 4;          // a byte's check bit was wrong
+const uint UartBreak = 8;           // the line was held low for longer than a byte
+
+registers Uart {
+    byte A at 0;                    // bit 7 a byte has arrived, 6 all is sent (a 1 written takes it back), 5 room for a
+                                    // byte to send, 4 no stop bit, 3 a byte was lost, 2 wrong check bit, 1 baud doubled
+    byte B at 1;                    // bit 7 an arrived byte asks for the interrupt, 4 the receiver is on, 3 the sender
+    byte C at 2;                    // bits 5:4 the check bit (2 even, 3 odd), 3 two stop bits, 2:1 = 3 eight bits
+    ushort BAUD at 4;               // the clock, divided by 8 and by this plus 1
+    byte DATA at 6;
+}
+
+static byte uartErrors;             // what UartTake saw, until UartErrors is asked
+static bool uartSent;               // a byte was sent since the last UartFlush
+
+// On at 8 bits, no check bit, one stop bit. The speed is the nearest the
+// chip's clock divides to: at 16 MHz 9,600 is 9,615 and 115,200 is 117,647
+// (2.1% fast, which a receiver takes; 3% is about where bytes go wrong).
+static void UartOn(Uart u, uint baud)
+    requires 600 <= baud && baud <= 2000000
+{
+    u.BAUD = (ushort)((ClockHz / 4 / baud + 1) / 2 - 1);
+    u.C = 0x06;
+    uartErrors = 0;
+    uartSent = false;
+    // The baud rate doubled, and "all is sent" taken back. Bit 5 (room for
+    // a byte) is the chip's own to say, and is written back as it was
+    // read: the chip leaves it alone, simavr 1.6 may not.
+    u.A = (byte)(u.A & 0x20 | 0x42);
+    u.B = 0x18;
+}
+
+// The speed it runs at.
+static uint UartHz(Uart u) {
+    return ClockHz / 8 / ((uint)u.BAUD + 1);
+}
+
+static void UartFormat(Uart u, Parity parity, int stops)
+    requires stops == 1 || stops == 2
+{
+    u.C = (byte)(0x06 | (parity == Parity.Even ? 0x20 : parity == Parity.Odd ? 0x30 : 0) | (stops == 2 ? 0x08 : 0));
+}
+
+// Off: the two pins are the program's again.
+static void UartOff(Uart u) {
+    u.B = 0;
+}
+
+static bool UartCanSend(Uart u) {
+    return (u.A & 0x20) != 0;
+}
+
+// Waits for room, then gives the byte to the sender.
+static void UartSend(Uart u, byte b) {
+    while ((u.A & 0x20) == 0) { }
+    atomic {
+        u.DATA = b;
+        // "All is sent" starts again with this byte. (Bit 5: see UartOn.)
+        u.A = (byte)(u.A & 0x20 | 0x42);
+        uartSent = true;
+    }
+}
+
+static void UartSendAll(Uart u, in byte[] bytes) {
+    for (int i = 0; i < bytes.Length; i++) UartSend(u, bytes[i]);
+}
+
+// Waits until the last byte's stop bit has left the pin.
+static void UartFlush(Uart u) {
+    if (!uartSent) return;
+    while ((u.A & 0x40) == 0) { }
+    uartSent = false;
+}
+
+// The next byte that arrived, if there is one. A byte that came wrong is
+// given as it came, and UartErrors says what was wrong.
+static bool UartTake(Uart u, out byte b) {
+    byte a = u.A;
+    if ((a & 0x80) == 0) {
+        b = 0;
+        return false;
+    }
+    b = u.DATA;
+    uartErrors = (byte)(uartErrors | a & 0x1C);
+    if ((a & 0x10) != 0 && b == 0) uartErrors = (byte)(uartErrors | 0x80);
+    return true;
+}
+
+// What went wrong since the last call: UartOverrun, UartFraming,
+// UartParity, UartBreak, added up; 0 when nothing did.
+static uint UartErrors(Uart u) {
+    byte seen;
+    atomic {
+        seen = uartErrors;
+        uartErrors = 0;
+    }
+    return (uint)((seen & 0x08) != 0 ? UartOverrun : 0) | (uint)((seen & 0x10) != 0 ? UartFraming : 0)
+         | (uint)((seen & 0x04) != 0 ? UartParity : 0) | (uint)((seen & 0x80) != 0 ? UartBreak : 0);
+}
+
+// The handler marked [Interrupt(IrqUart)] runs when a byte has arrived. It
+// calls UartTake until that says no: taking the byte is what takes the
+// request back.
+static void UartListen(Uart u) {
+    NeedsHandler(IrqUart);
+    atomic { u.B = (byte)(u.B | 0x80); }
+}
+
+static void UartUnlisten(Uart u) {
+    atomic { u.B = (byte)(u.B & ~0x80); }
+}

@@ -1,0 +1,37 @@
+// Which devices answer on an I2C bus: the first thing to run when wiring a
+// sensor, to see it is there and at which address.
+//
+//     clanker build examples/mcu/rp2040/i2c-scan.clank --board pico --elf i2c-scan.elf --uf2 i2c-scan.uf2
+//     clanker build examples/mcu/rp2040/i2c-scan.clank --board canbed-dual --elf i2c-scan.elf --uf2 i2c-scan.uf2
+//
+// The bus is I2C 0 on the board's Sda and Scl: GP4 and GP5 on the Pico
+// (pins 6 and 7), GP12 and GP13 on the CANBed Dual's header. The chip's
+// pull-ups are on, which is enough for a short wire at 100,000 Hz; with
+// a longer one, add 4.7 kilohm resistors from each line to 3.3 V. A
+// device's board usually has them already. With nothing wired it prints
+// "0 found".
+//
+// I2cThere asks an address and says whether a device took it. The RP2040
+// can't send an address with nothing after it, so it reads one byte from
+// the device and drops it. Addresses 0x08 to 0x77 are the ones devices
+// have; the rest are reserved. Each call gives up after a tenth of a
+// second if the wires are stuck, so the scan always ends.
+//
+// On the CANBed Dual, don't scan the board's other bus (CanSda and
+// CanScl, I2C 1): the chip that runs its CAN buses is there, and a read
+// with no command before it makes that chip hold the clock low until the
+// board's power has been off. can.clank talks to it the way it wants.
+
+void Main() {
+    I2cPins(I2C0, Scl, Sda);
+    I2cOn(I2C0, 100000);
+    int found = 0;
+    for (int address = 0x08; address <= 0x77; address++) {
+        if (I2cThere(I2C0, address)) {
+            Print($"a device at 0x{address:X2}\n");     // :X2 is hexadecimal, two digits
+            found++;
+        }
+    }
+    Print($"{found} found\n");
+    I2cOff(I2C0);
+}

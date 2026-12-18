@@ -1,0 +1,197 @@
+// The I2C of Raspberry Pi's RP2 chips (the RP2040 and the RP2350 have the
+// same block, twice each), as the side that gives the clock. A chip's own
+// i2c.clank says where its two are: I2C0 and I2C1.
+//
+// Seven-bit addresses. A call gives up, and says false, when nobody
+// answers the address, when a byte is refused, or when the wires have been
+// stuck for a tenth of a second: it never waits for ever. The registers,
+// their bits and the order are the Pico SDK's (hardware/regs/i2c.h,
+// hardware_i2c/i2c.c); the clock's sums take off what the chip adds to
+// each bit, which the SDK's do not.
+
+namespace Chip;
+
+const uint I2cPatience = 100000;    // microseconds a call waits for the wires
+
+registers I2c {
+    uint CON at 0x00 {
+        bool MASTER_MODE at 0;
+        uint SPEED at 2:1;          // 2: the counts below are used
+        bool RESTART_EN at 5;
+        bool SLAVE_DISABLE at 6;
+        bool TX_EMPTY_CTRL at 8;    // TX_EMPTY waits for the last byte to have gone
+    }
+    uint TAR at 0x04;               // the address
+    uint DATA_CMD at 0x10;          // the byte; bit 8 read, bit 9 a stop after it, bit 10 a start before it
+    uint FS_SCL_HCNT at 0x1C;       // the clock's high time, in system clocks
+    uint FS_SCL_LCNT at 0x20;       // its low time
+    uint RAW_INTR_STAT at 0x34 {
+        bool TX_EMPTY at 4;
+        bool TX_ABRT at 6;
+        bool STOP_DET at 9;
+    }
+    uint RX_TL at 0x38;
+    uint TX_TL at 0x3C;
+    uint CLR_INTR at 0x40;          // reading takes every bit back
+    uint CLR_TX_ABRT at 0x54;
+    uint CLR_STOP_DET at 0x60;
+    uint ENABLE at 0x6C {
+        bool ON at 0;
+        bool ABORT at 1;            // gives the transfer up, with a stop
+    }
+    uint STATUS at 0x70 {
+        bool MST_ACTIVITY at 5;     // in the middle of a transfer
+    }
+    uint TXFLR at 0x74;             // bytes waiting to go
+    uint RXFLR at 0x78;             // bytes that came in
+    uint SDA_HOLD at 0x7C;
+    uint TX_ABRT_SOURCE at 0x80;    // why a transfer was given up: bit 0 the address, bit 3 a byte, not acknowledged
+    uint FS_SPKLEN at 0xA0;         // spikes shorter than this are not seen
+}
+
+// On, at a clock of hz or a little under (I2cHz says the most it can be):
+// 100,000 and 400,000 are the usual two. The wires' own rise time adds to
+// every bit, so the clock seen is lower still.
+static void I2cOn(I2c i, uint hz)
+    requires hz > 0
+{
+    i.ENABLE = 0;
+    i.CON.Write(MASTER_MODE: true, SPEED: 2, RESTART_EN: true, SLAVE_DISABLE: true, TX_EMPTY_CTRL: true);
+    i.TX_TL = 0;
+    i.RX_TL = 0;
+    uint period = (ClockHz + hz - 1) / hz;
+    uint low = period * 3 / 5;
+    uint spike = low < 16 ? 1 : low / 16;
+    if (spike > 255) spike = 255;
+    // The chip's high time is the count and the spike length and 7 more; its low time the count and 1.
+    uint high = period - low > spike + 15 ? period - low - spike - 7 : 8;
+    i.FS_SCL_HCNT = high;
+    i.FS_SCL_LCNT = low - 1;
+    i.FS_SPKLEN = spike;
+    i.SDA_HOLD = hz < 1000000 ? ClockHz / 10000000 * 3 + 1 : ClockHz / 25000000 * 3 + 1;
+    i.ENABLE = 1;
+}
+
+static void I2cOff(I2c i) {
+    i.ENABLE = 0;
+}
+
+// The most its clock can be.
+static uint I2cHz(I2c i) {
+    return ClockHz / (i.FS_SCL_HCNT + i.FS_SCL_LCNT + i.FS_SPKLEN + 8);
+}
+
+// The two pins, from those the chip gives this I2C: of every four in a row
+// the first two are I2C0's and the last two I2C1's, the data before the
+// clock (4 and 5, say, are I2C0's data and clock). Both are pulled up
+// inside the chip: that is enough for a short wire at 100,000; a longer
+// one or a faster clock wants resistors of a few kilohms to the supply.
+static void I2cPins(I2c i, int clock, int data)
+    requires 0 <= clock && clock < Pins
+    requires 0 <= data && data < Pins
+{
+    PinPull(clock, Pull.Up);
+    PinPull(data, Pull.Up);
+    PinTo(clock, PinFunction.I2c);
+    PinTo(data, PinFunction.I2c);
+}
+
+// Waits for the stop to have gone out.
+static bool I2cStops(I2c i) {
+    uint t0 = Micros();
+    while (!i.RAW_INTR_STAT.STOP_DET) {
+        if (Micros() - t0 > I2cPatience) return false;
+    }
+    uint dropped = i.CLR_STOP_DET;
+    return true;
+}
+
+// After a call that failed: the transfer is given up and the wires let go.
+static bool I2cFails(I2c i) {
+    if (i.TX_ABRT_SOURCE != 0) {
+        // Not acknowledged: the chip sends the stop itself.
+        uint dropped = i.CLR_TX_ABRT;
+        if (I2cStops(i)) return false;
+    }
+    i.ENABLE = 3;
+    uint t0 = Micros();
+    while (i.ENABLE.ABORT && Micros() - t0 < 10000) { }
+    i.ENABLE = 0;
+    uint gone = i.CLR_TX_ABRT;
+    gone = i.CLR_INTR;
+    i.ENABLE = 1;
+    return false;
+}
+
+// The address for what follows; false if the last transfer never ended.
+static bool I2cTo(I2c i, int address) {
+    uint t0 = Micros();
+    while (i.STATUS.MST_ACTIVITY) {
+        if (Micros() - t0 > I2cPatience) return false;
+    }
+    i.ENABLE = 0;
+    i.TAR = (uint)address;
+    i.ENABLE = 1;
+    return true;
+}
+
+static bool I2cSends(I2c i, in byte[] bytes, bool stop) {
+    for (int k = 0; k < bytes.Length; k++) {
+        bool last = k == bytes.Length - 1;
+        i.DATA_CMD = (last && stop ? (uint)1 << 9 : 0) | bytes[k];
+        uint t0 = Micros();
+        while (!i.RAW_INTR_STAT.TX_EMPTY) {
+            if (Micros() - t0 > I2cPatience) return I2cFails(i);
+        }
+        if (i.TX_ABRT_SOURCE != 0) return I2cFails(i);
+    }
+    if (stop && !I2cStops(i)) return I2cFails(i);
+    return true;
+}
+
+static bool I2cTakes(I2c i, ref byte[] into, bool again) {
+    for (int k = 0; k < into.Length; k++) {
+        bool last = k == into.Length - 1;
+        i.DATA_CMD = (k == 0 && again ? (uint)1 << 10 : 0) | (last ? (uint)1 << 9 : 0) | 1 << 8;
+        uint t0 = Micros();
+        while (i.RXFLR == 0) {
+            if (i.TX_ABRT_SOURCE != 0 || Micros() - t0 > I2cPatience) return I2cFails(i);
+        }
+        into[k] = (byte)i.DATA_CMD;
+    }
+    if (!I2cStops(i)) return I2cFails(i);
+    return true;
+}
+
+// Sends the bytes to the device at that address. False: nobody answered,
+// or a byte was refused, or the wires are stuck. This chip sends nothing
+// for no bytes: I2cThere is how to ask whether a device is there.
+static bool I2cWrite(I2c i, int address, in byte[] bytes) {
+    if (bytes.Length == 0) return true;
+    if (!I2cTo(i, address)) return I2cFails(i);
+    return I2cSends(i, bytes, true);
+}
+
+// Fills the array from the device at that address.
+static bool I2cRead(I2c i, int address, ref byte[] into) {
+    if (into.Length == 0) return true;
+    if (!I2cTo(i, address)) return I2cFails(i);
+    return I2cTakes(i, ref into, false);
+}
+
+// Sends the first array and then fills the second, with no stop between:
+// how a device is asked for one of its registers.
+static bool I2cWriteRead(I2c i, int address, in byte[] send, ref byte[] take) {
+    if (take.Length == 0) return I2cWrite(i, address, send);
+    if (!I2cTo(i, address)) return I2cFails(i);
+    if (!I2cSends(i, send, false)) return false;
+    return I2cTakes(i, ref take, send.Length != 0);
+}
+
+static byte[1] i2cOne;
+
+// Whether a device answers the address. This chip can't send an address
+// with nothing after it, so one byte is read from the device and dropped.
+static bool I2cThere(I2c i, int address) {
+    return I2cRead(i, address, ref i2cOne);
+}

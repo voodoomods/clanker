@@ -1,0 +1,81 @@
+// What clanker/lib/core/tasks.clank needs from an ESP32-P4: the interrupt
+// that asks for a change of tasks let through, and a timer for the tasks
+// that sleep.
+//
+// Tasks are changed by the handler of line IrqSwitch, which the compiler
+// writes: the chip has a word that asks for an
+// interrupt when it is written 1 (HP_SYSTEM's CPU_INT_FROM_CPU_0), and
+// Setup routes it to that line. The timer is the second one of timer
+// group 0, on line IrqTaskTime. A program with tasks can't have a handler
+// of its own for either line: the compiler says so for the first, and two
+// handlers for one line don't compile.
+//
+// Handlers run on the stack of whichever task they interrupt: every
+// task's stack has to hold the deepest of them.
+
+namespace Tasks;
+
+using Chip;
+
+const int IrqSwitch = 31;       // chip.toml's switch_irq
+const int IrqTaskTime = 30;
+
+static void Setup() {
+    // The second timer's clock, from the crystal: microseconds, as the first.
+    HP_SYS_CLKRST.PERI_CLK_CTRL20.Update(TIMERGRP0_T1_SRC_SEL: 0, TIMERGRP0_T1_CLK_EN: true);
+    TIMG0.T1CONFIG.Write(DIVIDER: CrystalHz / 1000000, INCREASE: true);
+    InterruptRoute(SourceTimer1, IrqTaskTime);
+    InterruptRoute(SourceSoftware0, IrqSwitch);
+    InterruptOn(IrqSwitch);
+}
+
+// What runs when no task can.
+static void Idle() {
+    Wait();
+}
+
+// Under a task's stored registers there is room for its float registers
+// (144 bytes), and the known word is the one below that at the least.
+const uint StoredUnder = 148;
+
+// OnTime runs in so many microseconds, or sooner: TimeCame looks at the
+// time itself and asks again. None or less: at once.
+//
+// The timer is stopped, set to 0 and started again each time, with its
+// alarm at the wait: it rings when the count is the alarm's, which it is
+// once, on the way up from 0.
+static void TimerIn(int us) {
+    uint wait = us <= 0 ? 1 : (uint)us;
+    uint divider = CrystalHz / 1000000;
+    atomic {
+        TIMG0.T1CONFIG.Write(DIVIDER: divider, INCREASE: true);
+        TIMG0.INT_ENA &= ~(uint)2;
+        TIMG0.T1LOADLO = 0;
+        TIMG0.T1LOADHI = 0;
+        TIMG0.T1LOAD = 1;
+        TIMG0.T1ALARMLO = wait;
+        TIMG0.T1ALARMHI = 0;
+        TIMG0.INT_CLR = 2;
+        TIMG0.INT_ENA |= 2;
+        TIMG0.T1CONFIG.Write(DIVIDER: divider, INCREASE: true, ALARM_EN: true, EN: true);
+    }
+    InterruptOn(IrqTaskTime);
+}
+
+static void TimerOff() {
+    InterruptOff(IrqTaskTime);
+    atomic {
+        TIMG0.INT_ENA &= ~(uint)2;
+    }
+}
+
+[Interrupt(IrqTaskTime)]
+void OnTime() {
+    // It came once: the timer stops comparing by itself, and the request
+    // is taken back here. TimeCame asks again if a task still sleeps.
+    atomic {
+        TIMG0.INT_ENA &= ~(uint)2;
+        TIMG0.INT_CLR = 2;
+    }
+    TimeCame();
+}

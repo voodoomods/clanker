@@ -1,0 +1,71 @@
+// A plain form: text boxes, checks, choices, a slider, a list and buttons, and
+// a list of skins to wear it in. Tab and Shift+Tab reach every part; Space or
+// Enter presses, arrows change a choice, a slider or the list.
+//
+//     clanker cpu build examples/cpu/gui/form.clank -o form            (or -o form.exe)
+//
+// With an argument it runs off the screen in skin 0 to 3 and prints its picture.
+
+using Gui;
+
+static Field name;
+static Field email;
+static bool news = true;
+static bool terms;
+static int plan = 1;
+static int volume = 40;
+static int count;
+static int tab;
+static int skin;
+
+static void Ui() {
+    if (skin == 0) Skin(Gunmetal());
+    else if (skin == 1) Skin(Chrome());
+    else if (skin == 2) Skin(Gel());
+    else Skin(Classic());
+    Heading("Sign up");
+    Tabs("Account\nOptions\nAbout", ref tab);
+    Group("Your details");
+    TextBox("Name", ref name);
+    TextBox("Email", ref email);
+    Row(2);
+    Check("Send me news", ref news);
+    Check("I agree to the terms", ref terms);
+    Row(3);
+    Radio("Free", ref plan, 0);
+    Radio("Plus", ref plan, 1);
+    Radio("Pro", ref plan, 2);
+    EndGroup();
+    Slider("Volume", ref volume, 0, 100);
+    Progress(volume, 100);
+    List("Gunmetal\nChrome\nGel\nClassic", ref skin, 3);
+    Row(3);
+    if (Button("Add")) count++;
+    if (Button("Reset")) count = 0;
+    Enabled(terms);
+    if (Button("Send")) count = 100;
+    Enabled(true);
+    Row(2);
+    Label("Pressed");
+    LabelInt(count);
+}
+
+void Main() {
+    if (Args() > 1) {
+        byte[8] a;
+        Arg(1, ref a);
+        skin = a[0] >= '0' && a[0] <= '3' ? a[0] - '0' : 0;
+        OpenHidden(520, 600);
+        name.Set("Ada Lovelace");
+        while (Frame()) Ui();
+        SendKey(Key.Tab, false, false);           // the focus, as a keyboard user sees it
+        while (Frame()) Ui();
+        PrintPicture();
+        return;
+    }
+    if (!Open("Form", 520, 600)) {
+        Print("no display\n");
+        Exit(1);
+    }
+    while (Frame()) Ui();
+}

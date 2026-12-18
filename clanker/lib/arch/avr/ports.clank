@@ -1,0 +1,89 @@
+// The pins of an ATmega: what a program does with one. A chip's own
+// pins.clank names its pins, says where its ports' registers are (GPIO.R,
+// three a port, PIN, DDR and PORT) and how many pin numbers there are
+// (Pins).
+//
+// The registers are the datasheet's.
+
+namespace Chip;
+
+// What holds an input that nothing drives. The chip has no pull down. A
+// pull lifts a pin through some 35 kilohms, and the chip reads a pin a
+// clock cycle late: a read in the instruction after PinIn still sees the
+// pin low (on an Uno it does). A few microseconds are enough for a bare
+// pin: Delay(10).
+enum Pull : byte { None, Up }
+
+const int PIN = 0;
+const int DDR = 1;
+const int PORT = 2;
+
+// [Inline] on the functions below: a call that names its pin (PinHigh(Led),
+// PinOut(PB5)) is done in place, and what is left of the function there
+// is the one or two instructions that pin takes. A call with a pin worked
+// out as the program runs is a call to the one copy that works it out.
+
+static byte BitOf(int pin) {
+    return (byte)(1 << (pin & 7));
+}
+
+// The pin drives what PinHigh, PinLow, PinSet and PinToggle say: low until
+// one of them says otherwise.
+[Inline] static void PinOut(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    int p = (pin >> 3) * 3;        // the first of the three registers of the pin's port
+    byte bit = BitOf(pin);
+    atomic {
+        GPIO.R[p + PORT] = (byte)(GPIO.R[p + PORT] & ~bit);
+        GPIO.R[p + DDR] = (byte)(GPIO.R[p + DDR] | bit);
+    }
+}
+
+// The pin is read, and held up if asked and nothing drives it.
+[Inline] static void PinIn(int pin, Pull pull)
+    requires 0 <= pin && pin < Pins
+{
+    int p = (pin >> 3) * 3;        // the first of the three registers of the pin's port
+    byte bit = BitOf(pin);
+    atomic {
+        GPIO.R[p + DDR] = (byte)(GPIO.R[p + DDR] & ~bit);
+        GPIO.R[p + PORT] = (byte)(pull == Pull.Up ? GPIO.R[p + PORT] | bit : GPIO.R[p + PORT] & ~bit);
+    }
+}
+
+[Inline] static void PinHigh(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    int p = (pin >> 3) * 3;        // the first of the three registers of the pin's port
+    byte bit = BitOf(pin);
+    atomic { GPIO.R[p + PORT] = (byte)(GPIO.R[p + PORT] | bit); }
+}
+
+[Inline] static void PinLow(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    int p = (pin >> 3) * 3;        // the first of the three registers of the pin's port
+    byte bit = BitOf(pin);
+    atomic { GPIO.R[p + PORT] = (byte)(GPIO.R[p + PORT] & ~bit); }
+}
+
+[Inline] static void PinSet(int pin, bool high)
+    requires 0 <= pin && pin < Pins
+{
+    if (high) PinHigh(pin); else PinLow(pin);
+}
+
+// The other level: one write, which changes this pin alone.
+[Inline] static void PinToggle(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    GPIO.R[(pin >> 3) * 3 + PIN] = BitOf(pin);
+}
+
+// What the pin reads: an output reads what it drives.
+[Inline] static bool PinRead(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    return (GPIO.R[(pin >> 3) * 3 + PIN] & BitOf(pin)) != 0;
+}

@@ -1,0 +1,306 @@
+// Exp, Ln, Power and SinCos on doubles. A computer's program has no
+// mathematics library under it, and a language model needs these: the
+// softmax and the sampler's temperature (Exp, Power), the positions' angles
+// (SinCos), and the logarithms of probabilities (Ln).
+//
+// Each is within a few units in the last place of the true value. Measured
+// against Python's math module on a few million
+// arguments: Exp and Ln within 1 unit (2.2e-16 relative), Power within 2.3
+// units, and SinCos within 1.2e-16 absolute for |a| up to 1e6.
+//
+// How: the argument is brought into a small range exactly, or in two doubles
+// where one would lose bits (a double and a much smaller one beside it, its
+// sum's rounding error kept), and a Taylor series is summed there, small
+// terms first. A product that must keep its rounding error splits each
+// factor into a head of 26 bits and the rest by masking its bits, not by
+// multiplying, so the result is the same whether or not the compiler fuses
+// a multiply and an add.
+
+namespace Llm;
+
+// ln 2 in two parts: the first has 42 bits, so k * Ln2Hi is exact for
+// |k| < 2048.
+const double Ln2Hi = 0.6931471805598903;
+const double Ln2Lo = 5.497923018708371e-14;
+const double InvLn2 = 1.4426950408889634;
+const double Sqrt2 = 1.4142135623730951;
+
+// pi / 2 in parts of 26 bits each, and what is left: k times each part is
+// exact for |k| < 2^27, so an angle up to about 2e8 is brought into
+// [-pi/4, pi/4] with an absolute error near 1e-16.
+const double HalfPi1 = 1.5707963407039642;
+const double HalfPi2 = -1.3909067675399456e-08;
+const double HalfPi3 = 6.123233932053594e-17;
+const double HalfPi4 = 6.368317178484799e-25;
+const double HalfPi5 = -1.4973849048591698e-33;
+const double TwoOverPi = 0.6366197723675814;
+const double QuarterPi = 0.7853981633974483;
+
+static double Infinity() { return DoubleFromBits(0x7FF0000000000000uL); }
+static double NotANumber() { return DoubleFromBits(0x7FF8000000000000uL); }
+
+// Whether x is a number and not infinite.
+static bool IsFinite(double x) { return (Bits(x) & 0x7FF0000000000000uL) != 0x7FF0000000000000uL; }
+
+// x's first 26 bits, the rest of its bits cleared: x minus it is exact and
+// has at most 27 bits.
+static double Head(double x) { return DoubleFromBits(Bits(x) & 0xFFFFFFFFF8000000uL); }
+
+// a * b as hi + lo, lo within 2^-104 of the product of being its rounding
+// error. The product must be finite.
+static void Times(double a, double b, out double hi, out double lo) {
+    hi = a * b;
+    double ah = Head(a);
+    double al = a - ah;
+    double bh = Head(b);
+    double bl = b - bh;
+    lo = (((ah * bh - hi) + ah * bl) + al * bh) + al * bl;
+}
+
+// x times 2^k, rounded once, for any k.
+static double TimesTwoTo(double x, long k) {
+    double v = x;
+    long e = k;
+    if (e > 1023) {
+        v = v * DoubleFromBits(0x7FE0000000000000uL);       // 2^1023
+        e -= 1023;
+        if (e > 1023) {
+            v = v * DoubleFromBits(0x7FE0000000000000uL);
+            e -= 1023;
+            if (e > 1023) e = 1023;
+        }
+    } else if (e < -1022) {
+        // Down to the least normal number in steps that stay normal, so that
+        // only the last step rounds.
+        v = v * DoubleFromBits(0x0360000000000000uL);       // 2^-969
+        e += 969;
+        if (e < -1022) {
+            v = v * DoubleFromBits(0x0360000000000000uL);
+            e += 969;
+            if (e < -1022) e = -1022;
+        }
+    }
+    return v * DoubleFromBits((ulong)(e + 1023) << 52);
+}
+
+// e^(hi + lo), for hi from about -746 to 710 and lo far smaller than hi.
+static double ExpOf(double hi, double lo) {
+    double kd = hi * InvLn2;
+    long k = (long)(kd < 0 ? kd - 0.5 : kd + 0.5);
+    double kf = (double)k;
+    // hi - k * Ln2Hi is exact (k * Ln2Hi is, and the two are close).
+    double r = (hi - kf * Ln2Hi) + (lo - kf * Ln2Lo);
+    // e^r for |r| <= 0.35: the series to r^13 leaves out less than 2^-60.
+    double q = 1.0 / 6227020800.0;
+    q = q * r + 1.0 / 479001600.0;
+    q = q * r + 1.0 / 39916800.0;
+    q = q * r + 1.0 / 3628800.0;
+    q = q * r + 1.0 / 362880.0;
+    q = q * r + 1.0 / 40320.0;
+    q = q * r + 1.0 / 5040.0;
+    q = q * r + 1.0 / 720.0;
+    q = q * r + 1.0 / 120.0;
+    q = q * r + 1.0 / 24.0;
+    q = q * r + 1.0 / 6.0;
+    q = q * r + 0.5;
+    double p = 1.0 + (r + r * r * q);
+    return TimesTwoTo(p, k);
+}
+
+// e^x.
+static double Exp(double x) {
+    if (x != x) return x;
+    if (x > 709.8) return Infinity();       // e^709.79 is the largest double
+    if (x < -745.2) return 0.0;             // below half the least one
+    return ExpOf(x, 0.0);
+}
+
+// ln x as hi + lo, to about 2^-60 of it, for x positive and finite.
+static void LnParts(double x, out double hi, out double lo) {
+    long e = 0;
+    double v = x;
+    ulong b = Bits(v);
+    if (b < 0x0010000000000000uL) {         // below the least normal number
+        v = v * 18014398509481984.0;        // 2^54
+        b = Bits(v);
+        e = -54;
+    }
+    e += (long)(b >> 52) - 1023;
+    double m = DoubleFromBits((b & 0x000FFFFFFFFFFFFFuL) | 0x3FF0000000000000uL);
+    if (m > Sqrt2) {
+        m = m * 0.5;
+        e += 1;
+    }
+    // ln m = 2 atanh(s), s = f / (2 + f), f = m - 1; m is in [0.707, 1.414],
+    // so f is exact and |s| <= 0.172.
+    double f = m - 1.0;
+    double dh = 2.0 + f;
+    double dl = (2.0 - dh) + f;
+    double sh = f / dh;
+    Times(sh, dh, out double ph, out double pl);
+    double sl = (((f - ph) - pl) - sh * dl) / dh;
+    // 2 atanh(s) = 2s + 2s (s^2/3 + s^4/5 + ...): the second part is under
+    // 1% of the first, so a double holds it well enough.
+    double z = sh * sh;
+    double t = 1.0 / 23.0;
+    t = t * z + 1.0 / 21.0;
+    t = t * z + 1.0 / 19.0;
+    t = t * z + 1.0 / 17.0;
+    t = t * z + 1.0 / 15.0;
+    t = t * z + 1.0 / 13.0;
+    t = t * z + 1.0 / 11.0;
+    t = t * z + 1.0 / 9.0;
+    t = t * z + 1.0 / 7.0;
+    t = t * z + 1.0 / 5.0;
+    t = t * z + 1.0 / 3.0;
+    double tail = 2.0 * sh * z * t;
+    double ef = (double)e;
+    double a = ef * Ln2Hi;                  // exact
+    double c = 2.0 * sh;
+    double s = a + c;
+    double bb = s - a;
+    double err = (a - (s - bb)) + (c - bb);
+    double small = err + ((ef * Ln2Lo + 2.0 * sl) + tail);
+    hi = s + small;
+    lo = small - (hi - s);
+}
+
+// ln x: not a number below 0, minus infinity at 0.
+static double Ln(double x) {
+    if (x != x || x < 0) return NotANumber();
+    if (x == 0) return -Infinity();
+    if (x == Infinity()) return x;
+    LnParts(x, out double hi, out double lo);
+    return hi + lo;
+}
+
+// x^y, with C's pow's answers where it has a special one: 1 when y is 0 or
+// x is 1 (even for what is not a number), not a number for a negative x and
+// a y that is not whole, infinity for 0 to a negative power (with x's sign
+// when y is odd), and so on for the infinities. Python's math.pow raises an
+// error for some of these; this answers them all.
+static double Power(double x, double y) {
+    if (y == 0) return 1.0;
+    if (x == 1.0) return 1.0;
+    if (x != x || y != y) return NotANumber();
+    double inf = Infinity();
+    double ay = Abs(y);
+    double ax = Abs(x);
+    bool whole = true;
+    bool odd = false;
+    if (ay < 9007199254740992.0) {          // 2^53: from there on every double is whole and even
+        long w = (long)y;
+        whole = (double)w == y;
+        odd = whole && (w & 1L) != 0;
+    }
+    bool negative = (Bits(x) >> 63) != 0;
+    if (x == 0) {
+        if (y < 0) return negative && odd ? -inf : inf;
+        return negative && odd ? -0.0 : 0.0;
+    }
+    if (ay == inf) {
+        if (ax == 1.0) return 1.0;          // -1 to either infinity
+        return (ax > 1.0) == (y > 0) ? inf : 0.0;
+    }
+    if (ax == inf) {
+        if (!negative) return y > 0 ? inf : 0.0;
+        if (y > 0) return odd ? -inf : inf;
+        return odd ? -0.0 : 0.0;
+    }
+    if (negative && !whole) return NotANumber();
+    double r = 0.0;
+    if (ay >= 18446744073709551616.0) {     // 2^64: |y ln x| is past 2000 for any x but 1
+        r = (ax > 1.0) == (y > 0) ? inf : 0.0;
+    } else {
+        LnParts(ax, out double lh, out double ll);
+        Times(y, lh, out double ph, out double pl);
+        pl += y * ll;
+        if (ph > 709.8) r = inf;
+        else if (ph < -745.2) r = 0.0;
+        else r = ExpOf(ph, pl);
+    }
+    return negative && odd ? -r : r;
+}
+
+// sin a and cos a. Not a number for both when a is infinite or not a
+// number. For |a| past about 2e8 the angle is no longer brought down
+// exactly, and the answers lose accuracy (as a double's own spacing there
+// is already above 1e-8).
+static void SinCos(double a, out double s, out double c) {
+    if (!IsFinite(a)) {
+        s = NotANumber();
+        c = NotANumber();
+        return;
+    }
+    if (Abs(a) < 7.450580596923828e-09) {  // 2^-27: a and 1 are sin a and cos a, rounded
+        s = a;
+        c = 1.0;
+        return;
+    }
+    double h = a;
+    double l = 0.0;
+    long k = 0;
+    if (Abs(a) > QuarterPi) {
+        double kd = a * TwoOverPi;
+        k = (long)(kd < 0 ? kd - 0.5 : kd + 0.5);
+        double kf = (double)k;
+        // a - k pi/2, a part at a time: each product is exact, and each
+        // difference's rounding error goes into l.
+        double p = -(kf * HalfPi1);
+        h = a + p;
+        double bb = h - a;
+        l = (a - (h - bb)) + (p - bb);
+        p = -(kf * HalfPi2);
+        double t = h + p;
+        bb = t - h;
+        l += (h - (t - bb)) + (p - bb);
+        h = t;
+        p = -(kf * HalfPi3);
+        t = h + p;
+        bb = t - h;
+        l += (h - (t - bb)) + (p - bb);
+        h = t;
+        l += -(kf * HalfPi4) - kf * HalfPi5;
+        t = h + l;
+        l = l - (t - h);
+        h = t;
+    }
+    // sin and cos of h + l for |h| <= pi/4, l below h's last place: the
+    // series to h^17 and h^18 leave out less than 2^-56.
+    double z = h * h;
+    double ps = 1.0 / 355687428096000.0;            // 1/17!
+    ps = ps * z - 1.0 / 1307674368000.0;            // 1/15!
+    ps = ps * z + 1.0 / 6227020800.0;
+    ps = ps * z - 1.0 / 39916800.0;
+    ps = ps * z + 1.0 / 362880.0;
+    ps = ps * z - 1.0 / 5040.0;
+    ps = ps * z + 1.0 / 120.0;
+    ps = ps * z - 1.0 / 6.0;
+    double sn = h + (h * z * ps + l * (1.0 - 0.5 * z));
+    double pc = -1.0 / 6402373705728000.0;          // -1/18!
+    pc = pc * z + 1.0 / 20922789888000.0;           // 1/16!
+    pc = pc * z - 1.0 / 87178291200.0;
+    pc = pc * z + 1.0 / 479001600.0;
+    pc = pc * z - 1.0 / 3628800.0;
+    pc = pc * z + 1.0 / 40320.0;
+    pc = pc * z - 1.0 / 720.0;
+    pc = pc * z + 1.0 / 24.0;
+    // 1 - z/2 and its rounding error, then the small terms
+    double w = 0.5 * z;
+    double hz = 1.0 - w;
+    double cs = hz + (((1.0 - hz) - w) + (z * z * pc - h * l));
+    switch ((int)(k & 3L)) {
+        case 0:
+            s = sn;
+            c = cs;
+        case 1:
+            s = cs;
+            c = -sn;
+        case 2:
+            s = -sn;
+            c = -cs;
+        default:
+            s = -cs;
+            c = sn;
+    }
+}

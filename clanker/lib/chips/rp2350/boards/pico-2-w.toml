@@ -1,0 +1,14 @@
+# Raspberry Pi Pico 2 W: an RP2350 with 4 MB of flash and a CYW43439 radio.
+# Its LED is wired to the radio, not to a pin of the chip.
+name = "Raspberry Pi Pico 2 W"
+usb = ["2e8a:000f"]
+tried = "on the bench: every on-chip test, the benchmarks and WiFi."
+
+[pins]
+Tx = 0              # UART 0, the console
+Rx = 1
+Sda = 4             # I2C 0, the pins the board's own drawings use
+Scl = 5
+
+[absent]
+Led = "Its LED is wired to the radio chip, not to a pin, and the radio's driver (clanker/lib/parts/cyw43/cyw43.clank) has no function for it yet."

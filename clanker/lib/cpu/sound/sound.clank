@@ -1,0 +1,104 @@
+// Sound on a computer, the same on Linux and Windows. A program says
+//
+//     using Sound;
+//
+// and this folder is compiled into it (a program
+// without that line has none of it). The program makes the sound, a little
+// at a time, and gives it to the system before it is due:
+//
+//     short[2048] s;                       // left, right, left, right ...
+//     if (!Start(44100)) ...               // this computer has no sound: go on without
+//     while (playing) {
+//         int n = Min(Room(), 1024);       // frames (a left and a right) there is room for
+//         for (int i = 0; i < n; i++) { s[2 * i] = ...; s[2 * i + 1] = ...; }
+//         Put(s, n);
+//         ...                              // come back within 1/10 s or so
+//     }
+//     Finish();                            // waits until all of it was heard
+//
+// There is no callback and no thread: about 1/8 of a second is kept waiting
+// at the system, and the program fills it up as it goes round. A window's
+// loop at 60 passes a second does. A program that stays away longer leaves
+// a gap in the sound, no more. Nothing here waits, except Start and Finish.
+//
+// The names here are short: a program that uses Gui too (whose Open is a
+// window's) may say Sound.Start, Sound.Room and so on, as any program may.
+//
+// The system's part is wave.clank on Windows (winmm.dll) and pulse.clank on
+// Linux (the sound server's own protocol: PulseAudio or PipeWire).
+
+namespace Sound;
+
+static int rate;                        // frames a second, as Start was told
+static bool held;
+
+// Sound of so many frames a second (8000 to 192000; 44100 and 48000 are the
+// usual), 16 bits, left and right. False: the computer has none, or it is
+// taken. The other functions may be called all the same and do nothing. It
+// may take half a second when the computer's sound has been asleep.
+static bool Start(int perSecond) {
+    End();
+    if (perSecond < 8000 || perSecond > 192000) return false;
+    rate = perSecond;
+    held = false;
+    return SoundOut.Open(perSecond, perSecond / 8);
+}
+
+// Whether there is sound: true from a Start that was, until End, or until
+// the system took it away (the server ended, the device was pulled out).
+// Start may be called again then.
+static bool On() { return SoundOut.good; }
+
+// How many frames can be given now: 0 until there is room for a twentieth
+// of a second, as each Put has a cost whatever its size (a third of a
+// millisecond on Windows).
+static int Room() {
+    int n = Free();
+    return n < rate / 20 ? 0 : n;
+}
+
+static int Free() {
+    if (!SoundOut.good) return 0;
+    return Max(0, Min(SoundOut.Room(), rate / 8));
+}
+
+// Gives the first n frames of s (2 * n numbers: left, right, ...) to be
+// heard after what was given before. Those there is room for are taken: how
+// many were.
+static int Put(in short[] s, int n) {
+    n = Min(Min(n, s.Length / 2), Free());
+    if (n <= 0) return 0;
+    SoundOut.Put(s, n);
+    return SoundOut.good ? n : 0;
+}
+
+// Frames given and not heard yet, as near as the system says: what is heard
+// now was given that many frames before the last one.
+static int Ahead() {
+    if (!SoundOut.good) return 0;
+    return Max(0, SoundOut.Ahead());
+}
+
+// What was given and not heard yet is dropped: after a seek, or a stop.
+static void Drop() {
+    if (SoundOut.good) SoundOut.Drop();
+}
+
+// Silence from now on, with what was given kept, until Hold(false).
+static void Hold(bool on) {
+    if (SoundOut.good && on != held) SoundOut.Hold(on);
+    held = on;
+}
+
+// Waits until all that was given was heard (two seconds at most), then End.
+static void Finish() {
+    if (held) Hold(false);
+    if (SoundOut.good) SoundOut.Drain();
+    End();
+}
+
+// The sound given back to the system; what was not heard is dropped.
+static void End() {
+    if (SoundOut.good) SoundOut.End();
+    SoundOut.good = false;
+}

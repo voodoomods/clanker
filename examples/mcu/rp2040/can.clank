@@ -1,0 +1,83 @@
+// CAN frames on the CANBed Dual: one sent on its first bus every second,
+// and whatever its second bus hears, printed.
+//
+//     clanker build examples/mcu/rp2040/can.clank clanker/lib/parts/canbed/canbed.clank --board canbed-dual --elf can.elf --uf2 can.uf2
+//
+// For Longan's CANBed Dual only. To see frames cross, wire the board's
+// two buses together, CAN 0's H to CAN 1's H and L to L. With nothing
+// wired, each frame is handed over and nothing is heard. (Send says only
+// that the bridge took the frame, not that it went out on the bus.)
+//
+// The RP2040 has no CAN of its own. The board's second chip, a GD32 with
+// the firmware Longan ships in it, runs the two buses, and the RP2040
+// asks it over I2C 1 (the board's CanSda and CanScl). The driver,
+// clanker/lib/parts/canbed/canbed.clank, is not in the chip's library,
+// so it is named on the build line beside the program: its functions are
+// CanBed.On, CanBed.Send, CanBed.Waiting and CanBed.Take.
+//
+// The GD32 has one rule: it is always sent a command before it is read.
+// A read with no command before it makes it hold the clock wire low, and
+// it lets go only when the board's power has been off. The driver keeps
+// the rule, so a program never reads I2C 1 itself. Main looks at the
+// clock wire first: low means the GD32 is stuck that way from before.
+//
+// 50,000 bits a second: on the bench board, frames crossed between the
+// two buses at 20,000 and 50,000 (10 of 10 each way), few at 62,500 and
+// none at 100,000, cause not known (the board's file says so). The GD32 has a frame for the RP2040
+// some milliseconds after the bus has it, so each second is spent asking
+// every 10 ms. The GD32 keeps frames until they are taken, or its power
+// goes: those an earlier program left are taken and dropped first.
+//
+// After ten frames Main returns: the console goes to flash and the chip
+// to its USB mode, ready for the next program.
+
+const uint Rate = 50000;            // bits a second
+const uint Id = 0x123;              // 11 bits; add CanBed.Long for 29
+
+static byte[8] data;
+static byte[8] heard;
+
+// The frames the bus has: their ids and bytes. How many there were.
+static int Hear(int bus) {
+    int frames = 0;
+    while (true) {
+        int count = CanBed.Take(I2C1, bus, out uint id, ref heard);
+        if (count < 0) return frames;
+        frames++;
+        string size = (id & CanBed.Long) != 0 ? "29-bit" : "11-bit";
+        Print($"  heard on {bus}: id 0x{id & 0x1FFFFFFF:X3} ({size}), {count} bytes:");
+        for (int i = 0; i < count; i++) Print($" {heard[i]:X2}");
+        Print("\n");
+    }
+}
+
+void Main() {
+    PinIn(CanScl, Pull.None);       // pulled up on the board
+    Delay(5);
+    if (!PinRead(CanScl)) {
+        Print("the CAN chip holds the clock wire low: take the board's power off, then try again\n");
+        return;
+    }
+    I2cPins(I2C1, CanScl, CanSda);
+    I2cOn(I2C1, 100000);
+    if (!CanBed.On(I2C1, 0, Rate) || !CanBed.On(I2C1, 1, Rate)) {
+        Print("the CAN chip didn't answer\n");
+        return;
+    }
+    Hear(1);                        // what an earlier program left
+    Hear(0);
+    Print($"both buses on at {Rate} bits a second\n");
+
+    for (int n = 1; n <= 10; n++) {
+        for (int i = 0; i < data.Length; i++) data[i] = (byte)(n * 16 + i);
+        if (CanBed.Send(I2C1, 0, Id, data, 8)) Print($"frame {n} sent on 0\n");
+        else Print($"frame {n}: the CAN chip didn't take it\n");
+        int frames = 0;
+        for (int ms = 0; ms < 1000; ms += 10) {
+            frames += Hear(1);
+            DelayMs(10);
+        }
+        if (frames == 0) Print("  nothing heard on 1\n");
+    }
+    I2cOff(I2C1);
+}

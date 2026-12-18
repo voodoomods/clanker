@@ -1,0 +1,206 @@
+// UDP: datagrams to and from a port. Part of the library net.clank
+// describes.
+//
+//     int s = Net.UdpOpen(7);                 // port 7; 0 asks for any free one
+//     byte[1472] data;
+//     if (Net.UdpReceive(s, ref data, out int count, out uint from, out uint fromPort))
+//         Net.UdpSend(s, from, fromPort, data, count);
+//
+// A socket keeps what arrived until the program takes it: 2,048 bytes,
+// of which each datagram takes its own length and 8 more. One that does
+// not fit is dropped, as the network may drop one too. There are four
+// sockets.
+
+namespace Net;
+
+const int UdpSockets = 4;
+const int UdpRoom = 2048;
+const int UdpMost = 1472;           // what one datagram can carry
+const int UdpDataAt = 42;           // where that is in a frame this library builds
+
+struct UdpSocket {
+    public uint port;               // 0: not open
+    byte[2048] room;
+    uint put;                       // bytes ever put in,
+    uint taken;                     // and taken out
+    public uint lost;               // datagrams there was no room for
+
+    public void Clear() {
+        put = 0;
+        taken = 0;
+        lost = 0;
+    }
+
+    public int Free() {
+        return UdpRoom - (int)(put - taken);
+    }
+
+    public bool Empty() {
+        return put == taken;
+    }
+
+    public void Put(byte b) {
+        room[put & 2047] = b;
+        put++;
+    }
+
+    public byte Take() {
+        byte b = room[taken & 2047];
+        taken++;
+        return b;
+    }
+
+    // `count` bytes from from[start ..].
+    public void PutRun(in byte[] from, int start, int count)
+        requires 0 <= start && start <= from.Length && 0 <= count && count <= from.Length
+        requires start + count <= from.Length
+    {
+        if (count > UdpRoom) return;    // never: Free() was asked first
+        IntoRing(ref room, put, from, start, count);
+        put += (uint)count;
+    }
+
+    // The next `count` bytes, into to[0 ..] as many as it holds. How many that was.
+    public int TakeRun(ref byte[] to, int count) {
+        int n = count;
+        if (n > to.Length) n = to.Length;
+        if (n > UdpRoom) n = UdpRoom;
+        if (n < 0) n = 0;
+        OutOfRing(ref to, 0, room, taken, n);
+        taken += (uint)count;
+        return n;
+    }
+}
+
+static UdpSocket[4] udp;
+
+static void UdpStart() {
+    for (int s = 0; s < UdpSockets; s++) udp[s].port = 0;
+    dhcpState = 0;
+    dnsState = 0;
+}
+
+static int UdpFind(uint port) {
+    for (int s = 0; s < UdpSockets; s++) {
+        if (udp[s].port == port) return s;
+    }
+    return -1;
+}
+
+// A port nobody is on, from the range kept for that.
+static uint UdpAnyPort() {
+    while (true) {
+        uint port = 49152 + (Random() & 16383);
+        if (UdpFind(port) < 0 && port != dnsPort) return port;
+    }
+}
+
+// A socket on `port`, or on a free one if it is 0. -1: the port is taken,
+// or all four sockets are.
+static int UdpOpen(uint port) {
+    if (port == 0) port = UdpAnyPort();
+    if (port > 65535 || UdpFind(port) >= 0) return -1;
+    int s = UdpFind(0);
+    if (s < 0) return -1;
+    udp[s].port = port;
+    udp[s].Clear();
+    return s;
+}
+
+static void UdpClose(int s)
+    requires 0 <= s && s < UdpSockets
+{
+    udp[s].port = 0;
+}
+
+// Sends what is in tx from UdpDataAt on. The link address is there.
+static void UdpOut(uint from, uint fromPort, uint to, uint toPort, int count)
+    requires 0 <= count && count <= UdpMost
+{
+    Put16(ref tx, DataAt, fromPort);
+    Put16(ref tx, DataAt + 2, toPort);
+    Put16(ref tx, DataAt + 4, (uint)(8 + count));
+    Put16(ref tx, DataAt + 6, 0);
+    uint sum = Check(Sum(tx, DataAt, 8 + count, PseudoSum(from, to, ProtoUdp, 8 + count)));
+    Put16(ref tx, DataAt + 6, sum == 0 ? 0xFFFF : sum);
+    IpSend(from, to, ProtoUdp, 8 + count);
+}
+
+// Sends `count` bytes of data to a port of `to`. False: it is more than
+// one datagram carries, this host has no address yet, or the link address
+// is being asked for (try again in a moment: nothing was kept).
+static bool UdpSend(int s, uint to, uint toPort, in byte[] data, int count)
+    requires 0 <= s && s < UdpSockets
+    requires 0 <= count && count <= data.Length
+{
+    if (count > UdpMost || udp[s].port == 0 || address == 0 || !Route(to)) return false;
+    Copy(ref tx, UdpDataAt, data, 0, count);
+    UdpOut(address, udp[s].port, to, toPort, count);
+    return true;
+}
+
+// The next datagram that arrived, if there is one: its bytes (as many as
+// `data` holds; `count` is how many that was), who sent it and from which
+// port.
+static bool UdpReceive(int s, ref byte[] data, out int count, out uint from, out uint fromPort)
+    requires 0 <= s && s < UdpSockets
+{
+    count = 0;
+    from = 0;
+    fromPort = 0;
+    if (udp[s].port == 0 || udp[s].Empty()) return false;
+    int n = (int)udp[s].Take() << 8;
+    n |= udp[s].Take();
+    for (int k = 0; k < 4; k++) from = from << 8 | udp[s].Take();
+    fromPort = (uint)udp[s].Take() << 8;
+    fromPort |= udp[s].Take();
+    count = udp[s].TakeRun(ref data, n);
+    return true;
+}
+
+static void UdpIn(in byte[] frame, int at, int count, uint from, uint to)
+    requires 0 <= at && at <= frame.Length
+    requires 0 <= count && count <= frame.Length
+    requires at + count <= frame.Length
+{
+    if (count < 8) {
+        badFrames++;
+        return;
+    }
+    int length = (int)Get16(frame, at + 4);
+    if (length < 8 || length > count ||
+            (Get16(frame, at + 6) != 0 && Check(Sum(frame, at, length, PseudoSum(from, to, ProtoUdp, length))) != 0)) {
+        badFrames++;
+        return;
+    }
+    uint fromPort = Get16(frame, at);
+    uint port = Get16(frame, at + 2);
+    int n = length - 8;
+    if (port == 68 && dhcpState != 0) {
+        DhcpIn(frame, at + 8, n);
+        return;
+    }
+    if (address == 0) return;
+    if (dnsState == 1 && port == dnsPort && fromPort == 53 && from == dnsServer) {
+        DnsIn(frame, at + 8, n);
+        return;
+    }
+    int s = port == 0 ? -1 : UdpFind(port);
+    if (s < 0) {
+        if (to == address) IcmpNobody(frame, at + length, from);
+        return;
+    }
+    if (udp[s].Free() < n + 8) {
+        udp[s].lost++;
+        return;
+    }
+    udp[s].Put((byte)(n >> 8));
+    udp[s].Put((byte)n);
+    udp[s].Put((byte)(from >> 24));
+    udp[s].Put((byte)(from >> 16));
+    udp[s].Put((byte)(from >> 8));
+    udp[s].Put((byte)from);
+    udp[s].Put((byte)(fromPort >> 8));
+    udp[s].Put((byte)fromPort);
+    udp[s].PutRun(frame, at + 8, n);
+}

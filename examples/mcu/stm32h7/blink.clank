@@ -1,0 +1,28 @@
+// Blink: the board's LED, on and off every half second, and a count on
+// the console.
+//
+//     clanker build examples/mcu/stm32h7/blink.clank --chip stm32h7 --elf blink.elf
+//
+// check: run h7 "blink 2"
+//
+// For the DevEBox H743 board, whose LED (D2) is on PA1. On another board,
+// change Led: a Nucleo-H743ZI2's are PB0, PE1 and PB14.
+//
+// A pin is a number: sixteen to a port, the ports in the alphabet's order,
+// so PA1 is 1 and PB0 is 16. The library names them all (PA0 to PK15).
+// PinOut makes the pin an output and turns its port's clock on;
+// PinToggle flips it.
+//
+// The H7's console is not a UART but the debug probe itself (RTT): what
+// the program prints comes back through the ST-Link, with no wire.
+
+const int Led = PA1;
+
+void Main() {
+    PinOut(Led);
+    for (uint n = 1; ; n++) {
+        PinToggle(Led);
+        Print($"blink {n}\n");
+        DelayMs(500);
+    }
+}

@@ -1,0 +1,38 @@
+// CAN, the bus of cars and machines, with no bus: the chip's CAN device
+// (TWAI, in Espressif's words) sends frames and hears them itself.
+//
+//     clanker build examples/mcu/esp32-s3/can-alone.clank --chip esp32s3 --elf can-alone.elf
+//
+// The device's transmit and receive lines are both on GPIO 5, so it reads
+// back every bit it sends, and CanStart(true) asks it not to wait for
+// another node to acknowledge a frame. Nothing need be wired. On a real
+// bus, the two lines go to a transceiver (an SN65HVD230, a TJA1051) on
+// two pins, and CanStart(false).
+//
+// A frame is an id (11 bits, or 29) and up to 8 bytes. CanTake gives the
+// oldest frame that arrived, and how many bytes it has: -1 if none has.
+
+const int Pin = 5;
+
+static byte[8] going;
+static byte[8] came;
+
+void Main() {
+    CanOn(Pin, Pin, 500000);
+    CanStart(true);
+    for (int n = 0; n < 5; n++) {
+        for (int i = 0; i < going.Length; i++) going[i] = (byte)(n * 16 + i);
+        if (!CanSend(0x123, going, 8)) {
+            Print("could not send\n");
+            return;
+        }
+        DelayMs(10);
+        uint id;
+        int count = CanTake(out id, ref came);
+        if (count < 0) {
+            Print("nothing heard\n");
+            continue;
+        }
+        Print($"heard 0x{id:X3}: {count} bytes, the first {came[0]}\n");
+    }
+}

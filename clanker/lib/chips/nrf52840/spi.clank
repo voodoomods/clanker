@@ -1,0 +1,186 @@
+// The nRF52840's SPI, as the side that gives the clock (its SPIM): three
+// here, SPI0, SPI1 and SPI2. SPI0 and SPI1 are the same blocks as I2C0
+// and I2C1: a program has one or the other of each. (The chip's fourth,
+// SPIM3, the only one faster than 8 MHz, is left out: Nordic lists a fault
+// of it, anomaly 198, where what it sends is wrong when the processor
+// uses the same part of memory meanwhile, and its way round is not tried
+// here.)
+//
+// Eight bits at a time, the most significant first. The device's select
+// line is a pin of the program's (PinOut, PinLow, PinHigh). Any pin can be
+// any of the three lines, and one pin can be both the output and the
+// input: the SPI then hears what it sends. The clock is 125 kHz to 8 MHz,
+// in steps of two.
+//
+// The SPI moves the bytes from and to memory by itself (EasyDMA), as many
+// as 65,535 at a time, from RAM only: bytes in flash (a text in quotes)
+// go through a buffer of 64 in RAM. The registers and their values are
+// Nordic's product specification for the chip (v1.7), section 6.25.
+namespace Chip;
+using Core;
+
+registers Spi {
+    uint START at 0x010;
+    uint STOP at 0x014;
+    uint STOPPED at 0x104;          // events: 1 once it happened, written 0 to take it back
+    uint END at 0x118;              // both sides of a transfer are done
+    uint ENABLE at 0x500;           // 7: on, 0: off
+    uint PSEL_SCK at 0x508;         // a pin's number, or 0xFFFFFFFF for none
+    uint PSEL_MOSI at 0x50C;
+    uint PSEL_MISO at 0x510;
+    uint FREQUENCY at 0x524;
+    uint RXD_PTR at 0x534;          // where what comes in goes,
+    uint RXD_MAXCNT at 0x538;       // and how many bytes
+    uint TXD_PTR at 0x544;          // where what goes out comes from,
+    uint TXD_MAXCNT at 0x548;       // and how many bytes
+    uint CONFIG at 0x554 {
+        bool LSB at 0;              // the least significant bit first
+        bool CPHA at 1;             // a bit is read on the clock's second edge
+        bool CPOL at 2;             // the clock rests high
+    }
+    uint ORC at 0x5C0;              // what goes out when there is nothing to send
+}
+Spi SPI0 at 0x40003000;
+Spi SPI1 at 0x40004000;
+Spi SPI2 at 0x40023000;
+
+const uint SpiMost = 65535;         // bytes in one transfer
+const uint SpiNoPin = 0xFFFFFFFF;
+
+static byte[64] spiBounce;          // bytes from flash, on their way out
+
+// Whether an array is in RAM, where the SPI can reach it.
+static bool InRam(uint at, int bytes) {
+    return at >= 0x20000000 && at + (uint)bytes <= 0x20040000;
+}
+
+// On, at the fastest clock that is not over hz (SpiHz says which), in
+// mode 0: the clock rests low and a bit is read on its first edge.
+static void SpiOn(Spi s, uint hz)
+    requires hz >= 125000           // the slowest clock the chip has
+{
+    s.ENABLE = 0;
+    uint steps = 0;                 // 125 kHz doubled this many times
+    while (steps < 6 && (uint)125000 << (steps + 1) <= hz) steps++;
+    s.FREQUENCY = (uint)0x02000000 << steps;
+    s.CONFIG = 0;
+    s.ORC = 0;
+    s.ENABLE = 7;
+}
+
+static void SpiOff(Spi s) {
+    s.ENABLE = 0;
+}
+
+// The clock it has.
+static uint SpiHz(Spi s) {
+    uint steps = 0;
+    while (steps < 6 && (uint)0x02000000 << steps != s.FREQUENCY) steps++;
+    return (uint)125000 << steps;
+}
+
+// The mode, 0 to 3: 2 and 3 rest the clock high, 1 and 3 read a bit on its
+// second edge.
+static void SpiMode(Spi s, int mode)
+    requires 0 <= mode && mode <= 3
+{
+    s.ENABLE = 0;
+    s.CONFIG.Write(CPHA: (mode & 1) != 0, CPOL: (mode & 2) != 0);
+    if (s.PSEL_SCK != SpiNoPin) PinSet((int)s.PSEL_SCK, (mode & 2) != 0);
+    s.ENABLE = 7;
+}
+
+// The three pins, any of the chip's, or -1 for a line that is not used.
+// The output and the input can be one pin: what goes out then comes back
+// in. The clock and the output drive; the input is read, pulled neither
+// way (PinPull can change that).
+static void SpiPins(Spi s, int clock, int output, int input)
+    requires -1 <= clock && clock < Pins
+    requires -1 <= output && output < Pins
+    requires -1 <= input && input < Pins
+{
+    s.ENABLE = 0;
+    if (input >= 0) PinIn(input, Pull.None);
+    if (clock >= 0) {
+        PinOut(clock);              // its level is read as well: the SPI looks at it at the higher clocks
+        PinSet(clock, s.CONFIG.CPOL);
+    }
+    if (output >= 0) PinOut(output);
+    s.PSEL_SCK = clock < 0 ? SpiNoPin : (uint)clock;
+    s.PSEL_MOSI = output < 0 ? SpiNoPin : (uint)output;
+    s.PSEL_MISO = input < 0 ? SpiNoPin : (uint)input;
+    s.ENABLE = 7;
+}
+
+// One transfer, from and to RAM: count bytes out from `from` while count
+// come in to `to` (0 for either: that side has none), and waits for it.
+static void SpiMove(Spi s, uint from, uint sent, uint to, uint taken) {
+    s.TXD_PTR = from;
+    s.TXD_MAXCNT = sent;
+    s.RXD_PTR = to;
+    s.RXD_MAXCNT = taken;
+    s.END = 0;
+    DeviceMemory();
+    s.START = 1;
+    while (s.END == 0) { }
+    s.END = 0;
+    DeviceMemory();
+}
+
+// Sends the first array while filling the second with what comes in: as
+// many bytes as the shorter has.
+static void SpiSwap(Spi s, in byte[] send, ref byte[] take) {
+    uint n = (uint)(send.Length < take.Length ? send.Length : take.Length);
+    uint from = send.Address;
+    uint to = take.Address;
+    if (InRam(from, (int)n)) {
+        for (uint at = 0; at < n; at += SpiMost) {
+            uint part = n - at < SpiMost ? n - at : SpiMost;
+            SpiMove(s, from + at, part, to + at, part);
+        }
+        return;
+    }
+    for (int at = 0; at < (int)n; at += spiBounce.Length) {
+        int part = (int)n - at < spiBounce.Length ? (int)n - at : spiBounce.Length;
+        for (int i = 0; i < part; i++) spiBounce[i] = send[at + i];
+        SpiMove(s, spiBounce.Address, (uint)part, to + (uint)at, (uint)part);
+    }
+}
+
+// Sends every byte; what comes in meanwhile is dropped.
+static void SpiSend(Spi s, in byte[] bytes) {
+    uint n = (uint)bytes.Length;
+    uint from = bytes.Address;
+    if (InRam(from, bytes.Length)) {
+        for (uint at = 0; at < n; at += SpiMost) {
+            uint part = n - at < SpiMost ? n - at : SpiMost;
+            SpiMove(s, from + at, part, 0, 0);
+        }
+        return;
+    }
+    for (int at = 0; at < bytes.Length; at += spiBounce.Length) {
+        int part = bytes.Length - at < spiBounce.Length ? bytes.Length - at : spiBounce.Length;
+        for (int i = 0; i < part; i++) spiBounce[i] = bytes[at + i];
+        SpiMove(s, spiBounce.Address, (uint)part, 0, 0);
+    }
+}
+
+// Fills the array with what comes in while as many zeros go out.
+static void SpiTake(Spi s, ref byte[] into) {
+    uint n = (uint)into.Length;
+    uint to = into.Address;
+    for (uint at = 0; at < n; at += SpiMost) {
+        uint part = n - at < SpiMost ? n - at : SpiMost;
+        SpiMove(s, 0, 0, to + at, part);
+    }
+}
+
+static byte[1] spiOut;
+static byte[1] spiIn;
+
+// One byte out, and the one that came in meanwhile.
+static byte SpiByte(Spi s, byte b) {
+    spiOut[0] = b;
+    SpiMove(s, spiOut.Address, 1, spiIn.Address, 1);
+    return spiIn[0];
+}

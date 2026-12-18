@@ -1,0 +1,22 @@
+// Blink: an LED on GP15, on and off every half second.
+//
+//     clanker build examples/mcu/pico-2-w/blink.clank --chip rp2350 --elf blink.elf
+//
+// The Pico 2 W's own LED is wired to its WiFi chip, not to the RP2350, so
+// lighting it means talking to the radio first, which clanker can't do
+// yet. Wire an LED and a resistor (220 to 1,000 ohms) in a line from GP15
+// (pin 20 at the board's edge) to a GND pin, the LED's longer leg towards
+// GP15. On a Pico 2 without the W, the board's LED is GP25: set Led to 25.
+//
+// The program runs for ever, so to load the next one, hold BOOTSEL while
+// plugging the board in. The examples' README says how to load a program.
+
+const int Led = 15;
+
+void Main() {
+    PinOut(Led);
+    while (true) {
+        PinToggle(Led);
+        DelayMs(500);
+    }
+}

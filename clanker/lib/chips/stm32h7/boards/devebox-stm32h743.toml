@@ -1,0 +1,14 @@
+# DevEBox STM32H743VIT6: an STM32H743 with a 25 MHz crystal, which the
+# chip's library starts the 400 MHz clock from. The console is RTT, read
+# through a debug probe (an ST-Link on the SWD pins).
+name = "DevEBox STM32H743VIT6"
+usb = ["0483:3748", "0483:374b"]      # the probe, not the board
+tried = "on the bench: everything in tests/onchip and the benches. The LED and the keys are the board's papers', not tried."
+
+[pins]
+Led = "PA1"         # lit when the pin is low
+Key1 = "PE3"
+Key2 = "PC5"
+
+[flags]
+LedLitLow = true

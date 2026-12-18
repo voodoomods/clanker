@@ -1,0 +1,14 @@
+// Blink: an LED that changes every half second, whatever the board's clock.
+//
+//     clanker fpga build examples/fpga/blink.clank --board BOARD.toml
+
+public static bool led;
+static uint count;
+
+void Tick() {
+    count++;
+    if (count == Clock / 2) {
+        count = 0;
+        led = !led;
+    }
+}

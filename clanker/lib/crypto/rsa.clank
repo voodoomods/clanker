@@ -1,0 +1,222 @@
+// Checking an RSA signature (RFC 8017): what a certificate signed by an
+// RSA key carries (PKCS#1 v1.5), and what a TLS 1.3 server signs its
+// handshake with when its key is RSA (PSS). Keys of up to 4096 bits.
+//
+//     if (Rsa.VerifyPkcs1(n, 0, nCount, e, sig, 0, sigCount, 256, hash)) ...
+//     if (Rsa.VerifyPss(n, 0, nCount, e, sig, 0, sigCount, 256, hash, 32)) ...
+//
+// n is the modulus, high byte first, without leading zero bytes; e the
+// public exponent; hash the message's digest by SHA-256, -384 or -512
+// (256, 384, 512). Everything here is public, so its time doesn't matter
+// (clanker/lib/crypto/bignum.clank). Its work is on the stack: about 3.2 KB for a
+// 4096-bit key.
+
+namespace Rsa;
+
+const byte[] Prefixes = File("rsa.bin");    // DigestInfo's start for SHA-256, -384, -512: 19 bytes each
+const int MostWords = 128;                  // 4096 bits
+const int MostBytes = 512;
+
+// SHA-256, -384 or -512, by its bits.
+struct Hash {
+    int bits;
+    Crypto.Sha256 small;
+    Ed25519.Sha512 large;
+
+    public void Begin(int which) {
+        bits = which;
+        if (which == 256) small.Begin();
+        else if (which == 384) large.Begin384();
+        else large.Begin();
+    }
+
+    public void Add(in byte[] data, int at, int count)
+        requires 0 <= at && at <= data.Length
+        requires 0 <= count && count <= data.Length
+        requires at + count <= data.Length
+    {
+        if (bits == 256) small.Add(data, at, count);
+        else large.Add(data, at, count);
+    }
+
+    // The digest into digest[0 ..]: 32, 48 or 64 bytes (64 written for
+    // SHA-384, of which the first 48 are its digest).
+    public void Finish(ref byte[] digest)
+        requires digest.Length >= 64
+    {
+        if (bits == 256) small.Finish(ref digest);
+        else large.Finish(ref digest);
+    }
+}
+
+// A digest's bytes, or 0 for a hash this doesn't know.
+static int HashBytes(int bits) {
+    if (bits == 256 || bits == 384 || bits == 512) return bits / 8;
+    return 0;
+}
+
+// em[0 .. nCount] = sig^e mod n (RSAVP1), n's bytes long. False if the
+// numbers can't be a key and a signature: n even, longer than 4096 bits
+// or with a leading zero byte, e even or below 3, the signature not as long
+// as n or not below it.
+static bool Public(ref byte[] em, in byte[] n, int nAt, int nCount, uint e, in byte[] sig, int sigAt, int sigCount)
+    requires em.Length >= MostBytes
+    requires 0 <= nAt && nAt <= n.Length && 0 <= nCount && nCount <= n.Length && nAt + nCount <= n.Length
+    requires 0 <= sigAt && sigAt <= sig.Length && 0 <= sigCount && sigCount <= sig.Length && sigAt + sigCount <= sig.Length
+{
+    if (nCount < 64 || nCount > MostBytes || sigCount != nCount) return false;
+    int end = nAt + nCount;
+    if (end < 1 || end > n.Length) return false;
+    if (n[nAt] == 0 || (n[end - 1] & 1) == 0) return false;
+    if (e < 3 || (e & 1) == 0) return false;
+    int k = (nCount + 3) / 4;
+    uint[MostWords] m;
+    uint[MostWords] s;
+    uint[MostWords] x;
+    uint[MostWords] y;
+    uint[MostWords] sm;
+    uint[MostWords + 2] t;
+    Big.FromBe(ref m, k, n, nAt, nCount);
+    Big.FromBe(ref s, k, sig, sigAt, sigCount);
+    if (Big.Cmp(s, m, k) >= 0) return false;
+    uint q0 = Big.Inv0(m[0]);
+    Big.R2(ref x, m, q0, k, ref y, ref t);
+    Big.MontMul(ref sm, s, x, m, q0, k, ref t);         // s * R
+    // sm ^ e, high bit first: x holds the power so far
+    Big.Copy(ref x, sm, k);
+    int top = 31;
+    while (((e >> top) & 1) == 0) top--;
+    for (int i = top - 1; i >= 0; i--) {
+        Big.MontMul(ref y, x, x, m, q0, k, ref t);
+        if (((e >> i) & 1) != 0) Big.MontMul(ref x, y, sm, m, q0, k, ref t);
+        else Big.Copy(ref x, y, k);
+    }
+    // out of Montgomery's form: times 1, over R
+    Big.Zero(ref s, k);
+    s[0] = 1;
+    Big.MontMul(ref y, x, s, m, q0, k, ref t);
+    Big.ToBe(ref em, 0, nCount, y, k);
+    return true;
+}
+
+// A PKCS#1 v1.5 signature (RSASSA-PKCS1-v1_5): sig^e mod n must be
+// 00 01 FF .. FF 00, then the DigestInfo of hashBits's hash with its
+// parameters NULL, then hash: byte for byte, as RFC 8017 9.2 says to
+// compare.
+[Small] static bool VerifyPkcs1(in byte[] n, int nAt, int nCount, uint e, in byte[] sig, int sigAt, int sigCount,
+                        int hashBits, in byte[] hash)
+    requires 0 <= nAt && nAt <= n.Length && 0 <= nCount && nCount <= n.Length && nAt + nCount <= n.Length
+    requires 0 <= sigAt && sigAt <= sig.Length && 0 <= sigCount && sigCount <= sig.Length && sigAt + sigCount <= sig.Length
+{
+    int h = HashBytes(hashBits);
+    if (h < 32 || h > 64 || hash.Length < h) return false;
+    byte[MostBytes] em;
+    if (!Public(ref em, n, nAt, nCount, e, sig, sigAt, sigCount)) return false;
+    if (nCount > MostBytes) return false;
+    int tail = 19 + h;                          // DigestInfo and the digest
+    int pad = nCount - tail - 3;                // FF bytes, at least 8
+    if (pad < 8) return false;
+    if (em[0] != 0 || em[1] != 1) return false;
+    int p = 2;
+    int ffEnd = 2 + pad;
+    while (p < ffEnd) {
+        if (em[p] != 0xFF) return false;
+        p++;
+    }
+    if (em[p] != 0) return false;
+    p++;
+    int from = hashBits == 256 ? 0 : hashBits == 384 ? 19 : 38;
+    if (from + 19 > Prefixes.Length || p + 19 > em.Length) return false;
+    for (int i = 0; i < 19; i++) {
+        if (em[p + i] != Prefixes[from + i]) return false;
+    }
+    p += 19;
+    if (p + h > em.Length) return false;
+    for (int i = 0; i < h; i++) {
+        if (em[p + i] != hash[i]) return false;
+    }
+    return true;
+}
+
+// A PSS signature (RSASSA-PSS, RFC 8017 9.1.2) with MGF1 on the same hash,
+// salt saltCount bytes long (TLS 1.3: the digest's length).
+[Small] static bool VerifyPss(in byte[] n, int nAt, int nCount, uint e, in byte[] sig, int sigAt, int sigCount,
+                      int hashBits, in byte[] hash, int saltCount)
+    requires 0 <= nAt && nAt <= n.Length && 0 <= nCount && nCount <= n.Length && nAt + nCount <= n.Length
+    requires 0 <= sigAt && sigAt <= sig.Length && 0 <= sigCount && sigCount <= sig.Length && sigAt + sigCount <= sig.Length
+{
+    int h = HashBytes(hashBits);
+    if (h < 32 || h > 64 || hash.Length < h || saltCount < 0 || saltCount > MostBytes) return false;
+    byte[MostBytes] em;
+    if (!Public(ref em, n, nAt, nCount, e, sig, sigAt, sigCount)) return false;
+    if (nCount < 1 || nCount > MostBytes) return false;
+    // The modulus's bits, less one, are the encoding's: emBits. Its bytes,
+    // emLen of them, are em's last (after a leading zero byte when emBits is
+    // a whole number of bytes), and the bits of its first byte above emBits
+    // are zero. They are worked on in db, from db[0].
+    if (nAt >= n.Length) return false;
+    int first = n[nAt];
+    int top = 7;
+    while (top > 0 && ((first >> top) & 1) == 0) top--;
+    int emBits = 8 * (nCount - 1) + top;        // the modulus's bits - 1
+    int emLen = (emBits + 7) / 8;
+    int skip = nCount - emLen;                  // 0 or 1
+    if (skip < 0 || skip > 1 || emLen < 1 || emLen > MostBytes) return false;
+    if (skip == 1 && em[0] != 0) return false;
+    byte[MostBytes] db;
+    int from = skip;
+    for (int i = 0; i < emLen && from < MostBytes; i++) {
+        db[i] = em[from];
+        from++;
+    }
+    if (emLen < h + saltCount + 2) return false;
+    if (db[emLen - 1] != 0xBC) return false;
+    int dbLen = emLen - h - 1;
+    int hAt = dbLen;                            // H, after maskedDB
+    if (dbLen < 1 || hAt + h > MostBytes) return false;
+    int unused = 8 * emLen - emBits;            // bits of the first byte that must be zero
+    if (unused < 0 || unused > 7) return false;
+    if (unused > 0 && (db[0] >> (8 - unused)) != 0) return false;
+    // DB = maskedDB xor MGF1(H, dbLen), in place
+    byte[64] block;
+    Hash g;
+    byte[4] counter;
+    int done = 0;
+    uint c = 0;
+    while (done < dbLen) {
+        g.Begin(hashBits);
+        g.Add(db, hAt, h);
+        counter[0] = (byte)(c >> 24);
+        counter[1] = (byte)(c >> 16);
+        counter[2] = (byte)(c >> 8);
+        counter[3] = (byte)c;
+        g.Add(counter, 0, 4);
+        g.Finish(ref block);
+        for (int i = 0; i < h && done < dbLen; i++) {
+            db[done] ^= block[i];
+            done++;
+        }
+        c++;
+    }
+    if (unused > 0) db[0] &= (byte)(0xFF >> unused);
+    // DB = PS (zeros) 01 salt
+    int ps = dbLen - saltCount - 1;
+    if (ps < 0 || ps >= dbLen) return false;
+    for (int i = 0; i < ps; i++) {
+        if (db[i] != 0) return false;
+    }
+    if (db[ps] != 1) return false;
+    int saltAt = ps + 1;
+    if (saltAt + saltCount > MostBytes) return false;
+    // H' = Hash(8 zero bytes, mHash, salt), the same as H
+    byte[8] zeros;
+    g.Begin(hashBits);
+    g.Add(zeros, 0, 8);
+    g.Add(hash, 0, h);
+    g.Add(db, saltAt, saltCount);
+    g.Finish(ref block);
+    for (int i = 0; i < h; i++) {
+        if (block[i] != db[hAt + i]) return false;
+    }
+    return true;
+}

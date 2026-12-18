@@ -1,0 +1,1266 @@
+// Drawing: the window's pixels and a store of drawn parts, shapes with smooth
+// edges, gradients, grain, bevels, shadows and glows.
+//
+// Everything is whole numbers: a position inside a pixel is in 1/256ths of it
+// ("sub"), and no float is used, so that every system and both architectures
+// make the same pixels (a float's `a * b + c` may be fused into one
+// instruction on one CPU and not on another).
+//
+// Two ways to fill a shape:
+//
+// - A path of straight edges (curves are cut into them), filled by the
+//   non-zero rule, which is TrueType's: glyphs, a canvas's lines and
+//   polygons, symbols. Each row of pixels is sampled at 16 heights, and at
+//   each the edges' crossings are exact to 1/256 of a pixel; the area a span
+//   covers in a pixel is added up.
+// - A rounded rectangle or a circle by its distance from each pixel's
+//   centre: the faces of the widgets. The distance gives the smooth edge, and
+//   also bevels (lit by the edge's direction against a light from the top
+//   left), soft shadows, glows and inner shadows, each one loop over the
+//   pixels near the shape.
+//
+// Colour comes from the paint: one colour, or a gradient of up to four stops
+// along any direction, with grain (fine noise) and brushing (streaks along
+// x) from a fixed seed, so the same seed makes the same metal everywhere.
+//
+// Pixels are 0xAARRGGBB with the colour premultiplied by the alpha. The
+// window's are opaque (a skinned window's corners may be clear); a part in the
+// store keeps its clear pixels, and goes over the window as it is.
+//
+// Limits (fixed arrays, as everything in the library): a window's pixels are
+// at most 8192 on a side and 8,294,400 in all (3840 x 2160); past that the
+// right or lower part is not drawn. The store holds 4,194,304 pixels of drawn
+// parts; when it is full it is emptied and parts are drawn again. A path has
+// at most 4096 edges and a row at most 512 crossings at one height: past
+// either, the rest of the path is left out and the shape is drawn
+// incomplete. Nothing here stops a program.
+
+using Gui;
+
+namespace GuiIn;
+
+const int MaxSide = 8192;
+const int MaxPixels = 8294400;
+const int StoreAt = 8294400;            // the store, after the window's pixels
+const int StorePixels = 4194304;
+const int Sub = 256;                    // sub units in a pixel
+
+static uint[12488704] mem;              // the window's pixels, then the store
+static int sw;                          // the window's pixels drawn, a row
+static int sh;                          // its rows drawn
+static bool paint;                      // this pass draws (the last of a run of passes does)
+
+// The target: where drawing goes, a rectangle of `mem`. The window's
+// pixels, or a part in the store.
+static int tBase, tStride, tW, tH;
+
+// The clip, in the target's pixels (the right and lower edges outside).
+static int clipX0, clipY0, clipX1, clipY1;
+
+// The surface for a window of w x h pixels, as much of it as fits.
+static void Surface(int w, int h) {
+    if (w < 0) w = 0;
+    if (h < 0) h = 0;
+    if (w > MaxSide) w = MaxSide;
+    if (h > MaxSide) h = MaxSide;
+    if (w > 0 && h > MaxPixels / w) h = MaxPixels / w;
+    sw = w;
+    sh = h;
+    TargetWindow();
+}
+
+// ---- what changed ----
+//
+// The window is cut into tiles of 16 x 16 pixels (512 a row: 8192 pixels). A tile's bits: 1, it is
+// drawn again in this pass (nothing outside such tiles is written); 2, it
+// is owed to the next pass; 4, it was drawn and isn't yet on the screen.
+// Each drawing call into the window adds what it draws to `ink`, the key of
+// the item it is part of (gui.clank says why that is enough).
+
+static byte[262144] tiles;
+static bool drawing;                    // the item's pixels are written; else its calls only go into its key
+static bool inkOff;                     // what is drawn is a face, in the key already
+static ulong ink;
+
+static void Ink(long v) {
+    ulong h = (ink ^ (ulong)v) * 0x100000001B3uL;
+    ink = h ^ (h >> 29);
+}
+
+// A drawing call of this kind and these numbers, added to the key with the
+// clip, and with the paint (uses 1) and the shape (uses 2) if it uses them;
+// whether it writes pixels.
+static bool Inked(int kind, long a, long b, long c, long d, int uses) {
+    if (tBase != 0) return true;
+    if (!inkOff) {
+        Ink(kind);
+        Ink(a);
+        Ink(b);
+        Ink(c);
+        Ink(d);
+        Ink(clipX0);
+        Ink(clipY0);
+        Ink(clipX1);
+        Ink(clipY1);
+    }
+    if (!inkOff && (uses & 1) != 0) {
+        Ink(pStops);
+        Ink((long)pColor);
+        Ink(pAlpha);
+        Ink(pGrain);
+        Ink(pBrush);
+        Ink(pStreak);
+        Ink((long)pSeed);
+        if (pStops > 0) {
+            Ink(pX0);
+            Ink(pY0);
+            Ink(pDX);
+            Ink(pDY);
+            for (int k = 0; k < 4; k++) {
+                Ink(pAt[k]);
+                Ink((long)pCol[k]);
+            }
+        }
+    }
+    if (!inkOff && (uses & 2) != 0) {
+        Ink(sCX);
+        Ink(sCY);
+        Ink(sHW);
+        Ink(sHH);
+        Ink(sR);
+    }
+    return drawing;
+}
+
+// A drawing made of many calls whose pixels all follow from a few numbers:
+// the caller adds those (Ink) when WholeKey() is true, and Whole() adds the
+// clip and says whether to draw; what it then draws is not added again, until
+// WholeEnd(). Half the passes only look: they end at Whole().
+static bool wholeWas;
+
+static bool WholeKey() { return tBase == 0 && !inkOff; }
+
+static bool Whole(int kind) {
+    if (WholeKey()) {
+        Ink(kind);
+        Ink(clipX0);
+        Ink(clipY0);
+        Ink(clipX1);
+        Ink(clipY1);
+    }
+    if (tBase == 0 && (!drawing || !Cut())) return false;
+    wholeWas = inkOff;
+    inkOff = true;
+    return true;
+}
+
+static void WholeEnd() { inkOff = wholeWas; }
+
+// From x on row y (in the window, x < end): the end of the run of pixels
+// whose tiles are all drawn this pass, or all not, up to end; positive if
+// they are drawn, negative if not.
+static int Live(int x, int y, int end) {
+    if (tBase != 0) return end;
+    int row = (y >> 4) << 9;
+    int t = x >> 4;
+    int on = tiles[row | t] & 1;
+    t++;
+    while ((t << 4) < end && (tiles[row | t] & 1) == on) t++;
+    int e = Min(t << 4, end);
+    return on != 0 ? e : -e;
+}
+
+// Where a drawing call may write: the clip, and in the window the part of
+// it that the item's tiles drawn in this pass lie in (a box round them; a
+// tile inside it may still be one that is not drawn).
+static int liveX0, liveY0, liveX1, liveY1;
+static int cutX0, cutY0, cutX1, cutY1;
+
+// Sets the cut; false when it is empty.
+static bool Cut() {
+    cutX0 = clipX0;
+    cutY0 = clipY0;
+    cutX1 = clipX1;
+    cutY1 = clipY1;
+    if (tBase == 0) {
+        cutX0 = Max(cutX0, liveX0);
+        cutY0 = Max(cutY0, liveY0);
+        cutX1 = Min(cutX1, liveX1);
+        cutY1 = Min(cutY1, liveY1);
+    }
+    return cutX0 < cutX1 && cutY0 < cutY1;
+}
+
+static void TargetWindow() {
+    tBase = 0;
+    tStride = sw;
+    tW = sw;
+    tH = sh;
+    ClipAll();
+}
+
+// A part of w x h pixels in the store, from mem[at] on (StoreAt <= at, and
+// it fits: the store's code sees to it).
+static void TargetPart(int at, int w, int h) {
+    tBase = at;
+    tStride = w;
+    tW = w;
+    tH = h;
+    ClipAll();
+}
+
+static void ClipAll() {
+    clipX0 = 0;
+    clipY0 = 0;
+    clipX1 = tW;
+    clipY1 = tH;
+}
+
+// The clip made the part of it inside this rectangle.
+static void ClipTo(int x, int y, int w, int h) {
+    int x1 = Plus(x, w);
+    int y1 = Plus(y, h);
+    if (x > clipX0) clipX0 = x;
+    if (y > clipY0) clipY0 = y;
+    if (x1 < clipX1) clipX1 = x1;
+    if (y1 < clipY1) clipY1 = y1;
+    if (clipX1 < clipX0) clipX1 = clipX0;
+    if (clipY1 < clipY0) clipY1 = clipY0;
+}
+
+// a + b, held well inside an int's range: positions a program gives can be anything.
+static int Plus(int a, int b) {
+    long s = (long)a + (long)b;
+    if (s > 0x3FFFFFFFL) return 0x3FFFFFFF;
+    if (s < -0x3FFFFFFFL) return -0x3FFFFFFF;
+    return (int)s;
+}
+
+// x / 255, rounded, for x from 0 to 255 * 255.
+static int Div255(int x) {
+    x += 128;
+    return (x + (x >> 8)) >> 8;
+}
+
+// ---- colours ----
+
+static int R(uint c) { return (int)((c >> 16) & 255); }
+static int G(uint c) { return (int)((c >> 8) & 255); }
+static int B(uint c) { return (int)(c & 255); }
+
+static uint Rgb(int r, int g, int b) {
+    return 0xFF000000u | (uint)(Clamp(r, 0, 255) << 16) | (uint)(Clamp(g, 0, 255) << 8) | (uint)Clamp(b, 0, 255);
+}
+
+// From a to b, t of 256 of the way.
+static uint Lerp(uint a, uint b, int t) {
+    t = Clamp(t, 0, 256);
+    return Rgb(R(a) + ((R(b) - R(a)) * t >> 8), G(a) + ((G(b) - G(a)) * t >> 8), B(a) + ((B(b) - B(a)) * t >> 8));
+}
+
+// Lighter (k > 0, toward white) or darker (k < 0, toward black), k of 256.
+static uint Shade(uint c, int k) {
+    if (k >= 0) return Lerp(c, 0xFFFFFFFFu, k);
+    return Lerp(c, 0xFF000000u, -k);
+}
+
+// Opaque colour s over pixel d, a (0 to 255) of it; the result keeps d's
+// clearness where s does not cover it (premultiplied). Two channels are
+// worked out in one number, 16 bits each: x / 255, rounded, for x up to
+// 255 * 255 is (x + 128 + ((x + 128) >> 8)) >> 8, which stays in 16 bits.
+static uint Mix(uint d, uint s, int a) {
+    uint k = (uint)a;
+    uint n = 255u - k;
+    uint rb = (s & 0xFF00FFu) * k + (d & 0xFF00FFu) * n + 0x800080u;
+    uint ag = (((s >> 8) & 0xFFu) | 0xFF0000u) * k + ((d >> 8) & 0xFF00FFu) * n + 0x800080u;
+    rb = ((rb + ((rb >> 8) & 0xFF00FFu)) >> 8) & 0xFF00FFu;
+    ag = (ag + ((ag >> 8) & 0xFF00FFu)) & 0xFF00FF00u;
+    return rb | ag;
+}
+
+// A premultiplied pixel s over d (no channel of either is more than its alpha,
+// so no sum is more than 255).
+static uint Over(uint d, uint s) {
+    uint n = 255u - (s >> 24);
+    uint rb = (d & 0xFF00FFu) * n + 0x800080u;
+    uint ag = ((d >> 8) & 0xFF00FFu) * n + 0x800080u;
+    rb = ((rb + ((rb >> 8) & 0xFF00FFu)) >> 8) & 0xFF00FFu;
+    ag = (ag + ((ag >> 8) & 0xFF00FFu)) & 0xFF00FF00u;
+    return s + (rb | ag);
+}
+
+// Pixels i to e of mem (one row's), each with colour c over it at a.
+static void MixRun(int i, int e, uint c, int a) {
+    if (a >= 255) {
+        for (int k = i; k < e; k++) mem[k] = c | 0xFF000000u;
+    } else if (a > 0) {
+        for (int k = i; k < e; k++) mem[k] = Mix(mem[k], c, a);
+    }
+}
+
+// The target's pixel (x, y) given colour c at a of 255. The caller has kept
+// (x, y) inside the clip.
+static void Put(int x, int y, uint c, int a) {
+    if (tBase == 0 && (tiles[((y >> 4) << 9) | (x >> 4)] & 1) == 0) return;
+    int i = tBase + y * tStride + x;
+    mem[i] = Mix(mem[i], c, a);
+}
+
+// ---- the paint ----
+//
+// One colour, or a gradient: up to four stops along the line from (gx0, gy0)
+// to (gx1, gy1) in sub units; before it the first stop's colour, after it
+// the last's. Grain and brushing are added to it.
+
+static int pStops;                      // 0: one colour, pColor
+static uint pColor = 0xFF000000u;
+static int[4] pAt;                      // a stop's place, 0 to 256 along the line
+static uint[4] pCol;
+static long pX0, pY0, pDX, pDY, pLen2;
+static int pGrain;                      // fine noise, up to this much either way of 255
+static int pBrush;                      // streaks along x, up to this much either way
+static int pStreak = 48;                // a streak's length in pixels, about
+static uint pSeed = 1;
+static int pAlpha = 255;                // the whole fill's opacity
+
+static void Solid(uint c) {
+    pStops = 0;
+    pColor = c;
+    pGrain = 0;
+    pBrush = 0;
+    pAlpha = 255;
+}
+
+// A gradient of two colours from (x0, y0) to (x1, y1), in pixels.
+static void Gradient(int x0, int y0, uint c0, int x1, int y1, uint c1) {
+    Solid(c0);
+    pStops = 2;
+    pAt[0] = 0;
+    pCol[0] = c0;
+    pAt[1] = 256;
+    pCol[1] = c1;
+    pX0 = (long)x0 * 256;
+    pY0 = (long)y0 * 256;
+    pDX = ((long)x1 - (long)x0) * 256;
+    pDY = ((long)y1 - (long)y0) * 256;
+    pLen2 = pDX * pDX + pDY * pDY;
+    if (pLen2 == 0) pStops = 0;
+}
+
+// A stop more, at `at` of 256 along the gradient (after the others).
+static void GradStop(int at, uint c) {
+    if (pStops < 2 || pStops >= 4) return;
+    // the last stop stays last: this goes before it
+    pAt[pStops] = pAt[pStops - 1];
+    pCol[pStops] = pCol[pStops - 1];
+    pAt[pStops - 1] = Clamp(at, pAt[pStops - 2], 256);
+    pCol[pStops - 1] = c;
+    pStops++;
+}
+
+// A number from 0 to 255 for (x, y), the same for the same seed everywhere.
+static int Hash(int x, int y, uint seed) {
+    uint h = (uint)x * 0x9E3779B1u ^ (uint)y * 0x85EBCA77u ^ seed * 0xC2B2AE3Du;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    h *= 0x297A2D39u;
+    h ^= h >> 15;
+    return (int)(h & 255);
+}
+
+// The paint's colour at pixel (x, y) of the target.
+static uint PaintAt(int x, int y) {
+    uint c = pColor;
+    if (pStops >= 2) {
+        long ox = (long)x * 256 + 128 - pX0;
+        long oy = (long)y * 256 + 128 - pY0;
+        long num = ox * pDX + oy * pDY;
+        int t = 0;
+        if (num >= pLen2) t = 256;
+        else if (num > 0) t = (int)(num * 256L / pLen2);
+        c = pCol[0];
+        for (int k = 1; k < pStops && k < 4; k++) {
+            int a = pAt[k - 1];
+            int b = pAt[k];
+            if (t >= a) {
+                if (t >= b) c = pCol[k];
+                else c = Lerp(pCol[k - 1], pCol[k], b > a ? (t - a) * 256 / (b - a) : 256);
+            }
+        }
+    }
+    if (pGrain > 0 || pBrush > 0) {
+        int d = 0;
+        if (pGrain > 0) d += (Hash(x, y, pSeed) - 128) * pGrain / 128;
+        if (pBrush > 0) {
+            int len = pStreak > 0 ? pStreak : 1;
+            int shift = Hash(y, 7, pSeed) * 4;
+            int u = x + shift;
+            if (u < 0) u = -u;
+            int i = u / len;
+            int f = (u % len) * 256 / len;
+            int v = Hash(i, y, pSeed + 1u) * (256 - f) + Hash(i + 1, y, pSeed + 1u) * f;
+            d += (v / 256 - 128) * pBrush / 128;
+            d += (Hash(0, y, pSeed + 2u) - 128) * pBrush / 256;     // each line a little apart
+        }
+        c = Rgb(R(c) + d, G(c) + d, B(c) + d);
+    }
+    return c;
+}
+
+// The paint at (x, y) with a of 255 of it.
+static void PaintPut(int x, int y, int a) {
+    if (tBase == 0 && (tiles[((y >> 4) << 9) | (x >> 4)] & 1) == 0) return;
+    if (pAlpha < 255) a = Div255(a * pAlpha);
+    if (a <= 0) return;
+    Put(x, y, PaintAt(x, y), a);
+}
+
+// The paint over pixels x to end of row y, a of 255 of it.
+static void PaintRun(int x, int end, int y, int a) {
+    bool flat = pStops == 0 && pGrain == 0 && pBrush == 0;
+    int row = tBase + y * tStride;
+    int f = pAlpha < 255 ? Div255(a * pAlpha) : a;
+    for (int i = x; i < end; ) {
+        int e = Live(i, y, end);
+        if (e > 0) {
+            if (flat) MixRun(row + i, row + e, pColor, f);
+            else for (int k = i; k < e; k++) PaintPut(k, y, a);
+            i = e;
+        } else {
+            i = -e;
+        }
+    }
+}
+
+// ---- rectangles ----
+
+// A rectangle in the paint.
+static void FillRect(int x, int y, int w, int h) {
+    if (!paint) return;
+    int x0 = x > clipX0 ? x : clipX0;
+    int y0 = y > clipY0 ? y : clipY0;
+    int x1 = Plus(x, w);
+    int y1 = Plus(y, h);
+    if (x1 > clipX1) x1 = clipX1;
+    if (y1 > clipY1) y1 = clipY1;
+    if (x0 >= x1 || y0 >= y1) return;
+    if (!Inked(1, x, y, w, h, 1) || !Cut()) return;
+    x0 = Max(x0, cutX0);
+    y0 = Max(y0, cutY0);
+    x1 = Min(x1, cutX1);
+    y1 = Min(y1, cutY1);
+    bool flat = pStops == 0 && pGrain == 0 && pBrush == 0;
+    int a = Clamp(pAlpha, 0, 255);
+    uint c = pColor;
+    for (int j = y0; j < y1; j++) {
+        int row = tBase + j * tStride;
+        for (int i = x0; i < x1; ) {
+            int e = Live(i, j, x1);
+            if (e > 0) {
+                if (flat) MixRun(row + i, row + e, c, a);
+                else for (int k = i; k < e; k++) PaintPut(k, j, 255);
+                i = e;
+            } else {
+                i = -e;
+            }
+        }
+    }
+}
+
+// A rectangle of one colour, a of 255 of it.
+static void Box(int x, int y, int w, int h, uint c, int a) {
+    Solid(c);
+    pAlpha = Clamp(a, 0, 255);
+    FillRect(x, y, w, h);
+}
+
+// The target's rectangle made clear (a part's background).
+static void Clear(int x, int y, int w, int h) {
+    int x0 = Clamp(x, clipX0, clipX1);
+    int y0 = Clamp(y, clipY0, clipY1);
+    int x1 = Clamp(Plus(x, w), clipX0, clipX1);
+    int y1 = Clamp(Plus(y, h), clipY0, clipY1);
+    if (x0 >= x1 || y0 >= y1 || !Inked(2, x, y, w, h, 0) || !Cut()) return;
+    x0 = Max(x0, cutX0);
+    y0 = Max(y0, cutY0);
+    x1 = Min(x1, cutX1);
+    y1 = Min(y1, cutY1);
+    for (int j = y0; j < y1; j++) {
+        int row = tBase + j * tStride;
+        for (int i = x0; i < x1; ) {
+            int e = Live(i, j, x1);
+            if (e > 0) {
+                for (int k = i; k < e; k++) mem[row + k] = 0;
+                i = e;
+            } else {
+                i = -e;
+            }
+        }
+    }
+}
+
+// ---- paths ----
+
+const int MaxEdges = 4096;
+const int MaxCross = 512;
+
+static int[4096] ex0, ey0, ex1, ey1;    // an edge, top to bottom, in sub
+static int[4096] edir;                  // 1: it went down, -1: up
+static int edges;
+static int bx0, by0, bx1, by1;          // the path's box, in sub
+static int penX, penY, startX, startY;  // where the path is, and where its contour began
+
+const int Far = 1 << 26;                // 262,144 pixels in sub: further is held there
+
+static void PathStart() {
+    edges = 0;
+    bx0 = Far;
+    by0 = Far;
+    bx1 = -Far;
+    by1 = -Far;
+    penX = 0;
+    penY = 0;
+    startX = 0;
+    startY = 0;
+}
+
+static void Edge(int x0, int y0, int x1, int y1) {
+    x0 = Clamp(x0, -Far, Far);
+    y0 = Clamp(y0, -Far, Far);
+    x1 = Clamp(x1, -Far, Far);
+    y1 = Clamp(y1, -Far, Far);
+    if (y0 == y1 || edges >= MaxEdges) return;
+    int e = edges;
+    if (y0 < y1) {
+        ex0[e] = x0; ey0[e] = y0; ex1[e] = x1; ey1[e] = y1; edir[e] = 1;
+    } else {
+        ex0[e] = x1; ey0[e] = y1; ex1[e] = x0; ey1[e] = y0; edir[e] = -1;
+    }
+    edges = e + 1;
+    if (x0 < bx0) bx0 = x0;
+    if (x1 < bx0) bx0 = x1;
+    if (x0 > bx1) bx1 = x0;
+    if (x1 > bx1) bx1 = x1;
+    if (ey0[e] < by0) by0 = ey0[e];
+    if (ey1[e] > by1) by1 = ey1[e];
+}
+
+static void MoveTo(int x, int y) {
+    PathClose();
+    penX = Clamp(x, -Far, Far);
+    penY = Clamp(y, -Far, Far);
+    startX = penX;
+    startY = penY;
+}
+
+static void LineTo(int x, int y) {
+    x = Clamp(x, -Far, Far);
+    y = Clamp(y, -Far, Far);
+    Edge(penX, penY, x, y);
+    penX = x;
+    penY = y;
+}
+
+// A quadratic curve from the pen through control (cx, cy) to (x, y), as
+// straight pieces no more than about 1/8 of a pixel from it.
+static void QuadTo(int cx, int cy, int x, int y) {
+    cx = Clamp(cx, -Far, Far);
+    cy = Clamp(cy, -Far, Far);
+    x = Clamp(x, -Far, Far);
+    y = Clamp(y, -Far, Far);
+    long dd = (long)Abs(penX - 2 * cx + x) + (long)Abs(penY - 2 * cy + y);   // the curve's bend, in sub
+    int n = 1;
+    while (n < 64 && (long)n * (long)n * 128L < dd) n++;     // an error under 1/8 pixel
+    long x0 = penX;
+    long y0 = penY;
+    long nn = (long)n * (long)n;
+    for (int i = 1; i <= n; i++) {
+        long t = i;
+        long u = n - i;
+        long qx = (x0 * u * u + 2L * (long)cx * t * u + (long)x * t * t) / nn;
+        long qy = (y0 * u * u + 2L * (long)cy * t * u + (long)y * t * t) / nn;
+        LineTo((int)qx, (int)qy);
+    }
+}
+
+static void PathClose() {
+    if (penX != startX || penY != startY) LineTo(startX, startY);
+}
+
+static int[8194] acc;                   // a row's coverage, as differences
+static int[512] crossX;
+static int[8194] rowCount;
+static int[4096] edgeOrder;
+static int[4096] edgeActive;
+static int[512] crossD;
+// Where an edge crosses the next height it is sampled at: ex0 and eq from it
+// (to the left when esgn is -1), er of the edge's height over; a step of one
+// height adds eqs and ers. That is (ys - ey0) * dx / (ey1 - ey0) exactly, with
+// one division for an edge and none for a height.
+static int[4096] eq, er, eqs, ers, esgn;
+
+static void EdgeStart(int e, int top) {
+    int from = Max(ey0[e], top);
+    int ys = ((from + 7) >> 4) * 16 + 8;            // the first height sampled that is not above `from`
+    long dy = (long)ey1[e] - (long)ey0[e];
+    long dx = (long)ex1[e] - (long)ex0[e];
+    esgn[e] = dx < 0 ? -1 : 1;
+    if (dx < 0) dx = -dx;
+    if (dy <= 0) return;
+    long n = (long)(ys - ey0[e]) * dx;
+    eq[e] = (int)(n / dy);
+    er[e] = (int)(n % dy);
+    eqs[e] = (int)(16L * dx / dy);
+    ers[e] = (int)(16L * dx % dy);
+}
+
+// Where a filled path's coverage goes: 0 the target, in the paint; 1 the
+// glyph store's bitmap (font.clank's StoreAlpha).
+static int fillTo;
+
+static int FloorDiv(int v, int d) {
+    int q = v / d;
+    if (v % d != 0 && v < 0) q--;
+    return q;
+}
+
+// Fills the path: into the target inside the clip (fillTo 0), or into the
+// rectangle (lx, ly, lw, lh) of the glyph store's bitmap (fillTo 1).
+static void Fill(int lx, int ly, int lw, int lh) {
+    PathClose();
+    if (edges == 0) return;
+    if (fillTo == 0 && tBase == 0 && !inkOff) {
+        for (int e = 0; e < edges; e++) {
+            Ink(ex0[e]);
+            Ink(ey0[e]);
+            Ink(ex1[e]);
+            Ink(ey1[e]);
+            Ink(edir[e]);
+        }
+    }
+    if (fillTo == 0 && !Inked(3, edges, 0, 0, 0, 1)) return;
+    int x0 = FloorDiv(bx0, Sub);
+    int y0 = FloorDiv(by0, Sub);
+    int x1 = FloorDiv(bx1 + Sub - 1, Sub);
+    int y1 = FloorDiv(by1 + Sub - 1, Sub);
+    if (fillTo == 0) {
+        if (!paint || !Cut()) return;
+        if (x0 < cutX0) x0 = cutX0;
+        if (y0 < cutY0) y0 = cutY0;
+        if (x1 > cutX1) x1 = cutX1;
+        if (y1 > cutY1) y1 = cutY1;
+    } else {
+        if (x0 < lx) x0 = lx;
+        if (y0 < ly) y0 = ly;
+        if (x1 > lx + lw) x1 = lx + lw;
+        if (y1 > ly + lh) y1 = ly + lh;
+    }
+    int w = x1 - x0;
+    if (w <= 0 || y1 <= y0 || w > MaxSide) return;
+    int left = x0 * Sub;
+    int right = w * Sub;
+    // the edges in the order of the row they start in (a count of each
+    // row's), so that a row looks only at the edges that cross it
+    int rows = y1 - y0;
+    for (int r = 0; r <= rows; r++) rowCount[r] = 0;
+    int sorted = 0;
+    for (int e = 0; e < edges; e++) {
+        if (ey1[e] <= y0 * Sub || ey0[e] >= y1 * Sub) continue;
+        int r = Clamp(FloorDiv(ey0[e], Sub) - y0, 0, rows - 1);
+        rowCount[r + 1]++;
+        sorted++;
+    }
+    for (int r = 0; r < rows; r++) rowCount[r + 1] += rowCount[r];
+    for (int e = 0; e < edges; e++) {
+        if (ey1[e] <= y0 * Sub || ey0[e] >= y1 * Sub) continue;
+        int r = Clamp(FloorDiv(ey0[e], Sub) - y0, 0, rows - 1);
+        int at = rowCount[r];
+        if (at >= 0 && at < 4096) edgeOrder[at] = e;
+        rowCount[r] = at + 1;
+    }
+    int next = 0;
+    int active = 0;
+    for (int py = y0; py < y1; py++) {
+        int top = py * Sub;
+        while (next < sorted && next < 4096) {
+            int e = edgeOrder[next];
+            if (FloorDiv(ey0[e], Sub) > py) break;
+            if (active < 4096) {
+                EdgeStart(e, y0 * Sub);
+                edgeActive[active] = e;
+                active++;
+            }
+            next++;
+        }
+        int kept = 0;
+        for (int q = 0; q < active; q++) {
+            int e = edgeActive[q];
+            if (ey1[e] > top) {
+                edgeActive[kept] = e;
+                kept++;
+            }
+        }
+        active = kept;
+        if (active == 0 || top + Sub <= by0 || top >= by1) continue;
+        for (int i = 0; i < w + 2; i++) acc[i] = 0;
+        bool any = false;
+        for (int s = 0; s < 16; s++) {
+            int ys = top + s * 16 + 8;
+            int n = 0;
+            for (int q = 0; q < active; q++) {
+                int e = edgeActive[q];
+                if (ey0[e] <= ys && ys < ey1[e]) {
+                    int x = ex0[e] + eq[e] * esgn[e];
+                    int over = er[e] + ers[e];
+                    int dy = ey1[e] - ey0[e];
+                    eq[e] += eqs[e] + (over >= dy ? 1 : 0);
+                    er[e] = over >= dy ? over - dy : over;
+                    if (n >= MaxCross) continue;
+                    int k = n;
+                    while (k > 0 && crossX[k - 1] > x) {
+                        crossX[k] = crossX[k - 1];
+                        crossD[k] = crossD[k - 1];
+                        k--;
+                    }
+                    crossX[k] = x;
+                    crossD[k] = edir[e];
+                    n++;
+                }
+            }
+            int wind = 0;
+            int from = 0;
+            for (int i = 0; i < n; i++) {
+                int was = wind;
+                wind += crossD[i];
+                if (was == 0 && wind != 0) from = crossX[i];
+                else if (was != 0 && wind == 0) {
+                    int xa = Clamp(from - left, 0, right);
+                    int xb = Clamp(crossX[i] - left, 0, right);
+                    if (xb > xa) {
+                        int pa = xa >> 8;
+                        int pb = xb >> 8;
+                        int fa = xa & 255;
+                        int fb = xb & 255;
+                        acc[pa] += 256 - fa;
+                        acc[pa + 1] += fa;
+                        acc[pb] += fb - 256;
+                        acc[pb + 1] -= fb;
+                        any = true;
+                    }
+                }
+            }
+        }
+        if (!any) continue;
+        // a pixel whose difference is 0 is covered as the one before it is,
+        // so the row goes by in runs of the same coverage
+        int c = 0;
+        for (int i = 0; i < w; ) {
+            c += acc[i];
+            int a = (c * 255 + 2048) >> 12;
+            a = a < 0 ? 0 : a > 255 ? 255 : a;
+            int e = i + 1;
+            while (e < w && acc[e] == 0) e++;
+            if (fillTo != 0) {
+                for (int k = i; k < e; k++) StoreAlpha(x0 + k, py, a);
+            } else if (a > 0) {
+                PaintRun(x0 + i, x0 + e, py, a);
+            }
+            i = e;
+        }
+    }
+}
+
+// The path, filled in the paint into the target.
+static void FillPath() {
+    fillTo = 0;
+    Fill(0, 0, 0, 0);
+}
+
+// tan(22.5 degrees) and cos(45 degrees) in 1/65536: an eighth of a circle is
+// one quadratic curve whose control point is this far along the tangent.
+const int Tan8 = 27146;
+const int Cos45 = 46341;
+
+static int Part(int r, int k) {
+    return (int)((long)r * (long)k / 65536L);
+}
+
+// The point of eighth e (0 is +x, 2 is +y: down on the screen) on a circle
+// of radius r, and the control point between eighths e and e + 1.
+static int ox8, oy8;
+
+static void Eighth(int e, int r) {
+    int m = Part(r, Cos45);
+    e = ((e % 8) + 8) % 8;
+    if (e == 0) { ox8 = r; oy8 = 0; }
+    else if (e == 1) { ox8 = m; oy8 = m; }
+    else if (e == 2) { ox8 = 0; oy8 = r; }
+    else if (e == 3) { ox8 = -m; oy8 = m; }
+    else if (e == 4) { ox8 = -r; oy8 = 0; }
+    else if (e == 5) { ox8 = -m; oy8 = -m; }
+    else if (e == 6) { ox8 = 0; oy8 = -r; }
+    else { ox8 = m; oy8 = -m; }
+}
+
+static void Control8(int e, int r) {
+    int t = Part(r, Tan8);
+    e = ((e % 8) + 8) % 8;
+    if (e == 0) { ox8 = r; oy8 = t; }
+    else if (e == 1) { ox8 = t; oy8 = r; }
+    else if (e == 2) { ox8 = -t; oy8 = r; }
+    else if (e == 3) { ox8 = -r; oy8 = t; }
+    else if (e == 4) { ox8 = -r; oy8 = -t; }
+    else if (e == 5) { ox8 = -t; oy8 = -r; }
+    else if (e == 6) { ox8 = t; oy8 = -r; }
+    else { ox8 = r; oy8 = -t; }
+}
+
+// An arc around (cx, cy) from eighth a0 to eighth a1, either way round, as
+// curves; the pen is at eighth a0's point.
+static void Arc8(int cx, int cy, int r, int a0, int a1) {
+    int step = a1 > a0 ? 1 : -1;
+    for (int a = a0; a != a1; a += step) {
+        int lo = a < a + step ? a : a + step;
+        Control8(lo, r);
+        int qx = cx + ox8;
+        int qy = cy + oy8;
+        Eighth(a + step, r);
+        QuadTo(qx, qy, cx + ox8, cy + oy8);
+    }
+}
+
+// A circle as a contour: d 1 one way round, -1 the other.
+static void CirclePath(int cx, int cy, int r, int d) {
+    if (r <= 0) return;
+    MoveTo(cx + r, cy);
+    if (d > 0) Arc8(cx, cy, r, 0, 8);
+    else Arc8(cx, cy, r, 8, 0);
+    PathClose();
+}
+
+// A rectangle with corners of radius r, as a contour, in sub units.
+static void RoundRectPath(int x, int y, int w, int h, int r) {
+    if (w <= 0 || h <= 0) return;
+    r = Clamp(r, 0, Min(w, h) / 2);
+    int x1 = x + w;
+    int y1 = y + h;
+    MoveTo(x + r, y);
+    LineTo(x1 - r, y);
+    if (r > 0) Arc8(x1 - r, y + r, r, 6, 8);
+    LineTo(x1, y1 - r);
+    if (r > 0) Arc8(x1 - r, y1 - r, r, 0, 2);
+    LineTo(x + r, y1);
+    if (r > 0) Arc8(x + r, y1 - r, r, 2, 4);
+    LineTo(x, y + r);
+    if (r > 0) Arc8(x + r, y + r, r, 4, 6);
+    PathClose();
+}
+
+// The whole-number square root of v (0 for less than 1).
+static long Root(long v) {
+    if (v <= 0) return 0;
+    if (v < 0x40000000L) {
+        // the same in 32 bits, where a division takes a third of the time
+        uint u = (uint)v;
+        uint r = 1u << ((32 - LeadingZeros(u) + 1) / 2);
+        while (true) {
+            uint q = (r + u / r) >> 1;
+            if (q >= r) return (long)r;
+            r = q;
+        }
+    }
+    long x = 1L << ((64 - LeadingZeros((ulong)v) + 1) / 2);     // not less than the root
+    while (true) {
+        long y = (x + v / x) / 2;
+        if (y >= x) return x;
+        x = y;
+    }
+}
+
+// A straight line t wide (sub units, as the points) from (x0, y0) to (x1, y1),
+// in the paint, with round ends when round.
+static void Stroke(int x0, int y0, int x1, int y1, int t, bool round) {
+    if (!paint || t <= 0) return;
+    PathStart();
+    StrokePath(x0, y0, x1, y1, t, round);
+    FillPath();
+}
+
+// The same added to the path.
+static void StrokePath(int x0, int y0, int x1, int y1, int t, bool round) {
+    x0 = Clamp(x0, -Far, Far);
+    y0 = Clamp(y0, -Far, Far);
+    x1 = Clamp(x1, -Far, Far);
+    y1 = Clamp(y1, -Far, Far);
+    t = Clamp(t, 0, Far);
+    long dx = (long)x1 - (long)x0;
+    long dy = (long)y1 - (long)y0;
+    long len = Root(dx * dx + dy * dy);
+    if (len > 0) {
+        int nx = (int)(-dy * (long)t / (2L * len));
+        int ny = (int)(dx * (long)t / (2L * len));
+        MoveTo(x0 + nx, y0 + ny);
+        LineTo(x1 + nx, y1 + ny);
+        LineTo(x1 - nx, y1 - ny);
+        LineTo(x0 - nx, y0 - ny);
+        PathClose();
+    }
+    if (round || len == 0) {
+        CirclePath(x0, y0, t / 2, 1);
+        CirclePath(x1, y1, t / 2, 1);
+    }
+}
+
+// ---- shapes by distance ----
+//
+// The shape: a rectangle with round corners (radius half the smaller side
+// makes a circle or a pill). Each operation below goes over the pixels near it.
+
+static int sCX, sCY, sHW, sHH, sR;      // its centre, half width and height, and corner radius, in sub
+static int sX0, sY0, sX1, sY1;          // its box, pixels
+
+// The shape, in sub units: x, y, w, h and r.
+static void ShapeSub(int x, int y, int w, int h, int r) {
+    w = Clamp(w, 0, Far);
+    h = Clamp(h, 0, Far);
+    x = Clamp(x, -Far, Far);
+    y = Clamp(y, -Far, Far);
+    sHW = w / 2;
+    sHH = h / 2;
+    sCX = x + sHW;
+    sCY = y + sHH;
+    sR = Clamp(r, 0, Min(sHW, sHH));
+    sX0 = FloorDiv(x, Sub);
+    sY0 = FloorDiv(y, Sub);
+    sX1 = FloorDiv(x + w + Sub - 1, Sub);
+    sY1 = FloorDiv(y + h + Sub - 1, Sub);
+}
+
+// The shape in pixels.
+static void Rounded(int x, int y, int w, int h, int r) {
+    int f = Far / 256;
+    ShapeSub(Clamp(x, -f, f) * 256, Clamp(y, -f, f) * 256, Clamp(w, 0, f) * 256, Clamp(h, 0, f) * 256,
+             Clamp(r, 0, f) * 256);
+}
+
+// A circle, in sub units.
+static void CircleSub(int cx, int cy, int r) {
+    r = Clamp(r, 0, Far / 2);
+    ShapeSub(cx - r, cy - r, 2 * r, 2 * r, r);
+}
+
+// The distance in sub from pixel (x, y)'s centre to the shape's edge, less
+// than 0 inside; nx and ny: the edge's outward direction there, in 1/256.
+static int dist;
+static int nx, ny;
+
+static void Measure(int x, int y) {
+    int px = x * 256 + 128 - sCX;
+    int py = y * 256 + 128 - sCY;
+    int qx = Abs(px) - (sHW - sR);
+    int qy = Abs(py) - (sHH - sR);
+    int sx = px < 0 ? -1 : 1;
+    int sy = py < 0 ? -1 : 1;
+    if (qx > 0 && qy > 0) {
+        long l = Root((long)qx * (long)qx + (long)qy * (long)qy);
+        dist = (int)l - sR;
+        if (l > 0) {
+            nx = sx * (int)((long)qx * 256L / l);
+            ny = sy * (int)((long)qy * 256L / l);
+        } else {
+            nx = 0;
+            ny = 0;
+        }
+    } else if (qx > qy) {
+        dist = qx - sR;
+        nx = sx * 256;
+        ny = 0;
+    } else {
+        dist = qy - sR;
+        nx = 0;
+        ny = sy * 256;
+    }
+}
+
+// How much of a pixel at distance d is inside an edge at `edge` (sub): 0 to 255.
+static int Inside(int d, int edge) {
+    int c = 128 - (d - edge);
+    if (c <= 0) return 0;
+    if (c >= 256) return 255;
+    return c * 255 / 256;
+}
+
+// The rows and columns to visit: the shape's box grown by g pixels, in the clip.
+static int vX0, vY0, vX1, vY1;
+
+static bool Visit(int g) {
+    if (!paint || !Cut()) return false;
+    vX0 = Clamp(sX0 - g, cutX0, cutX1);
+    vY0 = Clamp(sY0 - g, cutY0, cutY1);
+    vX1 = Clamp(sX1 + g, cutX0, cutX1);
+    vY1 = Clamp(sY1 + g, cutY0, cutY1);
+    return vX0 < vX1 && vY0 < vY1;
+}
+
+// The shape filled in the paint, its edge moved in by `inset` sub.
+static void ShapeFill(int inset) {
+    if (!Inked(4, inset, 0, 0, 0, 3)) return;
+    if (!Visit(1)) return;
+    for (int y = vY0; y < vY1; y++) {
+        for (int x = vX0; x < vX1; x++) {
+            Measure(x, y);
+            int a = Inside(dist, -inset);
+            if (a > 0) PaintPut(x, y, a);
+        }
+    }
+}
+
+// A line t sub wide just inside the edge moved in by `inset` sub, in colour c at a.
+static void ShapeLine(int inset, int t, uint c, int a) {
+    if (!Inked(5, inset, t, (long)c, a, 2)) return;
+    if (!Visit(1)) return;
+    for (int y = vY0; y < vY1; y++) {
+        for (int x = vX0; x < vX1; x++) {
+            Measure(x, y);
+            int k = Inside(dist, -inset) - Inside(dist, -inset - t);
+            if (k > 0) Put(x, y, c, Div255(k * a));
+        }
+    }
+}
+
+// Light and shade on the edge's slope, w sub wide: the edges that face the
+// light (from the top left) get `hi` at up to ha, the others `lo` at up to la.
+// A raised face; with the colours the other way round, a sunken one.
+static void ShapeBevel(int w, uint hi, int ha, uint lo, int la) {
+    if (!Inked(6, w, ((long)hi << 8) | (long)ha, ((long)lo << 8) | (long)la, 0, 2)) return;
+    if (!Visit(1) || w <= 0) return;
+    for (int y = vY0; y < vY1; y++) {
+        for (int x = vX0; x < vX1; x++) {
+            Measure(x, y);
+            if (dist > 128 || dist < -w - 128) continue;
+            int cover = Inside(dist, 0);
+            int k = 256 - Clamp(-dist * 256 / w, 0, 256);   // 256 at the edge, 0 at w in
+            int lit = (-nx - ny) * 181 / 256;               // 256 facing the top left
+            if (lit > 0) {
+                int a = Div255(cover * ha) * lit / 256 * k / 256;
+                if (a > 0) Put(x, y, hi, a);
+            } else {
+                int a = Div255(cover * la) * -lit / 256 * k / 256;
+                if (a > 0) Put(x, y, lo, a);
+            }
+        }
+    }
+}
+
+// A shadow outside the shape, moved by (dx, dy) pixels and blurred over
+// blur pixels, in c at up to a.
+static void ShapeShadow(int dx, int dy, int blur, uint c, int a) {
+    if (!Inked(7, dx, dy, blur, ((long)c << 8) | (long)a, 2)) return;
+    blur = Clamp(blur, 1, 256);
+    dx = Clamp(dx, -256, 256);
+    dy = Clamp(dy, -256, 256);
+    int ocx = sCX;
+    int ocy = sCY;
+    int ox0 = sX0;
+    int oy0 = sY0;
+    int ox1 = sX1;
+    int oy1 = sY1;
+    sCX += dx * 256;
+    sCY += dy * 256;
+    sX0 += dx;
+    sX1 += dx;
+    sY0 += dy;
+    sY1 += dy;
+    if (Visit(blur + 1)) {
+        int b = blur * 256;
+        for (int y = vY0; y < vY1; y++) {
+            for (int x = vX0; x < vX1; x++) {
+                Measure(x, y);
+                if (dist >= b) continue;
+                int t = Clamp((b - dist) * 128 / b, 0, 256);     // 0 at b out, 256 at b in
+                int s = t * t / 256 * (768 - 2 * t) / 256;        // smoothstep
+                int k = a * Clamp(s, 0, 256) / 256;
+                if (k > 0) Put(x, y, c, k);
+            }
+        }
+    }
+    sCX = ocx;
+    sCY = ocy;
+    sX0 = ox0;
+    sY0 = oy0;
+    sX1 = ox1;
+    sY1 = oy1;
+}
+
+// A glow around the shape, out to `reach` pixels, in c at up to a.
+static void ShapeGlow(int reach, uint c, int a) {
+    if (!Inked(8, reach, (long)c, a, 0, 2)) return;
+    reach = Clamp(reach, 1, 256);
+    if (!Visit(reach + 1)) return;
+    int b = reach * 256;
+    for (int y = vY0; y < vY1; y++) {
+        for (int x = vX0; x < vX1; x++) {
+            Measure(x, y);
+            if (dist >= b) continue;
+            int t = dist <= 0 ? 256 : 256 - dist * 256 / b;
+            int k = a * t / 256 * t / 256;
+            k = k * (255 - Inside(dist, 0)) / 255;      // not over the shape itself
+            if (k > 0) Put(x, y, c, k);
+        }
+    }
+}
+
+// A shadow inside the shape, w sub deep, most along the edges that face the
+// light: a hollow, or a sunken glass.
+static void ShapeInnerShadow(int w, uint c, int a) {
+    if (!Inked(9, w, (long)c, a, 0, 2)) return;
+    if (!Visit(1) || w <= 0) return;
+    for (int y = vY0; y < vY1; y++) {
+        for (int x = vX0; x < vX1; x++) {
+            Measure(x, y);
+            if (dist > 128 || dist < -w) continue;
+            int cover = Inside(dist, 0);
+            int k = 256 - Clamp(-dist * 256 / w, 0, 256);
+            int lit = (-nx - ny) * 181 / 256;
+            int f = lit > 0 ? 96 + lit * 160 / 256 : 96 + lit * 64 / 256;
+            int v = Div255(cover * a) * k / 256 * k / 256 * Clamp(f, 0, 256) / 256;
+            if (v > 0) Put(x, y, c, v);
+        }
+    }
+}
+
+// ---- the store of drawn parts ----
+//
+// A part (a button's face in one state, a panel, a knob's body) is drawn once
+// into the store and copied to the window after; a part is found by a key
+// its caller makes of what it shows, and its size. When the store or its
+// list is full, both are emptied, and parts are drawn again as needed.
+
+const int MaxParts = 512;
+static uint[512] partKey;
+static int[512] partAt, partW, partH;
+static int[512] partRows;               // where its rows' solid runs are, in solid0 and solid1; -1: not kept
+static int[65536] solid0, solid1;       // a row's first long run of opaque pixels, from and to
+static int solidUsed;
+static int parts;
+static int storeUsed;
+
+// The number of the part of this key and size, -1 if it is not there.
+static int PartFind(uint key, int w, int h) {
+    for (int i = 0; i < parts; i++) {
+        if (partKey[i] == key && partW[i] == w && partH[i] == h) return i;
+    }
+    return -1;
+}
+
+// Room for a w x h part of this key: its number, with the target made the
+// part (and cleared); -1 if it can't be stored (too big: the caller draws
+// straight into the window then).
+static int PartNew(uint key, int w, int h) {
+    if (w <= 0 || h <= 0 || w > MaxSide || h > MaxSide || h > StorePixels / w) return -1;
+    int n = w * h;
+    if (parts >= MaxParts || storeUsed > StorePixels - n) {
+        parts = 0;
+        storeUsed = 0;
+        solidUsed = 0;
+    }
+    int i = parts;
+    partKey[i] = key;
+    partAt[i] = StoreAt + storeUsed;
+    partW[i] = w;
+    partH[i] = h;
+    partRows[i] = -1;
+    parts = i + 1;
+    storeUsed += n;
+    TargetPart(partAt[i], w, h);
+    Clear(0, 0, w, h);
+    return i;
+}
+
+// Part i is drawn: each row's longest run of opaque pixels is kept, which
+// PartShow copies without working out what shows through.
+static void PartDone(int i) {
+    if (i < 0 || i >= parts || partH[i] > solid0.Length - solidUsed) return;
+    int w = partW[i];
+    partRows[i] = solidUsed;
+    for (int j = 0; j < partH[i]; j++) {
+        int row = partAt[i] + j * w;
+        int best0 = 0;
+        int best1 = 0;
+        int from = 0;
+        for (int k = 0; k <= w; k++) {
+            if (k < w && (mem[row + k] >> 24) == 255) continue;
+            if (k - from > best1 - best0) {
+                best0 = from;
+                best1 = k;
+            }
+            from = k + 1;
+        }
+        solid0[solidUsed] = best0;
+        solid1[solidUsed] = best1;
+        solidUsed++;
+    }
+}
+
+// Pixels from `from` on over those from `to` on, n of them.
+static void OverRun(int to, int from, int n) {
+    for (int q = 0; q < n; q++) mem[to + q] = Over(mem[to + q], mem[from + q]);
+}
+
+// Part i over the window's pixels at (x, y), inside the window's clip
+// (wx0, wy0) to (wx1, wy1).
+static void PartShow(int i, int x, int y, int wx0, int wy0, int wx1, int wy1) {
+    if (i < 0 || i >= parts || !paint) return;
+    if (!inkOff) {
+        Ink(20);
+        Ink((long)partKey[i]);
+        Ink(x);
+        Ink(y);
+        Ink(wx0);
+        Ink(wy0);
+        Ink(wx1);
+        Ink(wy1);
+    }
+    if (!drawing || !Cut()) return;
+    wx0 = Max(wx0, liveX0);
+    wy0 = Max(wy0, liveY0);
+    wx1 = Max(wx0, Min(wx1, liveX1));
+    wy1 = Max(wy0, Min(wy1, liveY1));
+    int w = partW[i];
+    int h = partH[i];
+    int at = partAt[i];
+    int x0 = Clamp(x, wx0, wx1);
+    int y0 = Clamp(y, wy0, wy1);
+    int x1 = Clamp(Plus(x, w), wx0, wx1);
+    int y1 = Clamp(Plus(y, h), wy0, wy1);
+    for (int j = y0; j < y1; j++) {
+        int from = at + (j - y) * w - x;
+        int to = j * sw;
+        int s0 = 0;
+        int s1 = 0;
+        if (partRows[i] >= 0) {
+            s0 = x + solid0[partRows[i] + j - y];
+            s1 = x + solid1[partRows[i] + j - y];
+        }
+        for (int k = x0; k < x1; ) {
+            int e = Live(k, j, x1);
+            if (e > 0) {
+                int a = Clamp(s0, k, e);
+                int b = Clamp(s1, a, e);
+                OverRun(to + k, from + k, a - k);
+                for (int q = a; q < b; q++) mem[to + q] = mem[from + q];
+                OverRun(to + b, from + b, e - b);
+                k = e;
+            } else {
+                k = -e;
+            }
+        }
+    }
+}
+
+// A key made of another and a number: what a part shows.
+static uint Key2(uint k, int v) {
+    uint h = (k ^ (uint)v) * 0x01000193u;
+    return h ^ (h >> 13);
+}

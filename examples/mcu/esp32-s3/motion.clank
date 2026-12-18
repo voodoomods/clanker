@@ -1,0 +1,64 @@
+// A motion sensor on I2C: the LSM6DS3's accelerometer, ten times a second,
+// in thousandths of g. Lying flat, the board feels about 1000 on Z.
+//
+//     clanker build examples/mcu/esp32-s3/motion.clank --chip esp32s3 --elf motion.elf
+//
+// The sensor's board joins SDA to GPIO 8, SCL to GPIO 9, VCC to 3.3 V and
+// GND to GND; it answers at 0x6B (0x6A on boards that tie its SA0 pin
+// low). The LSM6DSO and LSM6DSOX are the same here but for their WHO_AM_I,
+// 0x6C.
+//
+// Talking to an I2C device is writing to its registers and reading them
+// back. I2cWriteRead sends the register's number and reads what follows:
+// the sensor steps to the next register by itself, so six bytes from
+// OUTX_L_XL are X, Y and Z, low byte first.
+
+const int Data = 8;
+const int Clock = 9;
+const int Sensor = 0x6B;
+
+const byte WhoAmI = 0x0F;           // reads 0x69
+const byte Ctrl1Xl = 0x10;          // the accelerometer's rate and range
+const byte OutXlXl = 0x28;          // X, Y and Z, two bytes each
+
+static byte[1] which;
+static byte[1] one;
+static byte[2] set;
+static byte[6] xyz;
+
+static bool Read(byte register, ref byte[] into) {
+    which[0] = register;
+    return I2cWriteRead(I2C0, Sensor, which, ref into);
+}
+
+// A reading in thousandths of g: at +-2 g, a step is 0.061 of them.
+static int Milli(int low, int high) {
+    int raw = (short)(low | high << 8);
+    return raw * 61 / 1000;
+}
+
+void Main() {
+    I2cOn(I2C0, 400000);
+    I2cPins(I2C0, Clock, Data);
+    if (!Read(WhoAmI, ref one) || one[0] != 0x69) {
+        Print("no LSM6DS3 at 0x6B\n");
+        return;
+    }
+    set[0] = Ctrl1Xl;
+    set[1] = 0x40;                  // 104 readings a second, +-2 g
+    if (!I2cWrite(I2C0, Sensor, set)) {
+        Print("the sensor did not take its settings\n");
+        return;
+    }
+    while (true) {
+        DelayMs(100);
+        if (!Read(OutXlXl, ref xyz)) {
+            Print("the sensor did not answer\n");
+            continue;
+        }
+        int x = Milli(xyz[0], xyz[1]);
+        int y = Milli(xyz[2], xyz[3]);
+        int z = Milli(xyz[4], xyz[5]);
+        Print($"x {x}  y {y}  z {z}\n");
+    }
+}

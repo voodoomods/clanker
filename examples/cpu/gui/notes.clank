@@ -1,0 +1,85 @@
+// Notes: a list of notes, each a paragraph with light markdown, and a text
+// area under them that adds one. Enter adds what was typed, Shift+Enter
+// starts a new line in it; the list keeps to its end as notes are added,
+// unless it has been scrolled up. Drag over a note to select some of it and
+// Ctrl+C to copy it; a block of code has its own Copy button.
+//
+//     clanker cpu build examples/cpu/gui/notes.clank -o notes            (or -o notes.exe)
+//
+// With an argument it runs off the screen in skin 0 to 3 and prints its picture.
+
+using Gui;
+
+static byte[65536] notes;               // the notes' text, one after another
+static int[512] noteAt;
+static int[512] noteN;
+static int count;
+static int used;
+static byte[4096] typed;                // what is being typed
+static Edit edit;
+static int skin;
+
+// The first n bytes of s as a new note (as much as there is room for).
+static void Add(in byte[] s, int n) {
+    n = Min(n, Min(s.Length, notes.Length - used));
+    if (count >= 512 || n <= 0) return;
+    for (int i = 0; i < n; i++) notes[used + i] = s[i];
+    noteAt[count] = used;
+    noteN[count] = n;
+    used += n;
+    count++;
+}
+
+static void Ui() {
+    if (skin == 0) Skin(Gunmetal());
+    else if (skin == 1) Skin(Chrome());
+    else if (skin == 2) Skin(Gel());
+    else Skin(Classic());
+    Heading("Notes");
+    ScrollFollow(330);
+    for (int i = 0; i < count; i++) {
+        Paragraph(notes, noteAt[i], noteN[i]);
+        if (i + 1 < count) Separator();
+    }
+    EndScroll();
+    edit.sends = true;
+    TextArea("", ref typed, ref edit, 5);
+    Row(3);
+    Label("Notes:");
+    LabelInt(count);
+    if (Button("Add") || edit.enter) {
+        Add(typed, edit.length);
+        edit.Clear();
+        ScrollToEnd();
+    }
+}
+
+void Main() {
+    edit.Hint("Write a note");
+    Add("# Shopping\n- bread and **butter**\n- tea, the loose kind\n- 2 lemons", 4096);
+    Add("Ring the garage about the `MOT` before Friday; ask whether they still do the brakes on the same day.", 4096);
+    Add("The backup script:\n```sh\nrsync -a --delete ~/notes/ /mnt/backup/notes/\n```\nRun it **before** the update.", 4096);
+    Add("1. Water the plants\n2. Post the letter\n3. Mend the gate, if the weather holds", 4096);
+    if (Args() > 1) {
+        byte[8] a;
+        Arg(1, ref a);
+        skin = a[0] >= '0' && a[0] <= '3' ? a[0] - '0' : 0;
+        OpenHidden(560, 560);
+        while (Frame()) Ui();
+        SendDown(60, 140);                        // a drag over part of a note selects it
+        SendMove(200, 160);
+        SendUp(200, 160);
+        SendClick(280, 408);                      // into the text area, and a note typed
+        SendText("Call Sam about Sunday");
+        SendKey(Key.Enter, true, false);
+        SendText("and book the table");
+        while (Frame()) Ui();
+        PrintPicture();
+        return;
+    }
+    if (!Open("Notes", 560, 560)) {
+        Print("no display\n");
+        Exit(1);
+    }
+    while (Frame()) Ui();
+}

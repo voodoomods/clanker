@@ -1,0 +1,48 @@
+{
+  "name": "clanker-lang",
+  "displayName": "Clanker",
+  "description": "The clanker language in VS Code: colouring for .clank files, snippets, and the compiler's errors in the Problems panel.",
+  "version": "0.1.0",
+  "publisher": "voodoomods",
+  "private": true,
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages", "Snippets"],
+  "keywords": ["clanker", "embedded", "microcontroller", "firmware"],
+  "icon": "images/icon.png",
+  "contributes": {
+    "languages": [
+      {
+        "id": "clanker",
+        "aliases": ["Clanker", "clanker"],
+        "extensions": [".clank"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "clanker",
+        "scopeName": "source.clanker",
+        "path": "./syntaxes/clanker.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      { "language": "clanker", "path": "./snippets/clanker.json" }
+    ],
+    "problemMatchers": [
+      {
+        "name": "clanker",
+        "owner": "clanker",
+        "source": "clanker",
+        "fileLocation": ["search", { "include": ["${workspaceFolder}"] }],
+        "pattern": {
+          "regexp": "^(.+\\.clank):(\\d+):(\\d+): (error|warning): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      }
+    ]
+  }
+}

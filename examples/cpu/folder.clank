@@ -1,0 +1,62 @@
+// What is in a folder, with each file's size and how many lines it has.
+//
+//     clanker cpu build examples/cpu/folder.clank -o folder
+//
+//     folder .
+//
+// A file is read in parts of 64 KB, so its size does not matter.
+
+using Files;
+
+static byte[65536] part;
+
+// How many lines a file has: its line ends, and a last line without one.
+int Lines(long file) {
+    int lines = 0;
+    long at = 0;
+    byte last = '\n';
+    while (true) {
+        int n = Files.Get(file, at, ref part, 0, part.Length);
+        if (n <= 0) break;
+        for (int i = 0; i < n && i < part.Length; i++) {
+            if (part[i] == '\n') lines++;
+            last = part[i];
+        }
+        at += (long)n;
+    }
+    return last == '\n' ? lines : lines + 1;
+}
+
+void Main() {
+    byte[2048] path;
+    int pathN = Arg(1, ref path);
+    if (pathN < 1 || pathN > path.Length - 600) {
+        Print("usage: folder PATH\n");
+        Exit(2);
+    }
+    if (!Files.List(path, 0, pathN)) {
+        Print("no such folder\n");
+        Exit(1);
+    }
+    byte[512] name;
+    while (true) {
+        bool isFolder = false;
+        int n = Files.Next(ref name, out isFolder);
+        if (n == 0) break;
+        Write(name, 0, n);
+        if (isFolder) {
+            Print("/\n");
+            continue;
+        }
+        int k = pathN;
+        Text.AddChar(ref path, ref k, '/');
+        Text.AddFrom(ref path, ref k, name, 0, n);
+        long file = Files.OpenPart(path, 0, k);
+        if (file < 0) {
+            Print("  can't be read\n");
+            continue;
+        }
+        Print($"  {Files.Size(file)} bytes, {Lines(file)} lines\n");
+        Files.Close(file);
+    }
+}

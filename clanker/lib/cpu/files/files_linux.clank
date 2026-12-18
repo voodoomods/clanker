@@ -1,0 +1,108 @@
+// ---- files on Linux (clanker/lib/cpu/files/files_linux.clank) ----
+//
+// The system calls, whose bodies are linux_files.ll's.
+
+namespace FileSys;
+
+using Unix;
+
+extern long FileOpened(in byte[] path, bool write);         // openat(2): path ends with a 0
+extern long FileShut(int fd);                               // close(2)
+extern long FileGot(int fd, long from, ref byte[] into, int at, int count);     // pread64(2)
+extern long FileGave(int fd, in byte[] from, int at, int count);                // write(2)
+extern long FileEnd(int fd);                                // lseek(2) to its end: where that is
+extern long FileNames(int fd, ref byte[] into);             // getdents64(2)
+
+static byte[4100] name0;
+
+// The name with a 0 at its end, in name0. False: too long, or not a name.
+static bool Named(in byte[] s, int at, int n) {
+    if (n <= 0 || n > 4000 || !Files.Inside(s, at, n)) return false;
+    for (int i = 0; i < n; i++) {
+        if (s[at + i] == 0) return false;
+        name0[i] = s[at + i];
+    }
+    name0[n] = 0;
+    return true;
+}
+
+static long Handle(long r) { return r < 0 ? -1 : r; }
+
+static long OpenRead(in byte[] path, int at, int n) {
+    return Named(path, at, n) ? Handle(FileOpened(name0, false)) : -1;
+}
+
+static long OpenWrite(in byte[] path, int at, int n) {
+    return Named(path, at, n) ? Handle(FileOpened(name0, true)) : -1;
+}
+
+static void Shut(long file) { FileShut((int)file); }
+
+static long SizeOf(long file) { return Handle(FileEnd((int)file)); }
+
+static int ReadAt(long file, long from, ref byte[] into, int at, int count) {
+    while (true) {
+        long n = FileGot((int)file, from, ref into, at, count);
+        if (n == -4) continue;              // a signal came first
+        return n < 0 ? -1 : (int)n;
+    }
+}
+
+static int Append(long file, in byte[] from, int at, int count) {
+    while (true) {
+        long n = FileGave((int)file, from, at, count);
+        if (n == -4) continue;
+        return n < 0 ? -1 : (int)n;
+    }
+}
+
+// ---- a folder ----
+
+static byte[32768] names;           // what getdents64 gave: each an inode (8 bytes), a place (8), its own
+static int namesN, namesAt;         // length (2), a kind (1: 4 is a folder) and a name that ends with a 0
+static long folderFile = -1;
+
+static bool ListStart(in byte[] folder, int at, int n) {
+    namesN = 0;
+    namesAt = 0;
+    folderFile = OpenRead(folder, at, n);
+    if (folderFile < 0) return false;
+    namesN = (int)FileNames((int)folderFile, ref names);
+    if (namesN >= 0) return true;
+    ListEnd();                      // a file, not a folder
+    return false;
+}
+
+static int ListNext(ref byte[] name, out bool folder) {
+    folder = false;
+    if (namesAt >= namesN) {
+        namesAt = 0;
+        namesN = (int)FileNames((int)folderFile, ref names);
+        if (namesN <= 0) return 0;
+    }
+    int at = namesAt;
+    if (at < 0 || at > 32768 - 20) return 0;
+    int size = (int)names[at + 16] | (int)names[at + 17] << 8;
+    if (size < 20) return 0;
+    namesAt = at + size;
+    folder = names[at + 18] == 4;
+    int n = 0;
+    for (int i = at + 19; i < 32768 && names[i] != 0; i++) {
+        if (n >= name.Length) return -1;
+        name[n] = names[i];
+        n++;
+    }
+    return n == 0 ? -1 : n;
+}
+
+static void ListEnd() {
+    if (folderFile >= 0) Shut(folderFile);
+    folderFile = -1;
+    namesN = 0;
+    namesAt = 0;
+}
+
+static int HomeFolder(ref byte[] path) { return UnixEnv("HOME", 4, ref path); }
+
+// Linux has no window of its own for this.
+static int AskFile(in byte[] title, in byte[] kind, in byte[] ending, ref byte[] path) { return 0; }

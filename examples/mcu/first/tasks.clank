@@ -1,0 +1,34 @@
+// Two tasks and a channel between them.
+//
+//     clanker build examples/mcu/first/tasks.clank --chip stm32h7 --elf tasks.elf
+//
+// Counter sends a square every millisecond and sleeps in between; Printer,
+// the more urgent one, waits for each and prints it. Neither knows of the
+// other: each is written as if it had the processor to itself. Tasks start
+// when Main returns.
+
+static Channel squares;
+
+[Task(2)]
+void Printer() {
+    for (int i = 0; i < 5; i++) {
+        uint n = squares.Receive();
+        Print("got ");
+        PrintLong(n);
+        Print("\n");
+    }
+    Print("@done\n");
+    Halt();
+}
+
+[Task(1)]
+void Counter() {
+    for (uint n = 1; ; n++) {
+        Sleep(1000);
+        squares.Send(n * n);
+    }
+}
+
+void Main() {
+    Print("two tasks\n");
+}

@@ -1,0 +1,132 @@
+// Time on the STM32H743: microseconds, waits, and an alarm.
+//
+// Timer 5 counts microseconds from Boot, 32 bits that start again from 0
+// after 71 minutes 35 seconds. The alarm is the same timer's first
+// compare register: one timer for both, and timer 2 is left to the
+// program.
+
+namespace Chip;
+
+using Core;
+
+// What Boot calls: timer 5 counts, one a microsecond.
+static void TimeOn() {
+    RCC.APB1LENR.TIM5EN = true;
+    uint settle = RCC.APB1LENR;
+    TIM5.PSC = TimerHz / 1000000 - 1;
+    TIM5.EGR.Write(UG: true);       // the divider takes effect at an update
+    TIM5.SR = 0;
+    TIM5.CR1.CEN = true;
+}
+
+// Microseconds since Boot, 32 bits of them: the count starts again from 0
+// every 71 minutes 35 seconds, and the difference of two readings is
+// right for spans up to that.
+static uint Micros() {
+    return TIM5.CNT;
+}
+
+static uint timeHigh;       // times the count has started again from 0, as far as Uptime has seen
+
+// Microseconds since Boot, 64 bits of them. The chip keeps 32: this
+// counts the times they started again, and sees one such time between
+// two calls. A program that goes by it calls it more often than every 71
+// minutes.
+static ulong Uptime() {
+    atomic {
+        uint low = TIM5.CNT;
+        if (TIM5.SR.UIF) {
+            TIM5.SR = ~(uint)1;
+            timeHigh++;
+            low = TIM5.CNT;
+        }
+        return (ulong)timeHigh << 32 | low;
+    }
+}
+
+// A wait of at least so many microseconds, and less than one more: the
+// program does nothing else meanwhile, but its interrupts are taken.
+static void Delay(uint us) {
+    uint t0 = Micros();
+    while (Micros() - t0 <= us) { }
+}
+
+// The same in milliseconds.
+static void DelayMs(uint ms) {
+    while (ms > 4000000) {
+        Delay(4000000000);
+        ms -= 4000000;
+    }
+    Delay(ms * 1000);
+}
+
+// ---- the alarm ----
+static uint alarmEvery;     // microseconds from one time to the next; 0 for an alarm that comes once
+static uint alarmAt;        // the count it is set for
+static bool alarmLate;      // its moment had gone by when it was set: the interrupt was asked for by hand
+
+// The chip asks when the count becomes `at`: if that moment has already
+// gone by, this asks in its place, of the interrupt controller.
+static void AlarmAt(uint at) {
+    TIM5.CCR1 = at;
+    if ((int)(at - TIM5.CNT) <= 0) {
+        alarmLate = true;
+        InterruptPend(IrqAlarm);
+    }
+}
+
+static void AlarmStart(uint us, uint every) {
+    atomic {
+        alarmEvery = every;
+        alarmLate = false;
+        // The count is partway through its microsecond: one more, or the
+        // alarm would come up to a microsecond early.
+        alarmAt = TIM5.CNT + us + 1;
+        TIM5.SR = ~(uint)2;
+        TIM5.DIER.CC1IE = true;
+        AlarmAt(alarmAt);
+    }
+    InterruptOn(IrqAlarm);
+}
+
+// The interrupt IrqAlarm, once, so many microseconds from now: never
+// sooner, and less than a microsecond later. The handler calls AlarmRang.
+static void AlarmIn(uint us) {
+    AlarmStart(us, 0);
+}
+
+// The interrupt IrqAlarm every so many microseconds, the first that long
+// from now. Each time is counted from the one before, not from when its
+// handler ran: the times don't drift.
+static void AlarmEvery(uint us) {
+    AlarmStart(us, us);
+}
+
+static void AlarmOff() {
+    atomic {
+        TIM5.DIER.CC1IE = false;
+        TIM5.SR = ~(uint)2;
+        alarmLate = false;
+    }
+}
+
+// For the handler: whether the alarm is what asked. It takes the request
+// back and sets the next time of a repeating alarm. The read after the
+// write is a wait, as in PinChanged: the request goes some cycles after
+// the write.
+static bool AlarmRang() {
+    atomic {
+        bool chip = TIM5.SR.CC1IF && TIM5.DIER.CC1IE;
+        if (!chip && !alarmLate) return false;
+        alarmLate = false;
+        TIM5.SR = ~(uint)2;
+        uint settle = TIM5.SR;
+        if (alarmEvery != 0) {
+            alarmAt += alarmEvery;
+            AlarmAt(alarmAt);
+        } else {
+            TIM5.DIER.CC1IE = false;        // it came once
+        }
+    }
+    return true;
+}

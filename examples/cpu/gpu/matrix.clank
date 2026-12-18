@@ -1,0 +1,198 @@
+// A matrix times a vector, six ways: the kernels of examples/gpu/matvec.clank,
+// which docs/gpu/fast.md goes through. Each runs 21 times; the program checks
+// its answer against its own sum and prints the middle of the 21 times the
+// card took.
+//
+//     clanker gpu build examples/gpu/matvec.clank --gpu sm_75 -o examples/cpu/gpu/matvec.co
+//     clanker cpu build examples/cpu/gpu/matrix.clank -o matrix
+//
+//     matrix                              4096 x 4096 floats, 64 MiB
+//     matrix --rows 512 --cols 32768      another shape: rows a multiple of 64,
+//                                         columns of 64, 64 MiB at most
+//
+// matvec.co and matvec.json are here already. It runs on an NVIDIA card, on
+// Windows and Linux.
+
+using Gpu;
+
+const byte[] Code = File("matvec.co");
+const byte[] About = File("matvec.json");
+const int Most = 1 << 24;               // numbers in the matrix at most: 64 MiB
+const int MostSide = 1 << 18;
+const int Slices = 8;
+const int Runs = 21;
+
+static float[Most] byRows, inStrips;    // m[row][c], and m[strip][c][r] for row strip * 32 + r
+static float[MostSide * 8] packed;      // eight vectors: x8[c][t] is number c of vector t
+static float[MostSide] x;               // the first of them
+static float[MostSide * 8] got, zeros;
+static double[MostSide * 8] want;       // [row][t]
+static float[Runs] times;
+static byte[32] arg;
+
+int Number(int i, int otherwise) {
+    for (int a = 1; a + 1 < Args(); a++) {
+        int n = Min(Arg(a, ref arg), arg.Length);
+        if (Text.SameAt(arg, 0, n, i == 0 ? "--rows" : "--cols")) {
+            int v = 0;
+            n = Min(Arg(a + 1, ref arg), arg.Length);
+            if (Text.TryParseIntAt(arg, 0, n, out v)) return v;
+        }
+    }
+    return otherwise;
+}
+
+void Stop() {
+    Write(Gpu.why, 0, Gpu.whyN);
+    Print("\n");
+    Exit(1);
+}
+
+// Microseconds, the middle of 21 runs of the list; `got` has `n` numbers of `from` after them.
+float Timed(int list, int from, int n) {
+    for (int r = 0; r < Runs; r++) {
+        if (r == Runs - 1) Gpu.TakeFloats(from, ref got, n);
+        if (!Gpu.Run(list)) Stop();
+        float t = Gpu.seconds * 1000000.0f;
+        int at = r;
+        while (at > 0 && times[at - 1] > t) {
+            times[at] = times[at - 1];
+            at--;
+        }
+        times[at] = t;
+    }
+    return times[Runs / 2];
+}
+
+// Whether `got` is the products of `vectors` vectors: off by less than 1 in 100,000 of the largest.
+bool Right(int rows, int vectors) {
+    double most = 0.0, off = 0.0;
+    for (int row = 0; row < rows; row++) {
+        for (int t = 0; t < vectors; t++) {
+            double w = want[row * 8 + t];
+            double d = (double)got[row * vectors + t] - w;
+            most = Max(most, w < 0.0 ? -w : w);
+            off = Max(off, d < 0.0 ? -d : d);
+        }
+    }
+    return off < most * 0.00001;
+}
+
+void Line(in byte[] name, float us, float first, bool right) {
+    Print(name);
+    for (int i = name.Length; i < 40; i++) Print(" ");
+    PrintDigits((ulong)(long)(us * 10.0f + 0.5f), false, 1, 8, ' ');
+    Print(" us  ");
+    PrintDigits((ulong)(long)(first / us * 10.0f + 0.5f), false, 1, 5, ' ');
+    Print(right ? "x  right\n" : "x  WRONG\n");
+}
+
+void Main() {
+    int rows = Number(0, 4096), cols = Number(1, 4096);
+    if (rows < 64 || cols < 64 || rows % 64 != 0 || cols % 64 != 0 || (long)rows * cols > (long)Most) {
+        Print("the rows a multiple of 64, the columns too, and 16,777,216 numbers at most\n");
+        Exit(2);
+    }
+    int blocks = rows * cols / 32;
+
+    uint seed = 2463534242u;            // numbers from -1 to 1, by xorshift
+    for (int i = 0; i < rows * cols + cols * 8; i++) {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        float v = (float)(int)(seed >> 8) / 8388608.0f - 1.0f;
+        if (i < rows * cols) byRows[i] = v;
+        else packed[i - rows * cols] = v;
+    }
+    for (int c = 0; c < cols; c++) x[c] = packed[c * 8];
+    for (int row = 0; row < rows; row++) {
+        int strip = row / 32, r = row % 32;
+        for (int c = 0; c < cols; c++) inStrips[(strip * cols + c) * 32 + r] = byRows[row * cols + c];
+        for (int t = 0; t < 8; t++) {
+            double sum = 0.0;
+            for (int c = 0; c < cols; c++) sum += (double)byRows[row * cols + c] * (double)packed[c * 8 + t];
+            want[row * 8 + t] = sum;
+        }
+    }
+
+    Gpu.Open(0);
+    Write(Gpu.name, 0, Gpu.nameN);
+    Print($": a matrix of {rows} x {cols} floats\n");
+    int p = Gpu.Program(Code, About);
+    long size = (long)rows * cols * 4L;
+    int m = Gpu.Memory(size), s = Gpu.Memory(size), xs = Gpu.Memory((long)cols * 4L), x8 = Gpu.Memory((long)cols * 32L);
+    int y = Gpu.Memory((long)rows * 4L), y8 = Gpu.Memory((long)rows * 32L), parts = Gpu.Memory((long)Slices * rows * 32L);
+    Gpu.GiveFloats(m, byRows, rows * cols);
+    Gpu.GiveFloats(s, inStrips, rows * cols);
+    Gpu.GiveFloats(xs, x, cols);
+    Gpu.GiveFloats(x8, packed, cols * 8);
+
+    int[6] list;
+    for (int i = 0; i < 6; i++) list[i] = Gpu.List();
+    Gpu.Step(list[0], Gpu.Kernel(p, "Rows"), rows, 1, 1);
+    Gpu.Int("cols", cols);
+    Gpu.Array("m", m);
+    Gpu.Array("x", xs);
+    Gpu.Array("y", y);
+    Gpu.Step(list[1], Gpu.Kernel(p, "Strips"), rows, 1, 1);
+    Gpu.Int("cols", cols);
+    Gpu.Array("m", s);
+    Gpu.Array("x", xs);
+    Gpu.Array("y", y);
+    Gpu.Step(list[2], Gpu.Kernel(p, "Proven"), rows, 1, 1);
+    Gpu.Int("cols", cols);
+    Gpu.Int("blocks", blocks);
+    Gpu.Array("m", s);
+    Gpu.Array("x", xs);
+    Gpu.Array("y", y);
+    Gpu.Step(list[3], Gpu.Kernel(p, "Eight"), rows, 1, 1);
+    Gpu.Int("cols", cols);
+    Gpu.Int("blocks", blocks);
+    Gpu.Array("m", s);
+    Gpu.Array("x", xs);
+    Gpu.Array("y", y);
+    Gpu.Step(list[4], Gpu.Kernel(p, "Sliced"), rows, Slices, 1);
+    Gpu.Int("cols", cols);
+    Gpu.Int("slices", Slices);
+    Gpu.Int("blocks", blocks);
+    Gpu.Array("m", s);
+    Gpu.Array("x", xs);
+    Gpu.Array("parts", parts);
+    Gpu.Step(list[4], Gpu.Kernel(p, "Whole"), rows, 1, 1);
+    Gpu.Int("slices", Slices);
+    Gpu.Array("parts", parts);
+    Gpu.Array("y", y);
+    Gpu.Step(list[5], Gpu.Kernel(p, "Pack"), rows, Slices, 1);
+    Gpu.Int("cols", cols);
+    Gpu.Int("slices", Slices);
+    Gpu.Int("blocks", blocks);
+    Gpu.Array("m", s);
+    Gpu.Array("x8", x8);
+    Gpu.Array("parts", parts);
+    Gpu.Step(list[5], Gpu.Kernel(p, "Whole"), rows * 8, 1, 1);
+    Gpu.Int("slices", Slices);
+    Gpu.Array("parts", parts);
+    Gpu.Array("y", y8);
+
+    float first = 0.0f;
+    for (int i = 0; i < 5; i++) {
+        Gpu.GiveFloats(y, zeros, rows);
+        float us = Timed(list[i], y, rows);
+        if (i == 0) first = us;
+        bool right = Right(rows, 1);
+        if (i == 0) Line("1. Rows: an item for each row", us, first, right);
+        else if (i == 1) Line("2. Strips: 32 rows side by side", us, first, right);
+        else if (i == 2) Line("3. Proven: no test in the loop", us, first, right);
+        else if (i == 3) Line("4. Eight: eight reads at once", us, first, right);
+        else Line("5. Sliced: 8 slices, and Whole", us, first, right);
+    }
+    Gpu.GiveFloats(y8, zeros, rows * 8);
+    float us = Timed(list[5], y8, rows * 8);
+    Print("6. Pack: eight vectors at once          ");
+    PrintDigits((ulong)(long)(us * 10.0f + 0.5f), false, 1, 8, ' ');
+    Print(" us  for 8; ");
+    PrintFixed((long)(us * 1.25f + 0.5f), 1);       // tenths of a microsecond, for one of 8
+    Print(Right(rows, 8) ? " us each  right\n" : " us each  WRONG\n");
+    if (!Gpu.Good()) Stop();
+    Gpu.Close();
+}

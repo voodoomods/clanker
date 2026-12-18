@@ -1,0 +1,196 @@
+// WCH's CH32V003: a RISC-V processor (QingKe V2A, RV32EC) with 16 KB of
+// flash and 2 KB of RAM. This file is the chip's start: its clock, its
+// console, its interrupts, and how a program ends.
+//
+// The registers, their bits and the order of the steps are WCH's reference
+// manual's and ch32fun's (github.com/cnlohr/ch32fun: ch32v003hw.h,
+// SystemInit, SetupUART; MIT). Tried on the model of the chip in
+// tools/ch32v003.py, and not on a chip yet.
+//
+// The console is USART1's sender on PD5, 115200 baud, 8 bits, no parity:
+// a USB-to-serial adapter's RX on that pin reads it.
+
+namespace Chip;
+
+using Console;
+global using Chip;          // a program names what is here without `Chip.`
+
+const uint ClockHz = 48000000;      // the processor's clock after Boot: the 24 MHz oscillator, doubled
+const int IrqMost = 39;             // the chip's interrupts are 2 to 38
+
+const int IrqSysTick = 12;
+const int IrqSoftware = 14;
+const int IrqPins = 20;             // a change of any pin that is watched
+const int IrqUsart1 = 32;
+const int IrqTim2 = 38;
+
+registers RCC at 0x40021000 {
+    uint CTLR at 0x00 {
+        bool HSION at 0;            // the 24 MHz oscillator
+        bool HSIRDY at 1;
+        uint HSITRIM at 7:3;
+        bool PLLON at 24;           // the doubler
+        bool PLLRDY at 25;
+    }
+    uint CFGR0 at 0x04 {
+        uint SW at 1:0;             // the clock asked for: 0 the oscillator, 2 the doubler
+        uint SWS at 3:2;            // the clock in use
+        uint HPRE at 7:4;           // what the clock is divided by for the processor: 0 not at all
+    }
+    uint INTR at 0x08;
+    uint APB2PCENR at 0x18 {        // the clocks of the devices
+        bool AFIOEN at 0;
+        bool IOPAEN at 2;
+        bool IOPCEN at 4;
+        bool IOPDEN at 5;
+        bool USART1EN at 14;
+    }
+    uint APB1PCENR at 0x1C;
+}
+
+registers FLASH at 0x40022000 {
+    uint ACTLR at 0x00;             // how many cycles a read of flash waits: 1 above 24 MHz
+}
+
+registers USART1 at 0x40013800 {
+    uint STATR at 0x00 {
+        bool TC at 6;               // everything given has gone out
+        bool TXE at 7;              // there is room for a byte
+    }
+    uint DATAR at 0x04;
+    uint BRR at 0x08;               // the clock divided by the baud rate
+    uint CTLR1 at 0x0C;             // bit 3 the sender, bit 13 the device
+    uint CTLR2 at 0x10;
+    uint CTLR3 at 0x14;
+}
+
+// The processor's interrupt controller: a 1 written to bit n of the word
+// n / 32 lets interrupt n through (IENR) or holds it back (IRER).
+registers PFIC at 0xE000E000 {
+    uint[2] IENR at 0x100;
+    uint[2] IRER at 0x180;
+}
+
+// The compiler's own on this chip.
+extern void Wait();             // sleeps until an interrupt
+extern void InterruptsOff();    // none is taken until InterruptsOn; they stay pending
+extern void InterruptsOn();
+extern uint TrapCause();        // what the processor last stopped for: an exception's number, or an
+                                // interrupt's with the top bit set
+extern uint TrapAt();           // and the address of the instruction it stopped at
+extern int Cores();
+
+static bool clockOk;
+
+// Whether Boot reached 48 MHz. If not, the processor is on the 24 MHz
+// oscillator, and ClockHz and the console's baud rate are wrong by half.
+static bool ClockOk() {
+    return clockOk;
+}
+
+static bool ClockTo48MHz() {
+    FLASH.ACTLR = 1;
+    RCC.CFGR0 = 0;                          // the processor's clock undivided; the doubler fed by the oscillator
+    RCC.CTLR = 0x01000081;                  // the oscillator at its trim as shipped, and the doubler on
+    RCC.INTR = 0x009F0000;                  // nothing waiting from the clocks
+    for (int n = 0; n < 100000 && !RCC.CTLR.PLLRDY; n++) { }
+    if (!RCC.CTLR.PLLRDY) return false;
+    RCC.CFGR0.SW = 2;
+    for (int n = 0; n < 100000 && RCC.CFGR0.SWS != 2; n++) { }
+    return RCC.CFGR0.SWS == 2;
+}
+
+// USART1's sender on PD5. Boot's, before any interrupt is let through:
+// nothing here needs `atomic`, and in 16 KB its 24 bytes are worth having.
+static void ConsoleOn() {
+    RCC.APB2PCENR.Update(IOPDEN: true, USART1EN: true);
+    GPIO.PORT[3].CFGLR = GPIO.PORT[3].CFGLR & ~((uint)15 << 20) | (uint)9 << 20;      // the device's output
+    USART1.CTLR1 = 0x0008;
+    USART1.CTLR2 = 0;
+    USART1.CTLR3 = 0;
+    USART1.BRR = (ClockHz + 57600) / 115200;
+    USART1.CTLR1 = 0x2008;
+}
+
+// Writes count bytes of s, from s[start] on, and waits for room for each.
+static void Write(in byte[] s, int start, int count)
+    requires 0 <= start && start <= s.Length
+    requires 0 <= count && count <= s.Length
+    requires start + count <= s.Length
+{
+    for (int i = start; i < start + count; i++) {
+        while (!USART1.STATR.TXE) { }
+        USART1.DATAR = s[i];
+    }
+}
+
+// Lets an interrupt through to its handler, the function marked
+// [Interrupt(irq)]. One with no handler ends in Fault.
+static void InterruptOn(int irq)
+    requires 0 <= irq && irq < IrqMost
+{
+    PFIC.IENR[irq >> 5] = (uint)1 << (irq & 31);
+}
+
+static void InterruptOff(int irq)
+    requires 0 <= irq && irq < IrqMost
+{
+    PFIC.IRER[irq >> 5] = (uint)1 << (irq & 31);
+}
+
+// What the startup code calls before Main.
+static void Boot() {
+    clockOk = ClockTo48MHz();
+    ConsoleOn();
+    TimeOn();
+}
+
+// The end of a program that has nothing left to do, and what the startup
+// code calls when Main returns: the last of the console goes out, then the
+// chip sleeps, and its interrupts go on being handled.
+static void Finish() {
+    while (!USART1.STATR.TC) { }
+    while (true) Wait();
+}
+
+// The line number in what a failed check prints (Console.StopAt). Through
+// PrintInt: a 64-bit division is a long routine on this processor, and a
+// program that prints no `long` should not carry it for this.
+static void StopLine(int line) { PrintInt(line); }
+
+// PrintInt and PrintUInt keep their own 32-bit routine (Console), for the
+// same reason.
+const bool DecimalsByLong = false;
+
+// For the chips with two cores (print.clank's StopAt asks): there is no
+// other core here.
+static void OtherStill() { }
+
+// Where Fault ends: the program stops where it is.
+static void Halt() {
+    while (true) { }
+}
+
+// Eight hex digits, each sent as it is made: no buffer.
+static void PrintWord(uint v) {
+    for (int n = 0; n < 8; n++) {
+        uint d = v >> 28;
+        v <<= 4;
+        while (!USART1.STATR.TXE) { }
+        USART1.DATAR = (byte)(d < 10 ? '0' + d : 'A' - 10 + d);
+    }
+}
+
+// Where every exception goes, and every interrupt that has no handler of
+// the program's. It says which (the processor's mcause: an interrupt's
+// number has the top bit set) and where, and stops: `fault 00000002 at
+// 00000432`. No more words than that: every firmware carries this, and
+// the chip has 16 KB.
+static void Fault() {
+    Print("\nfault ");
+    PrintWord(TrapCause());
+    Print(" at ");
+    PrintWord(TrapAt());
+    Print("\n");
+    Halt();
+}

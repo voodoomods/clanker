@@ -1,0 +1,140 @@
+// Time on the ESP32: microseconds, waits, and an alarm.
+//
+// The first timer of the chip's first timer group counts microseconds (the
+// devices' 80 MHz bus over 80), in 64 bits, from Boot. The alarm is that
+// timer's.
+//
+// The registers and their offsets are ESP-IDF 6.1's (soc/timer_group_reg.h).
+
+namespace Chip;
+
+// Starts the count, at 0: Boot calls it once the clock is set.
+static void TimeOn() {
+    uint divider = clockOk ? BusHz / 1000000 : CrystalHz / 1000000;
+    TIMG0.T0CONFIG.Write(DIVIDER: divider, INCREASE: true);     // stopped while its divider changes
+    TIMG0.T0LOADLO = 0;
+    TIMG0.T0LOADHI = 0;
+    TIMG0.T0LOAD = 1;
+    TIMG0.T0CONFIG.Write(DIVIDER: divider, INCREASE: true, EN: true);
+}
+
+// The count, in microseconds. The chip copies it on request, and a handler
+// that asked in between would change the copy: so interrupts are off for
+// the few cycles from asking to reading. The copy is made in the timer's
+// own clock, a little after the request: bit 31 of the request stays set
+// until it is (ESP-IDF's timer_ll.h waits so). Read at once, the copy was
+// sometimes the one before: two readings 2 ms apart gave the same count
+// (measured, 2026-12-14, once in some 250 timings of the stage 1 kernels).
+static ulong TimerCount() {
+    atomic {
+        TIMG0.T0UPDATE = 0x80000000;
+        while ((TIMG0.T0UPDATE & 0x80000000) != 0) { }
+        uint low = TIMG0.T0LO;
+        uint high = TIMG0.T0HI;
+        return (ulong)high << 32 | low;
+    }
+}
+
+// Microseconds since Boot, 64 bits of them.
+static ulong Uptime() {
+    return TimerCount();
+}
+
+// Microseconds since Boot, 32 bits of them: they start again from 0 every
+// 71 minutes 35 seconds, and the difference of two readings is right for
+// spans up to that.
+static uint Micros() {
+    return (uint)TimerCount();
+}
+
+// A wait of at least so many microseconds, and less than one more: the
+// program does nothing else meanwhile, but its interrupts are taken.
+static void Delay(uint us) {
+    uint t0 = Micros();
+    while (Micros() - t0 <= us) { }
+}
+
+// The same in milliseconds.
+static void DelayMs(uint ms) {
+    while (ms > 4000000) {
+        Delay(4000000000);
+        ms -= 4000000;
+    }
+    Delay(ms * 1000);
+}
+
+// ---- the alarm ----
+static uint alarmEvery;     // microseconds from one time to the next; 0 for an alarm that comes once
+static ulong alarmAt;       // the count it is set for
+
+// How far ahead of the count an alarm is set at the least. This chip's
+// timer asks when the count equals the alarm's, not when it is past it: a
+// moment already gone by would never ask, so it becomes this many
+// microseconds from now. And the count is looked at again after the
+// alarm is set: if the moment went by in between without ringing (a
+// longer interrupt of another level, an emulator whose clock runs on
+// while it works), the alarm is set again, twice as far ahead.
+const uint AlarmAhead = 8;
+
+static void AlarmAt(ulong at) {
+    uint ahead = AlarmAhead;
+    while (true) {
+        ulong soonest = TimerCount() + ahead;
+        if (at < soonest) at = soonest;
+        TIMG0.T0ALARMLO = (uint)at;
+        TIMG0.T0ALARMHI = (uint)(at >> 32);
+        TIMG0.T0CONFIG.Update(ALARM_EN: true, LEVEL_INT_EN: true);
+        if (TimerCount() < at || (TIMG0.INT_RAW & 1) != 0) return;
+        ahead *= 2;
+    }
+}
+
+static void AlarmStart(uint us, uint every) {
+    InterruptRoute(SourceAlarm, IrqAlarm);
+    atomic {
+        alarmEvery = every;
+        alarmAt = TimerCount() + us;
+        TIMG0.T0CONFIG.ALARM_EN = false;
+        TIMG0.INT_CLR = 1;
+        AlarmAt(alarmAt);
+        TIMG0.INT_ENA |= 1;
+    }
+    InterruptOn(IrqAlarm);
+}
+
+// The interrupt IrqAlarm, once, so many microseconds from now: never
+// sooner, and less than one later (a wait shorter than AlarmAhead is that
+// long). The handler calls AlarmRang.
+static void AlarmIn(uint us) {
+    AlarmStart(us, 0);
+}
+
+// The interrupt IrqAlarm every so many microseconds, the first that long
+// from now. Each time is counted from the one before, not from when its
+// handler ran: the times don't drift.
+static void AlarmEvery(uint us) {
+    AlarmStart(us, us);
+}
+
+static void AlarmOff() {
+    atomic {
+        TIMG0.INT_ENA &= ~(uint)1;
+        TIMG0.T0CONFIG.ALARM_EN = false;
+        TIMG0.INT_CLR = 1;
+    }
+}
+
+// For the handler: whether the alarm is what asked. It takes the request
+// back and sets the next time of a repeating alarm. (The chip stops
+// comparing by itself when the alarm rings.)
+static bool AlarmRang() {
+    if ((TIMG0.INT_ST & 1) == 0) return false;
+    atomic {
+        TIMG0.INT_CLR = 1;
+        if (alarmEvery != 0) {
+            alarmAt += alarmEvery;
+            AlarmAt(alarmAt);
+        }
+    }
+    return true;
+}

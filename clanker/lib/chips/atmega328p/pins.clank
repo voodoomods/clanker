@@ -1,0 +1,85 @@
+// The ATmega328P's pins: PB0 to PB5, PC0 to PC5, PD0 to PD7. (PB6 and PB7
+// are the crystal's on an Arduino, PC6 its reset.)
+//
+// A pin's number is its port's place times 8 plus its number in the port:
+// PB0 is 0, PC0 8, PD0 16. An Arduino's own numbers are its board's
+// (boards/, beside this file): pin 13, the LED's, is PB5.
+//
+// PD0 and PD1 are the console's (an Arduino's USB port).
+//
+// The registers are the datasheet's; tried in simavr only.
+
+namespace Chip;
+
+const int PB0 = 0; const int PB1 = 1; const int PB2 = 2; const int PB3 = 3; const int PB4 = 4; const int PB5 = 5;
+const int PC0 = 8; const int PC1 = 9; const int PC2 = 10; const int PC3 = 11; const int PC4 = 12; const int PC5 = 13;
+const int PD0 = 16; const int PD1 = 17; const int PD2 = 18; const int PD3 = 19; const int PD4 = 20; const int PD5 = 21; const int PD6 = 22; const int PD7 = 23;
+
+// The ports B, C and D: three registers each, one after another.
+//   PIN   what each pin reads; a 1 written changes that output to its other level
+//   DDR   one bit a pin: 1 an output
+//   PORT  what each output drives; for an input, 1 holds it up
+// They are an array and three offsets, not a layout of three registers
+// several times over: the language wants such sets a multiple of 4 bytes
+// apart, which is a rule from the 32-bit chips, and these are 3 apart.
+registers GPIO at 0x23 {
+    byte[9] R at 0;
+}
+
+const int Pins = 24;
+
+// The UART (arch/avr/uart.clank): PD1 sends, PD0 receives. On an Arduino
+// it is the console too.
+Uart UART0 at 0xC0;
+
+// SPI (arch/avr/spi.clank). SpiSelect is the pin the chip itself would be
+// selected by: see that file.
+const int SpiSelect = PB2;
+const int SpiOutput = PB3;
+const int SpiInput = PB4;
+const int SpiClock = PB5;
+Spi SPI0 at 0x4C;
+
+// I2C (arch/avr/i2c.clank).
+const int I2cClock = PC5;
+const int I2cData = PC4;
+I2c I2C0 at 0xB8;
+
+// PWM (arch/avr/pwm.clank): counter 0's two pins. The chip has no 16-bit
+// counter to spare.
+const int PwmPinA = PD6;
+const int PwmPinB = PD5;
+const int PwmPinWide = -1;
+
+// The converter's inputs (arch/avr/adc.clank): a pin's number in the
+// datasheet's table, -1 for a pin it can't read.
+[Inline] static int AdcInputOf(int pin) {
+    return pin >= PC0 && pin <= PC5 ? pin - PC0 : -1;
+}
+
+const int AdcOwnVolts = 0x0E;       // the chip's own 1.1 V
+
+// ---- the pins whose changes can ask (arch/avr/watch.clank) ----
+
+// The ports whose pins ask together: B, C and D.
+const int PinPorts = 3;
+
+// The line of a pin with an edge detector of its own: PD2 is INT0 and PD3
+// INT1. -1 for the others.
+[Inline] static int PinLine(int pin) {
+    return pin == PD2 ? 0 : pin == PD3 ? 1 : -1;
+}
+
+// The handler marked [Interrupt(IrqPins)] runs when the pin changes that
+// way: any pin.
+static void PinWatch(int pin, Edge edge)
+    requires 0 <= pin && pin < Pins
+{
+    Watch(pin, edge);
+}
+
+static void PinUnwatch(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    Watch(pin, Edge.None);
+}

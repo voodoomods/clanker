@@ -1,0 +1,773 @@
+// A language model on the graphics card: its weights laid out for the
+// kernels, and the lists of kernels that take one token, or many, through it.
+//
+// The kernels' order never changes, so it is written down once and run for
+// every token. What changes from token to token is the stream's start (the
+// token's row of the embedding), the place in the context, and, every 32
+// places, how much of the cache attention looks at.
+//
+// Nothing here waits. A model is loaded a piece at a time (Open, then More
+// until it says no), tokens are taken in by Feed, and Work moves things on
+// and says when the numbers for the next token are there: so a program can
+// draw its window while the card is busy.
+
+namespace Llm;
+
+const byte[] Kernels75 = File("sm_75.co");
+const byte[] About75 = File("sm_75.json");
+const byte[] Kernels120 = File("sm_120.co");
+const byte[] About120 = File("sm_120.json");
+
+const int Many = 512;                   // the most tokens of a prompt that go through together
+const int Spare = 4096;                 // halves more than the cache takes, so that the tensor kernels' loads need no check
+const long MostScores = 268435456L;     // bytes: what attention's scores of so many tokens may take of the card's memory
+const int Waves = 512;                  // the groups of 32 a matrix is cut into at least, so that the whole card has work
+const int MostLayers = 128;
+const int MostWays = 16;                // the numbers of tokens there is a list for: 512 in steps of 32
+const int Ways = 17;                    // those, and the one for a single token
+const int MostContext = 131072;
+const int MostVocab = 262144;
+
+// ---- the model's numbers ----
+
+static int layers, embd, ff, heads, few, size, vocab, longest;
+static float eps;
+static double turnBase, slower;
+static bool neighbours;                 // how a pair that is turned lies: llama's way, not qwen2's
+static int ctx;                         // the places of the context
+static int pos;                         // and how many are taken
+
+static bool Shape() {
+    if (TextFactIs("general.architecture", "llama")) neighbours = true;
+    else if (TextFactIs("general.architecture", "qwen2")) neighbours = false;
+    else {
+        Fault("the model is a `");
+        FaultMore(words, family, familyN);
+        FaultText("`: this engine runs `llama` and `qwen2`");
+        return false;
+    }
+    layers = WholeFact(".block_count", 0);
+    embd = WholeFact(".embedding_length", 0);
+    ff = WholeFact(".feed_forward_length", 0);
+    heads = WholeFact(".attention.head_count", 0);
+    few = WholeFact(".attention.head_count_kv", heads);
+    size = WholeFact(".attention.key_length", heads > 0 ? embd / heads : 0);
+    longest = WholeFact(".context_length", 0);
+    eps = (float)RealFact(".attention.layer_norm_rms_epsilon", 0.0);
+    turnBase = RealFact(".rope.freq_base", 10000.0);
+    slower = 1.0;
+    if (layers < 1 || layers > MostLayers || embd < 32 || embd > 16384 || ff < 32 || ff > 131072 || heads < 1 || heads > 1024
+        || few < 1 || few > heads || heads % few != 0 || size < 32 || size > 1024 || longest < 32 || eps <= 0.0f || turnBase <= 1.0)
+        return Fault("the model's sizes are missing from its file, or are ones this engine doesn't run");
+    if (embd % 32 != 0 || ff % 32 != 0 || size % 32 != 0) return Fault("the model's sizes are no multiples of 32: this engine wants them so");
+    if (WholeFact(".expert_count", 0) != 0) return Fault("the model is a mixture of experts: this engine hasn't those");
+    if (Fact(".rope.scaling.type") >= 0 && !TextFactIs(".rope.scaling.type", "none")) {
+        if (!TextFactIs(".rope.scaling.type", "linear")) return Fault("the model's places are scaled in a way this engine doesn't know: it knows `linear`");
+        slower = RealFact(".rope.scaling.factor", 1.0);
+        if (!(slower > 0.0)) return Fault("the model's places are scaled by nothing");
+    }
+    if (Tensor(-1, "rope_freqs.weight") >= 0) return Fault("the model turns its places by a table of its own (Llama 3.1 on): this engine hasn't that");
+    int e = Tensor(-1, "token_embd.weight");
+    if (e < 0) return Fault("the model's file hasn't all the tensors its family has");
+    embedding = e;
+    vocab = tRows[e];
+    if (tCols[e] != embd || vocab < 1 || vocab > MostVocab) return Fault("the model has more tokens than are read: 262,144");
+    if (tBytes[e] < 1) return Fault("the model's weights are in a format that isn't read: Q4_0, Q8_0, Q4_1, Q5_0, Q5_1, Q4_K, Q5_K, Q6_K, F16, BF16 and F32 are");
+    return true;
+}
+
+// ---- how much of the card it takes ----
+
+static long MatrixBytes(int a, int b, int c) {
+    int rows = 0, cols = 0, bits = 4;
+    for (int i = 0; i < 3; i++) {
+        int t = i == 0 ? a : i == 1 ? b : c;
+        if (t < 0 || t >= MostTensors) continue;
+        rows += tRows[t];
+        cols = tCols[t];
+        if (tKind[t] != Q4) bits = 8;
+    }
+    return (long)((rows + 127) / 128) * 128L * (long)(cols / 32) * (long)(bits * 4 + 2);
+}
+
+static long CacheBytes(int places) { return (long)layers * 2L * ((long)places * (long)few * (long)size + (long)Spare) * 2L; }
+
+// The card's bytes for the whole model with a context of so many places, near enough.
+static long Needs(int places) {
+    long all = 0;
+    for (int i = 0; i < layers && i < MostLayers; i++) {
+        all += MatrixBytes(Tensor(i, "attn_q.weight"), Tensor(i, "attn_k.weight"), Tensor(i, "attn_v.weight"));
+        all += MatrixBytes(Tensor(i, "attn_output.weight"), -1, -1);
+        all += MatrixBytes(Tensor(i, "ffn_gate.weight"), Tensor(i, "ffn_up.weight"), -1);
+        all += MatrixBytes(Tensor(i, "ffn_down.weight"), -1, -1);
+    }
+    all += MatrixBytes(OutTensor(), -1, -1);
+    return all + CacheBytes(places) + WorkBytes(places);
+}
+
+// What passes between the kernels: for Many tokens at once, its largest parts.
+static long WorkBytes(int places) {
+    long wide = (long)Max(Max(embd, ff), heads * size);
+    long scores = (long)heads * (long)places * 4L;
+    if (!Looks()) scores = Min(MostScores, scores * (long)Many);
+    return (long)Many * (long)embd * 4L + (long)Many * (long)(2 * ff + 127) * 8L + (long)Many * wide * 4L + scores
+        + (long)places * (long)size * 4L + 16777216L;
+}
+
+static int OutTensor() {
+    int t = Tensor(-1, "output.weight");
+    return t >= 0 ? t : embedding;
+}
+
+// ---- its memories on the card ----
+
+static int embedding;                   // the tensor whose rows are the tokens': read from the file as they come
+static int program = -1;
+static bool tensorCores;
+static int[128] lTake, lEnd, lUp, lDown, lNorm1, lNorm2, lBias, lKeys, lValues;
+static int normOut, outMatrix, turns, state, stream, parts, xs, sums, ints, packed, queries, scores, logitsAt, noBias, nothing;
+static int stepOf;                      // a list for many tokens is for a multiple of this
+static int togetherOf;                  // how many tokens the kernels for many put side by side
+static int[MostWays] manyOf;                   // the numbers of tokens there is a list for, the largest first
+static int manyN;
+
+// ---- opening, a piece at a time ----
+
+static int stage;                       // 0: nothing; 1: the weights; 2: ready
+static int loaded, toLoad;              // pieces
+static bool exact;                      // every sum in 32-bit floats, and a prompt token by token: for tests
+
+// Reads a model's file up to its weights, and opens the card. places: how long the context is to be, 0 for
+// 4096 or as many as the card has room for. False, and `trouble`, when it can't.
+static bool Open(in byte[] path, int at, int n, int places) {
+    Close();
+    if (!ReadHead(path, at, n) || !Shape()) return false;
+    if (!VocabReady()) return VocabFault();
+    if (!Gpu.Open(0)) return Card();
+    if (Gpu.level < 75) {
+        Fault("this graphics card is too old: one of the GeForce GTX 16 series or later is needed");
+        return false;
+    }
+    tensorCores = Gpu.level >= 120;
+    int most = Min(longest, MostContext) / 32 * 32;
+    ctx = Min(Max(places > 0 ? places : 4096, 32), most) / 32 * 32;
+    long free = Gpu.FreeMemory() - 67108864L;
+    if (places <= 0) {
+        while (ctx > 512 && Needs(ctx) > free) ctx = ctx * 3 / 4 / 32 * 32;
+    }
+    if (Needs(ctx) > free) {
+        Fault("the model doesn't fit on the graphics card: it needs about ");
+        FaultNumber(Needs(ctx) >> 20);
+        FaultText(" MB with a context of ");
+        FaultNumber((long)ctx);
+        FaultText(" tokens, and ");
+        FaultNumber(Max(free, 0L) >> 20);
+        FaultText(" MB are free. A smaller model, or one with smaller weights (Q4_0), would fit.");
+        return false;
+    }
+    program = tensorCores ? Gpu.Program(Kernels120, About120) : Gpu.Program(Kernels75, About75);
+    if (program < 0) return Card();
+    loaded = 0;
+    toLoad = layers + 2;
+    stage = 1;
+    return true;
+}
+
+// What the card's library says went wrong.
+static bool Card() {
+    if (troubleN == 0) FaultMore(Gpu.why, 0, Gpu.whyN);
+    return false;
+}
+
+// Puts another piece of the model on the card: true while there are more to come. When it says no, `stage`
+// is 2 and the model is ready, or `trouble` says what is wrong.
+static bool More() {
+    if (stage != 1) return false;
+    if (loaded == 0) Room();
+    else if (loaded <= layers) Layer(loaded - 1);
+    else Last();
+    if (!Gpu.Good()) Card();
+    if (troubleN != 0) {
+        Close();
+        return false;
+    }
+    loaded++;
+    if (loaded < toLoad) return true;
+    stage = 2;
+    return false;
+}
+
+static int One(int t, int groups) {
+    from3[0] = t;
+    from3N = 1;
+    return MakeMatrix(groups);
+}
+
+static void Layer(int i) {
+    if (i < 0 || i >= MostLayers) return;
+    from3[0] = Tensor(i, "attn_q.weight");
+    from3[1] = Tensor(i, "attn_k.weight");
+    from3[2] = Tensor(i, "attn_v.weight");
+    from3N = 3;
+    lTake[i] = MakeMatrix(Waves);
+    lEnd[i] = One(Tensor(i, "attn_output.weight"), Waves);
+    from3[0] = Tensor(i, "ffn_gate.weight");
+    from3[1] = Tensor(i, "ffn_up.weight");
+    from3N = 2;
+    lUp[i] = MakeMatrix(Waves);
+    lDown[i] = One(Tensor(i, "ffn_down.weight"), Waves);
+    if (troubleN != 0 || !Gpu.Good()) return;
+    if (mWide[lTake[i] & 1023] * 32 != embd || mRows[lTake[i] & 1023] < (heads + 2 * few) * size
+        || mRows[lUp[i] & 1023] < 2 * ff || mWide[lDown[i] & 1023] * 32 != ff || mWide[lEnd[i] & 1023] * 32 != heads * size
+        || mRows[lEnd[i] & 1023] < embd || mRows[lDown[i] & 1023] < embd || mWide[lUp[i] & 1023] * 32 != embd) {
+        Fault("the model's matrices aren't of the sizes its file says");
+        return;
+    }
+    lNorm1[i] = MakeFloats(Tensor(i, "attn_norm.weight"));
+    lNorm2[i] = MakeFloats(Tensor(i, "ffn_norm.weight"));
+    lBias[i] = noBias;
+    if (Tensor(i, "attn_q.bias") >= 0) {
+        int n = FloatsOf(Tensor(i, "attn_q.bias"), 0);
+        n += FloatsOf(Tensor(i, "attn_k.bias"), n);
+        n += FloatsOf(Tensor(i, "attn_v.bias"), n);
+        if (n != (heads + 2 * few) * size) {
+            Fault("the model's matrices aren't of the sizes its file says");
+            return;
+        }
+        lBias[i] = Gpu.Memory((long)n * 4L);
+        Gpu.PutFloats(lBias[i], 0, row, n);
+    }
+    long cache = ((long)ctx * (long)few * (long)size + (long)Spare) * 2L;
+    lKeys[i] = Gpu.Memory(cache);
+    lValues[i] = Gpu.Memory(cache);
+}
+
+// Whether attention's kernels for many tokens write no table of scores.
+static bool Looks() { return tensorCores && (size == 64 || size == 128); }
+
+// How many slices a matrix is cut into for so many tokens: with many there is work enough without.
+static int Slices(int m, int tokens) {
+    m = m & 1023;
+    if (tokens == 1) return mSlices[m];
+    int groups = mRows[m] / (tensorCores ? 32 : 64) * (tokens / Max(stepOf, 1));
+    return groups < Waves && groups > 0 ? Min(mSlices[m], (Waves / groups + 3) / 4 * 4) : 1;
+}
+
+// What is there before the layers: the table of turns, and how many tokens go together.
+static void Room() {
+    noBias = Gpu.Memory((long)((heads + 2 * few) * size) * 4L);
+    nothing = Gpu.Memory(4);
+    // Cosine and sine of every place's every pair.
+    turns = Gpu.Memory((long)ctx * (long)size * 4L);
+    double down = Ln(turnBase);
+    double[512] by;
+    int half = Min(size / 2, 512);
+    for (int k = 0; k < half; k++) by[k] = Exp(-down * (double)(2 * k) / (double)size);
+    int n = 0;
+    long at = 0;
+    for (int p = 0; p < ctx; p++) {
+        for (int k = 0; k < half; k++) {
+            double s = 0.0, c = 0.0;
+            SinCos((double)p / slower * by[k], out s, out c);
+            if (n < 0 || n > 131070) break;
+            row[n] = (float)c;
+            row[n + 1] = (float)s;
+            n += 2;
+        }
+        if (n > 131072 - size || p == ctx - 1) {
+            Gpu.PutFloats(turns, at, row, n);
+            at += (long)n;
+            n = 0;
+        }
+    }
+    stepOf = tensorCores ? 64 : 32;
+    togetherOf = tensorCores ? 8 : 32;
+}
+
+// What comes after the layers: the last matrix, and the memories that pass between the kernels.
+static void Last() {
+    normOut = MakeFloats(Tensor(-1, "output_norm.weight"));
+    outMatrix = One(OutTensor(), 1);
+    if (troubleN != 0 || !Gpu.Good()) return;
+    state = Gpu.Memory(16);
+    long each = (long)heads * (long)ctx * 4L;
+    int fits = (int)(MostScores / Max(each, 1L)) / stepOf * stepOf;
+    fits = Looks() ? Many : Max(stepOf, Min(Many, fits));
+    manyN = 0;
+    for (int n = exact ? 0 : fits; n > 0 && manyN < MostWays; n -= stepOf) AddMany(n);
+    long most = exact ? 1L : (long)fits;
+    long widest = 0;
+    for (int i = 0; i < layers && i < MostLayers; i++) {
+        for (int k = 0; k < 4; k++) {
+            int m = k == 0 ? lTake[i] : k == 1 ? lEnd[i] : k == 2 ? lUp[i] : lDown[i];
+            long r = (long)mRows[m & 1023];
+            widest = Max(widest, (long)Slices(m, 1) * r);
+            for (int w = 0; w < manyN && w < MostWays; w++)
+                widest = Max(widest, ((long)manyOf[w] * (long)Slices(m, manyOf[w]) * r + 1L) / 2L);
+        }
+    }
+    long across = (long)Max(Max(embd, ff), heads * size);
+    stream = Gpu.Memory(most * (long)embd * 4L);
+    parts = Gpu.Memory(widest * 4L);
+    xs = Gpu.Memory(across * 4L);
+    sums = Gpu.Memory(across / 32L * 8L);
+    ints = Gpu.Memory(across / 2L * 4L);
+    packed = Gpu.Memory(most * across * 2L);
+    queries = Gpu.Memory(most * (long)heads * (long)size * 2L);
+    scores = Gpu.Memory((Looks() ? 1L : most) * each);
+    logitsAt = Gpu.Memory((long)mRows[outMatrix & 1023] * 4L);
+    Gpu.Hold(logits, 0, vocab);
+    Gpu.Hold(numbers, 0, (int)most * embd);
+    Gpu.Hold(numbers, 8388608, (int)most * embd);
+    for (int w = 0; w < Ways; w++) {
+        wList[w] = -1;
+        wEnd[w] = -1;
+    }
+    OneWay();
+}
+
+static void AddMany(int n) {
+    if (manyN < 0 || manyN >= MostWays) return;
+    manyOf[manyN] = n;
+    manyN++;
+}
+
+static void Close() {
+    if (file >= 0) Files.Close(file);
+    file = -1;
+    Gpu.Close();
+    stage = 0;
+    pos = 0;
+    matrices = 0;
+    askedN = 0;
+    askedAt = 0;
+    phase = 0;
+    madeN = 0;
+    ready = false;
+}
+
+// ---- the ways through the model ----
+
+// Way 0 takes one token; way 1 + w takes manyOf[w].
+static int[Ways] wList, wEnd;             // the list of kernels, and the one from its end to the logits
+static int[Ways] wUpto, wHeads, wDeep, wStrips, wRows, wLooks;
+static int[2176] looks;                 // each way's steps that look back, 128 a way: their grid grows with the context
+
+static int way;                         // the list being written
+static int wayN;                        // which way it is
+static int lastSlices, lastTall, lastRows;      // of the matrix before: how its result lies
+
+static void Add(in byte[] kernel, int x, int y, int z) {
+    Gpu.Step(way, Gpu.Kernel(program, kernel), x, y, z);
+}
+
+static void Before() {
+    Gpu.Int("slices", lastSlices);
+    Gpu.Int("tall", lastTall);
+    Gpu.Int("rows", lastRows);
+}
+
+static void Heads() {
+    Gpu.Int("heads", heads);
+    Gpu.Int("few", few);
+    Gpu.Int("size", size);
+    Gpu.Int("ctx", ctx);
+    Gpu.Array("state", state);
+}
+
+// What a kernel is given that leaves one token's input for matrix m: in whole numbers, unless every sum is to be exact.
+static void To(int m) {
+    Gpu.Int("dots", exact ? 0 : mBits[m & 1023]);
+    Gpu.Array("x", xs);
+    Gpu.Array("ints", ints);
+    Gpu.Array("sums", sums);
+}
+
+static void NormOne(int weight, int m) {
+    Add("Llm.Norm", 256, 1, 1);
+    Gpu.Int("embd", embd);
+    Before();
+    To(m);
+    Gpu.Float("eps", eps);
+    Gpu.Array("parts", parts);
+    Gpu.Array("weight", weight);
+    Gpu.Array("h", stream);
+}
+
+// One token's input times a matrix.
+static void OneBy(int m, int into) {
+    m = m & 1023;
+    bool four = mBits[m] == 4;
+    if (exact) Add(four ? "Llm.Mat4" : "Llm.Mat8", mRows[m], mSlices[m], 1);
+    else Add(four ? "Llm.Mat4Dots" : "Llm.Mat8Dots", mRows[m] / 4, mSlices[m], 1);
+    Gpu.Int("wide", mWide[m]);
+    Gpu.Int("slices", mSlices[m]);
+    Gpu.Int("blocks", mBlocks[m]);
+    Gpu.Int("xblocks", mWide[m]);
+    Gpu.Int("rows", mRows[m]);
+    Gpu.Array("words", mWords[m]);
+    Gpu.Array("scales", mScales[m]);
+    if (exact) Gpu.Array("x", xs);
+    else Gpu.Array("ints", ints);
+    Gpu.Array("sums", sums);
+    Gpu.Array("parts", into);
+    lastSlices = mSlices[m];
+    lastTall = mSlices[m];
+    lastRows = mRows[m];
+}
+
+static void Look() {
+    if (wayN < 0 || wayN >= Ways) return;
+    int n = wLooks[wayN];
+    if (n < 0 || n >= 128) return;
+    looks[wayN * 128 + n] = Gpu.steps - 1;
+    wLooks[wayN] = n + 1;
+}
+
+// The way for one token, to the logits after it.
+static void OneWay() {
+    way = Gpu.List();
+    wayN = 0;
+    wLooks[0] = 0;
+    wUpto[0] = 0;
+    // Where the queries' heads share their keys by fours or more, four are done together.
+    int four = heads / Max(few, 1) % 4 == 0 ? 4 : 1;
+    int blend = size % 64 != 0 ? 1 : four;
+    lastSlices = 0;
+    lastTall = 1;
+    lastRows = embd;
+    for (int i = 0; i < layers && i < MostLayers; i++) {
+        NormOne(lNorm1[i], lTake[i]);
+        OneBy(lTake[i], parts);
+        Add("Llm.Keep", mRows[lTake[i] & 1023], 1, 1);
+        Heads();
+        Before();
+        Gpu.Int("neighbours", neighbours ? 1 : 0);
+        Gpu.Array("parts", parts);
+        Gpu.Array("bias", lBias[i]);
+        Gpu.Array("turns", turns);
+        Gpu.Array("queries", queries);
+        Gpu.Array("keys", lKeys[i]);
+        Gpu.Array("values", lValues[i]);
+        if (tensorCores && !exact) {
+            // The next large matrix's first 12 MB are read while attention runs, for a card whose own cache holds
+            // a good part of one. Measured on an RTX 5060: more takes from attention what the matrix gains.
+            int m = lUp[i] & 1023;
+            long held = (long)mBlocks[m] * 128L * (long)mBits[m];
+            Gpu.Beside(way, Gpu.Kernel(program, "Llm.Ahead"), 512, 1, 1);
+            Gpu.Int("upto", (int)Min(3145728L, held));
+            Gpu.Array("words", mWords[m]);
+            Gpu.Array("none", nothing);
+        }
+        Add(four == 4 ? "Llm.Score4" : "Llm.Score", four == 4 ? (ctx + 63) / 64 * 128 : ctx, heads / four, 1);
+        Look();
+        Heads();
+        Gpu.Array("queries", queries);
+        Gpu.Int("keyrows", few * (ctx / 32) * (size / 2));
+        Gpu.Array("keys", lKeys[i]);
+        Gpu.Array("scores", scores);
+        Add("Llm.Share", 256, heads, 1);
+        Gpu.Int("heads", heads);
+        Gpu.Int("ctx", ctx);
+        Gpu.Int("past", 0);
+        Gpu.Array("state", state);
+        Gpu.Array("scores", scores);
+        Add(blend == 4 ? "Llm.Blend4" : "Llm.Blend", size * (blend == 4 ? 16 : 8), heads / blend, 1);
+        Heads();
+        To(lEnd[i]);
+        Gpu.Int("pairs", few * ctx / 2);
+        Gpu.Array("scores", scores);
+        Gpu.Array("values", lValues[i]);
+        OneBy(lEnd[i], parts);
+        NormOne(lNorm2[i], lUp[i]);
+        OneBy(lUp[i], parts);
+        Add("Llm.Gate", ff, 1, 1);
+        Gpu.Int("ff", ff);
+        Before();
+        To(lDown[i]);
+        Gpu.Array("parts", parts);
+        OneBy(lDown[i], parts);
+    }
+    NormOne(normOut, outMatrix);
+    OneBy(outMatrix, logitsAt);
+    wList[0] = way;
+    wHeads[0] = heads / four;
+    wDeep[0] = 1;
+    wStrips[0] = four == 4 ? 2 : 1;
+    wRows[0] = four;
+}
+
+static void NormMany(int weight, int tokens) {
+    Add(tensorCores ? "Llm.NormTensor" : "Llm.NormMany", 64, tokens, 1);
+    Gpu.Int("embd", embd);
+    Before();
+    Gpu.Float("eps", eps);
+    Gpu.Array("parts", parts);
+    Gpu.Array("weight", weight);
+    Gpu.Array("h", stream);
+    Gpu.Array("packed", packed);
+}
+
+static void ManyBy(int m, int tokens) {
+    m = m & 1023;
+    int slices = Slices(m, tokens);
+    bool four = mBits[m] == 4;
+    // Without tensor cores an NVIDIA card is faster with 16 tokens and four rows to an item.
+    if (tensorCores) Add(four ? "Llm.Mat4Tensor" : "Llm.Mat8Tensor", tokens * 2, slices, mRows[m] / 128);
+    else Add(four ? "Llm.Mat4Sixteen" : "Llm.Mat8Sixteen", mRows[m] / 4, slices, tokens / 16);
+    Gpu.Int("wide", mWide[m]);
+    Gpu.Int("slices", slices);
+    Gpu.Int("blocks", mBlocks[m]);
+    Gpu.Int("tiles", mWide[m] * tokens / Max(togetherOf, 1));
+    Gpu.Int("rows", mRows[m]);
+    Gpu.Array("words", mWords[m]);
+    Gpu.Array("scales", mScales[m]);
+    Gpu.Array("packed", packed);
+    Gpu.Array("parts", parts);
+    lastSlices = slices;
+    lastTall = slices * tokens;
+    lastRows = mRows[m];
+}
+
+// The way for many tokens at once, in 16-bit floats, to what the last layer leaves, and from there to the
+// logits after one of them, state[1].
+static void ManyWay(int w) {
+    if (w < 1 || w >= Ways || w > manyN) return;
+    int tokens = manyOf[w - 1];
+    way = Gpu.List();
+    wayN = w;
+    wLooks[w] = 0;
+    wUpto[w] = 0;
+    int each = heads / Max(few, 1);
+    int share = each % 4 == 0 ? 4 : each % 2 == 0 ? 2 : 1;
+    int packs = (tokens * share + 15) / 16;
+    lastSlices = 0;
+    lastTall = 1;
+    lastRows = embd;
+    for (int i = 0; i < layers && i < MostLayers; i++) {
+        NormMany(lNorm1[i], tokens);
+        ManyBy(lTake[i], tokens);
+        Add("Llm.KeepMany", mRows[lTake[i] & 1023] / 2, tokens, 1);
+        Heads();
+        Before();
+        Gpu.Int("neighbours", neighbours ? 1 : 0);
+        Gpu.Array("parts", parts);
+        Gpu.Array("bias", lBias[i]);
+        Gpu.Array("turns", turns);
+        Gpu.Array("queries", queries);
+        Gpu.Array("keys", lKeys[i]);
+        Gpu.Array("values", lValues[i]);
+        if (Looks()) {
+            Add(size == 64 ? "Llm.Look64" : "Llm.Look128", 32 * heads, tokens / 16, 1);
+            Gpu.Int("heads", heads);
+            Gpu.Int("few", few);
+            Gpu.Int("ctx", ctx);
+            Gpu.Array("state", state);
+            Gpu.Array("queries", queries);
+            Gpu.Array("keys", lKeys[i]);
+            Gpu.Array("values", lValues[i]);
+            Gpu.Array("packed", packed);
+        } else {
+            Add("Llm.ScoreMany", (ctx + 32) / 64 * 32, heads / share, packs);
+            Look();
+            Heads();
+            Gpu.Int("share", share);
+            Gpu.Int("asked", tokens * heads);
+            Gpu.Array("queries", queries);
+            Gpu.Int("keyrows", few * (ctx / 32) * (size / 2));
+            Gpu.Array("keys", lKeys[i]);
+            Gpu.Array("scores", scores);
+            Add("Llm.Share", 256, heads, tokens);
+            Gpu.Int("heads", heads);
+            Gpu.Int("ctx", ctx);
+            Gpu.Int("past", 16 / share - 1);
+            Gpu.Array("state", state);
+            Gpu.Array("scores", scores);
+            Add("Llm.BlendMany", (size + 32) / 64 * 32, heads / share, packs);
+            Heads();
+            Gpu.Int("share", share);
+            Gpu.Int("together", togetherOf);
+            Gpu.Int("asked", tokens * heads);
+            Gpu.Int("pairs", few * ctx / 2);
+            Gpu.Array("scores", scores);
+            Gpu.Array("values", lValues[i]);
+            Gpu.Array("packed", packed);
+        }
+        ManyBy(lEnd[i], tokens);
+        NormMany(lNorm2[i], tokens);
+        ManyBy(lUp[i], tokens);
+        Add(tensorCores ? "Llm.GateTensor" : "Llm.GateMany", (ff / 8 + 31) / 32 * 32, tokens, 1);
+        Gpu.Int("ff", ff);
+        Before();
+        Gpu.Array("parts", parts);
+        Gpu.Array("packed", packed);
+        ManyBy(lDown[i], tokens);
+    }
+    wList[w] = way;
+    wHeads[w] = heads / share;
+    wDeep[w] = packs;
+    wStrips[w] = 2;
+    wRows[w] = 1;
+    way = Gpu.List();
+    Add("Llm.PickMany", embd, 1, 1);
+    Gpu.Int("embd", embd);
+    Before();
+    Gpu.Array("state", state);
+    Gpu.Array("parts", parts);
+    Gpu.Array("h", stream);
+    lastSlices = 0;
+    lastTall = 1;
+    lastRows = embd;
+    NormOne(normOut, outMatrix);
+    OneBy(outMatrix, logitsAt);
+    wEnd[w] = way;
+}
+
+// ---- taking tokens in ----
+
+static float[262272] logits;            // how likely each token is to come next, before anything is made of it
+static bool ready;                      // they are there
+
+static int[131072] asked;               // the tokens being taken in
+static int askedN, askedAt;
+static int phase;                       // 0: nothing runs; 1: a list that leaves more to do; 2: the last one
+static int endOf;                       // the way whose ending comes next, 0: none
+static float[16777216] numbers;         // tokens' rows of the embedding: two lots, so that one is made while the card has the other
+static int lot;                         // which lot is being made or given
+static int madeFrom, madeN;             // the tokens whose rows are in it already
+static int[2] now;
+
+// Takes n tokens into the context, ids[at ..]. Work then says when the logits after the last are there.
+static bool Feed(in int[] ids, int at, int n) {
+    if (stage != 2 || troubleN != 0 || phase != 0 || n < 1 || at < 0 || at > ids.Length || n > ids.Length - at) return false;
+    if (n > ctx - pos || n > 131072) return false;
+    for (int i = 0; i < n; i++) {
+        int t = ids[at + i];
+        if (t < 0 || t >= vocab) return false;
+        asked[i] = t;
+    }
+    askedN = n;
+    askedAt = 0;
+    endOf = 0;
+    madeN = 0;
+    ready = false;
+    return Launch();
+}
+
+// The tokens' rows as plain numbers into lot `l`, zeros for those past `real`.
+static void Rows(int l, int from, int real, int all) {
+    int bytes = RowBytes(embedding);
+    int base = (l & 1) * 8388608;
+    if (embedding < 0 || embedding >= MostTensors || bytes < 1 || bytes > 16777216 || embd > 16384) return;
+    for (int i = 0; i < real; i++) {
+        int t = asked[Within(from + i, 131071)];
+        if (Files.Get(file, tFrom[embedding] + (long)t * (long)bytes, ref raw, 0, bytes) != bytes
+            || !Plain(tKind[embedding], raw, 0, embd, ref numbers, base + i * embd)) {
+            Fault("the model's file can't be read any more");
+            return;
+        }
+    }
+    for (int k = base + real * embd; k < base + all * embd && k >= 0 && k < 16777216; k++) numbers[k] = 0.0f;
+}
+
+// How many tokens go next: one way for all of it, the smallest that holds them, or one by one.
+static int WayFor(int left) {
+    if (left <= 1 || manyN < 1) return 0;
+    int w = 1;
+    for (int k = 1; k < manyN && k < MostWays; k++) {
+        if (manyOf[k] >= left) w = k + 1;
+    }
+    return w;
+}
+
+static bool Launch() {
+    if (endOf > 0 && endOf < Ways) {
+        Gpu.TakeFloats(logitsAt, ref logits, vocab);
+        int e = wEnd[endOf];
+        endOf = 0;
+        phase = 2;
+        return Gpu.Go(e) || Card();
+    }
+    int left = askedN - askedAt;
+    int w = WayFor(left);
+    // (A list for many may reach past the context's end: the kernels leave out what does.)
+    int all = w == 0 ? 1 : manyOf[Within(w - 1, MostWays - 1)];
+    int real = Min(all, left);
+    if (wList[w] < 0) ManyWay(w);
+    if (madeN != real || madeFrom != askedAt) Rows(lot, askedAt, real, all);
+    madeN = 0;
+    // How much of the cache is looked at: whole strips of 32 places, as many as an item scores at once.
+    int strips = Max(wStrips[w], 1);
+    int upto = (Min((pos + all - 1) / 32 + 1, ctx / 32) + strips - 1) / strips * 32;
+    if (upto != wUpto[w]) {
+        wUpto[w] = upto;
+        for (int i = 0; i < wLooks[w] && i < 128; i++) Gpu.Grid(wList[w], looks[w * 128 + i], upto * wRows[w], wHeads[w], wDeep[w]);
+    }
+    now[0] = pos;
+    now[1] = real - 1;
+    Gpu.GiveFloatsFrom(stream, numbers, (lot & 1) * 8388608, all * embd);
+    Gpu.GiveInts(state, now, 2);
+    if (w == 0 && left == 1) {
+        Gpu.TakeFloats(logitsAt, ref logits, vocab);
+        phase = 2;
+    } else {
+        phase = 1;
+        if (w > 0 && real == left) endOf = w;
+    }
+    if (troubleN != 0 || !Gpu.Go(wList[w])) {
+        phase = 0;
+        return Card();
+    }
+    pos += real;
+    askedAt += real;
+    lot = lot ^ 1;
+    // The next ones' numbers are made while the card has these.
+    if (askedAt < askedN) {
+        int next = WayFor(askedN - askedAt);
+        int many = next == 0 ? 1 : manyOf[Within(next - 1, MostWays - 1)];
+        madeFrom = askedAt;
+        madeN = Min(many, askedN - askedAt);
+        Rows(lot, madeFrom, madeN, many);
+    }
+    return troubleN == 0;
+}
+
+// Moves on what Feed began: true once the logits are there, or nothing runs. After it, `trouble` says whether it went well.
+static bool Work() {
+    if (phase == 0) return true;
+    if (!Gpu.Ready()) {
+        if (Gpu.Good()) return false;
+        phase = 0;
+        Card();
+        return true;
+    }
+    if (phase == 2) {
+        phase = 0;
+        ready = true;
+        return true;
+    }
+    phase = 0;
+    if (!Launch()) {
+        phase = 0;
+        return true;
+    }
+    return false;
+}
+
+// The same, waiting for it: whether the logits are there.
+static bool Finish() {
+    while (!Work()) Gpu.Wait();
+    return troubleN == 0 && ready;
+}
+
+// Back to the first n tokens of the context.
+static void Rewind(int n) {
+    if (phase == 0 && n >= 0 && n <= pos) pos = n;
+}
+
+// The weights' bytes on the card.
+static long HeldBytes() {
+    long all = 0;
+    for (int m = 0; m < matrices && m < MostMatrices; m++) all += mBytes[m];
+    return all;
+}

@@ -1,0 +1,177 @@
+// A JSON API on the Pico 2 W: the board's LED and its temperature, asked
+// and set over WiFi with curl or from a web page.
+//
+//     clanker build examples/mcu/pico-2-w/rest-api.clank ~/wifi/wifi.clank clanker/lib/parts/cyw43/cyw43.clank clanker/lib/parts/cyw43/link.clank clanker/lib/net/net.clank clanker/lib/net/udp.clank clanker/lib/net/dhcp.clank clanker/lib/net/dns.clank clanker/lib/net/tcp.clank clanker/lib/net/stream.clank clanker/lib/services/http.clank clanker/lib/services/rest.clank --chip rp2350 --elf rest-api.elf --uf2 rest-api.uf2
+//
+// Nothing to wire. For the Pico 2 W only. The network's name and
+// passphrase come from ~/wifi/wifi.clank, as wifi-join.clank says, and the
+// joining is the same as there. This adds the HTTP server and, on it, the
+// REST library; Json is in every firmware, as Text is.
+//
+// The program prints its address, and then answers until it is unplugged:
+//
+//     curl http://192.168.1.50/status
+//     {"uptime":12,"temperature":27.4,"led":false,"asked":1}
+//
+//     curl -X PUT --json '{"on": true}' http://192.168.1.50/led
+//     curl -X POST 'http://192.168.1.50/blink?times=3'
+//     curl http://192.168.1.50/pins/15
+//     {"pin":15,"high":false}
+//
+// Rest.Next takes each request that has arrived whole, and the program
+// asks what it is: `r.Is(method, pattern)`, with the parts of a pattern
+// in braces taking any one part of the path. A request no pattern fits is
+// answered 404 by NotFound, or 405 if only its method was wrong, with
+// {"error":"..."}. AllowAnyOrigin lets a page from another site ask from
+// a browser.
+//
+// There is no heap in any of it. A request is read where the HTTP server
+// holds it: BodyBool finds "on" in the bytes that came, and nothing is
+// copied. The answer is built in `reply`, 128 bytes the program owns: if
+// a text ever did not fit, n would be -1 and Reply would answer 500
+// rather than send half of it.
+//
+// It runs for ever, so the next program needs the BOOTSEL button held
+// while the board is plugged in.
+
+const uint Port = 80;
+
+static byte[24] noise;
+static byte[128] reply;
+static Rest.Request r;
+static bool lit;
+static uint asked;
+static int blinksLeft;
+static uint blinkAt;
+
+static uint Ms() {
+    return (uint)(Uptime() / 1000);
+}
+
+static bool Join() {
+    Wifi.BusOn();
+    int step = Wifi.Start();
+    if (step == 0) step = Wifi.Setup();
+    if (step == 0) step = Wifi.Up();
+    if (step != 0) {
+        Print($"the radio didn't start: step {step}\n");
+        return false;
+    }
+    if (!Wifi.Credentials(WifiFile)) {
+        Print("the WiFi file isn't two lines: a name of 1 to 32 bytes, a passphrase of 8 to 63\n");
+        return false;
+    }
+    Guard(16000);
+    int joined = Wifi.Join(14000);
+    if (joined != 0) Print($"the network wasn't joined: {joined}\n");
+    return joined == 0;
+}
+
+static bool Address() {
+    uint seed = Micros();
+    if (Entropy(ref noise, 0)) seed = (uint)noise[0] | (uint)noise[1] << 8 | (uint)noise[2] << 16 | (uint)noise[3] << 24;
+    Net.Start(Wifi.mac, seed);
+    Net.DhcpStart();
+    uint t0 = Ms();
+    while (!Net.DhcpBound() && Ms() - t0 < 12000) Link.Service(Ms());
+    if (!Net.DhcpBound()) Print("no address from DHCP\n");
+    return Net.DhcpBound();
+}
+
+static void Light(bool on) {
+    lit = on;
+    Wifi.Led(on);
+}
+
+// GET /status
+static void Status() {
+    int n = 0;
+    Json.Open(ref reply, ref n, "");
+    Json.Number(ref reply, ref n, "uptime", (long)(Uptime() / 1000000));
+    Json.Fixed(ref reply, ref n, "temperature", AdcTemperature(), 1);      // tenths of a degree
+    Json.Bool(ref reply, ref n, "led", lit);
+    Json.Number(ref reply, ref n, "asked", asked);
+    Json.Close(ref reply, ref n);
+    r.Reply(200, reply, n);
+}
+
+// GET /pins/{n}
+static void Pin() {
+    int pin = 0;
+    if (!r.ArgInt(0, out pin) || pin < 0 || pin > 22) {
+        r.ReplyError(404, "the pins are 0 to 22");
+        return;
+    }
+    int n = 0;
+    Json.Open(ref reply, ref n, "");
+    Json.Number(ref reply, ref n, "pin", pin);
+    Json.Bool(ref reply, ref n, "high", PinRead(pin));
+    Json.Close(ref reply, ref n);
+    r.Reply(200, reply, n);
+}
+
+static void Answer() {
+    while (Rest.Next(ref r)) {
+        asked++;
+        if (r.Is(Http.Method.Get, "/status")) {
+            Status();
+        } else if (r.Is(Http.Method.Put, "/led")) {
+            bool on = false;
+            if (!r.BodyBool("on", out on)) {
+                r.ReplyError(422, "send {\"on\": true} or {\"on\": false}");
+                continue;
+            }
+            blinksLeft = 0;
+            Light(on);
+            r.ReplyEmpty(204);
+        } else if (r.Is(Http.Method.Post, "/blink")) {
+            int times = 0;
+            if (!r.QueryInt("times", out times) || times < 1 || times > 20) {
+                r.ReplyError(400, "times, from 1 to 20, is needed: /blink?times=3");
+                continue;
+            }
+            blinksLeft = times * 2;             // each blink is on, then off
+            blinkAt = Ms();
+            r.ReplyEmpty(202);                  // taken: it happens after the answer
+        } else if (r.Is(Http.Method.Get, "/pins/{n}")) {
+            Pin();
+        } else {
+            r.NotFound();
+        }
+    }
+}
+
+// The blinking a POST asked for, a step every 150 ms: the answer has gone
+// long before, and requests are answered between the steps.
+static void Blink() {
+    if (blinksLeft <= 0 || Ms() - blinkAt < 150) return;
+    blinkAt = Ms();
+    blinksLeft--;
+    Light(blinksLeft % 2 == 1);
+}
+
+void Main() {
+    Guard(16000);
+    if (!Join()) return;
+    Guard(16000);
+    if (!Address()) {
+        Wifi.Leave();
+        return;
+    }
+    AdcOn();
+    Rest.AllowAnyOrigin();
+    if (!Http.Serve(Port)) {
+        Print("the server didn't start\n");
+        Wifi.Leave();
+        return;
+    }
+    uint a = Net.address;
+    Print($"try: curl http://{a >> 24}.{(a >> 16) & 255}.{(a >> 8) & 255}.{a & 255}/status\n");
+    while (true) {
+        Guard(16000);
+        Link.Service(Ms());
+        Http.Poll();
+        Answer();
+        Blink();
+    }
+}

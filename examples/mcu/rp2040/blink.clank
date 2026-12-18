@@ -1,0 +1,24 @@
+// Blink: the board's own LED, on and off every half second.
+//
+//     clanker build examples/mcu/rp2040/blink.clank --board pico --elf blink.elf --uf2 blink.uf2
+//     clanker build examples/mcu/rp2040/blink.clank --board canbed-dual --elf blink.elf --uf2 blink.uf2
+//
+// Nothing to wire. Led is the board's name for its LED's pin: GP25 on the
+// Pico, GP18 (the blue one) on the CANBed Dual. The same file builds for
+// either, and --board says which.
+//
+// LedLitLow, the board's flag, says whether its LED lights when the pin
+// is low (it is false on both: they light when it is high). PinSet with
+// it starts the LED off on any board; PinToggle then flips it.
+//
+// Runs for ever: hold BOOT (BOOTSEL on the Pico) while plugging the board
+// in to load the next program. hello.clank says how to load one.
+
+void Main() {
+    PinOut(Led);
+    PinSet(Led, LedLitLow);         // off
+    while (true) {
+        DelayMs(500);
+        PinToggle(Led);
+    }
+}

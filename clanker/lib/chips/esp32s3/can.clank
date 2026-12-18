@@ -1,0 +1,234 @@
+// CAN on the ESP32-S3: its one CAN device (Espressif calls it TWAI),
+// speaking the classic CAN every device on a bus understands (frames of
+// up to 8 bytes under an id of 11 or 29 bits).
+//
+//     CanOn(5, 4, 500000);                 // GPIO 5 says what this chip says, to the transceiver
+//                                          // chip; GPIO 4 reads what the bus says
+//     CanStart(false);                     // true: it hears itself, and needs no other device
+//     if (!CanSend(0x123, bytes, 8)) Later();      // false: the one before has not gone yet
+//     uint id;
+//     int count = CanTake(out id, ref bytes);      // -1: nothing has arrived
+//
+// The device keeps one frame that is to go and 64 bytes of frames that
+// arrived: five of 8 bytes of data, more if they are shorter.
+//
+// Alone, it still reads its own bits from a pin: give CanOn the same pin
+// twice and nothing need be connected to it.
+
+namespace Chip;
+
+const int IrqCan = 8;               // the processor's line CanAlert gives the device
+const int SourceCan = 37;           // the device, as InterruptRoute takes it
+const uint CanLong = 0x80000000;    // in an id: it has 29 bits, not 11
+
+registers TWAI at 0x6002B000 {
+    uint MODE at 0x00 {
+        bool RM at 0;           // off the bus, to be set up
+        bool LOM at 1;          // it only listens
+        bool STM at 2;          // a frame needs no other device to say it arrived
+        bool AFM at 3;          // one filter of 32 bits, not two of 16
+    }
+    uint CMD at 0x04;           // 1 sends the frame, 4 lets the oldest arrived one go,
+                                // 8 forgets that one was lost, 16 sends and hears it too
+    uint STATUS at 0x08 {
+        bool RBS at 0;          // a frame that arrived waits
+        bool DOS at 1;          // one was lost: no room
+        bool TBS at 2;          // a frame to go can be written
+        bool BS at 7;           // too many errors: it is off the bus
+        bool MS at 8;           // the oldest arrived frame is not whole
+    }
+    uint INT_RAW at 0x0C;       // reading it clears it
+    uint INT_ENA at 0x10;       // bit 0: a frame arrived
+    uint BUS_TIMING_0 at 0x18 {
+        uint BRP at 12:0;       // clock cycles a piece of a bit, halved, less 1
+        uint SJW at 15:14;      // how far it shifts to follow the others, less 1
+    }
+    uint BUS_TIMING_1 at 0x1C {
+        uint TSEG1 at 3:0;      // pieces before the point where the bit is read, less 1
+        uint TSEG2 at 6:4;      // and after it, less 1
+    }
+    uint ERR_WARNING_LIMIT at 0x34;
+    uint RX_ERR_CNT at 0x38;
+    uint TX_ERR_CNT at 0x3C;
+    uint[13] DATA at 0x40;      // off the bus: the filter. On it: written, the frame to go; read, the oldest arrived
+    uint RX_MESSAGE_CNT at 0x74;
+    uint CLOCK_DIVIDER at 0x7C; // bit 8: no clock on a pin
+}
+
+static uint canHz;
+static bool canAlone;
+
+static bool CanFits(uint clock, uint hz, uint pieces, uint most, bool even)
+    requires 0 < hz && hz <= BusHz
+    requires 8 <= pieces && pieces <= 25
+{
+    uint by = clock / (hz * pieces);
+    if (by == 0 || by > most || by * hz * pieces != clock) return false;
+    return !even || (by & 1) == 0;
+}
+
+// How many pieces to make a bit of: 20 if the clock allows, or the nearest
+// that divides exactly; 20 and a rounded divider if none does.
+static uint CanPieces(uint clock, uint hz, uint most, bool even)
+    requires 0 < hz && hz <= BusHz
+{
+    if (CanFits(clock, hz, 20, most, even)) return 20;
+    for (uint pieces = 16; pieces >= 8; pieces--) {
+        if (CanFits(clock, hz, pieces, most, even)) return pieces;
+    }
+    for (uint pieces = 21; pieces <= 25; pieces++) {
+        if (CanFits(clock, hz, pieces, most, even)) return pieces;
+    }
+    return 20;
+}
+
+// Turns the device on, with its two pins, and sets its speed, in bits a
+// second: 125,000, 250,000, 500,000 and 1,000,000 are the usual ones. It
+// is off the bus until CanStart. The bit is read at four fifths of its
+// length.
+static void CanOn(int says, int hears, uint hz)
+    requires 0 <= says && says < Pins
+    requires 0 <= hears && hears < Pins
+    requires 0 < hz && hz <= BusHz
+{
+    atomic {
+        SYSTEM.PERIP_CLK_EN0 = SYSTEM.PERIP_CLK_EN0 | 1 << 19;
+        SYSTEM.PERIP_RST_EN0 = SYSTEM.PERIP_RST_EN0 | 1 << 19;
+        SYSTEM.PERIP_RST_EN0 = SYSTEM.PERIP_RST_EN0 & ~((uint)1 << 19);
+    }
+    TWAI.MODE.RM = true;
+    while (!TWAI.MODE.RM) { }
+    TWAI.MODE.Write(RM: true, LOM: true, AFM: true);
+    for (int i = 0; i < 4; i++) {
+        TWAI.DATA[i] = 0;                   // the filter: every id
+        TWAI.DATA[4 + i] = 0xFF;
+    }
+    TWAI.TX_ERR_CNT = 0;
+    TWAI.RX_ERR_CNT = 0;
+    TWAI.ERR_WARNING_LIMIT = 96;
+    TWAI.INT_ENA = 0;
+    uint seen = TWAI.INT_RAW;
+    TWAI.CLOCK_DIVIDER = 1 << 8;
+
+    uint pieces = CanPieces(BusHz, hz, 16384, true);
+    uint by = (BusHz + hz * pieces) / (hz * pieces * 2) * 2;
+    if (by < 2) by = 2;
+    if (by > 16384) by = 16384;
+    uint after = (pieces + 2) / 5;
+    TWAI.BUS_TIMING_0.Write(BRP: by / 2 - 1, SJW: (after > 4 ? 4 : after) - 1);
+    TWAI.BUS_TIMING_1.Write(TSEG1: pieces - 1 - after - 1, TSEG2: after - 1);
+    canHz = BusHz / (by * pieces);
+
+    PinDrivenBy(says, 116);
+    PinFeeds(hears, 116);
+    PinPull(hears, Pull.Up);
+}
+
+// The speed CanOn really made.
+static uint CanHz() {
+    return canHz;
+}
+
+// Joins the bus. Alone, a frame needs no other device to say it arrived,
+// and the device hears what it sends itself.
+static void CanStart(bool alone) {
+    TWAI.MODE.RM = true;
+    while (!TWAI.MODE.RM) { }
+    canAlone = alone;
+    TWAI.MODE.Write(RM: true, STM: alone, AFM: true);
+    TWAI.TX_ERR_CNT = 0;
+    TWAI.RX_ERR_CNT = 0;
+    uint seen = TWAI.INT_RAW;
+    TWAI.MODE.Write(STM: alone, AFM: true);
+}
+
+// Leaves the bus; a frame not yet sent is dropped.
+static void CanStop() {
+    TWAI.MODE.RM = true;
+    while (!TWAI.MODE.RM) { }
+}
+
+// Gives a frame to be sent: count bytes of data (0 to 8) under an id of 11
+// bits, or of 29 with CanLong added. False if the one before has not gone
+// yet. It goes when the bus is free.
+static bool CanSend(uint id, in byte[] data, int count)
+    requires 0 <= count && count <= 8 && count <= data.Length
+{
+    if (!TWAI.STATUS.TBS) return false;
+    int at = 3;
+    if ((id & CanLong) != 0) {
+        TWAI.DATA[0] = 0x80 | (uint)count;
+        uint bits = (id & 0x1FFFFFFF) << 3;
+        TWAI.DATA[1] = bits >> 24;
+        TWAI.DATA[2] = bits >> 16 & 0xFF;
+        TWAI.DATA[3] = bits >> 8 & 0xFF;
+        TWAI.DATA[4] = bits & 0xFF;
+        at = 5;
+    } else {
+        TWAI.DATA[0] = (uint)count;
+        uint bits = (id & 0x7FF) << 5;
+        TWAI.DATA[1] = bits >> 8;
+        TWAI.DATA[2] = bits & 0xFF;
+    }
+    for (int i = 0; i < count; i++) TWAI.DATA[at + i] = data[i];
+    TWAI.CMD = canAlone ? (uint)16 : 1;
+    return true;
+}
+
+// Whether what was given to CanSend has gone out.
+static bool CanSent() {
+    return TWAI.STATUS.TBS;
+}
+
+// Whether a frame that arrived waits for CanTake.
+static bool CanHeard() {
+    return TWAI.RX_MESSAGE_CNT != 0;
+}
+
+// The oldest frame that arrived: its id (with CanLong if it has 29 bits),
+// its data into the array, and how many bytes it has. -1 if none waits.
+static int CanTake(out uint id, ref byte[] data) {
+    uint seen = TWAI.INT_RAW;
+    id = 0;
+    // A frame that is not whole, because the room ran out in the middle of
+    // it, is let go.
+    while (TWAI.RX_MESSAGE_CNT != 0 && TWAI.STATUS.MS) TWAI.CMD = 4;
+    if (TWAI.RX_MESSAGE_CNT == 0) return -1;
+    uint info = TWAI.DATA[0];
+    int at = 3;
+    if ((info & 0x80) != 0) {
+        id = (TWAI.DATA[1] << 24 | TWAI.DATA[2] << 16 | TWAI.DATA[3] << 8 | TWAI.DATA[4]) >> 3 | CanLong;
+        at = 5;
+    } else {
+        id = (TWAI.DATA[1] << 8 | TWAI.DATA[2]) >> 5;
+    }
+    int count = (int)(info & 15);
+    if (count > 8) count = 8;
+    if ((info & 0x40) != 0) count = 0;      // a frame that only asks for another has no data
+    for (int i = 0; i < count && i < data.Length; i++) data[i] = (byte)TWAI.DATA[at + i];
+    TWAI.CMD = 4;
+    return count;
+}
+
+// Whether a frame was lost since this was last asked, because there was
+// no room.
+static bool CanOverran() {
+    if (!TWAI.STATUS.DOS) return false;
+    TWAI.CMD = 8;
+    return true;
+}
+
+// Whether the device took itself off the bus, after too many errors.
+// CanStart puts it back.
+static bool CanBusOff() {
+    return TWAI.STATUS.BS;
+}
+
+// From now on a frame that arrives runs the function marked
+// [Interrupt(IrqCan)], which takes frames with CanTake until none waits.
+static void CanAlert() {
+    InterruptRoute(SourceCan, IrqCan);
+    uint seen = TWAI.INT_RAW;
+    TWAI.INT_ENA = 1;
+    InterruptOn(IrqCan);
+}

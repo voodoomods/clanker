@@ -1,0 +1,38 @@
+// Blink: the board's own LED, red, green, blue and off, half a second
+// each. The ESP32-S3-DevKitC-1's LED is a colour LED of the kind LED
+// strips are made of, so "blink" means changing colour.
+//
+//     clanker build examples/mcu/esp32-s3/rgb-blink.clank --chip esp32s3 --elf rgb-blink.elf
+//
+// The LED is on GPIO 38 on board revision 1.1 and GPIO 48 on 1.0 (the
+// revision is printed on the board, under the module). If it stays dark,
+// change Led.
+//
+// The LED takes its colour as 24 bits sent down one wire, which the chip's
+// RMT device sends while the processor waits. StripOn gives the RMT's
+// channel 0 the pin; StripSet puts a colour in an array, three bytes to a
+// LED, in the order the LED wants; StripShow sends the array. Full
+// brightness (255) is too bright to look at: 32 is plenty.
+
+const int Led = 38;
+
+static byte[3] colours;             // one LED: three bytes
+
+static void Show(byte red, byte green, byte blue) {
+    StripSet(ref colours, 0, red, green, blue);
+    StripShow(colours);
+}
+
+void Main() {
+    StripOn(0, Led);
+    while (true) {
+        Show(32, 0, 0);
+        DelayMs(500);
+        Show(0, 32, 0);
+        DelayMs(500);
+        Show(0, 0, 32);
+        DelayMs(500);
+        Show(0, 0, 0);
+        DelayMs(500);
+    }
+}

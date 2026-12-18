@@ -1,0 +1,14 @@
+# Raspberry Pi Pico: the RP2040 with 2 MB of flash and a 12 MHz crystal.
+name = "Raspberry Pi Pico"
+usb = ["2e8a:0003"]
+tried = "not tried on one: the chip has run on the CANBed Dual and in picoem's model. The pins are the Pico SDK's (boards/pico.h)."
+
+[pins]
+Led = 25
+Tx = 0              # UART 0, the console
+Rx = 1
+Sda = 4
+Scl = 5
+
+[flags]
+LedLitLow = false

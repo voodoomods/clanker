@@ -1,0 +1,140 @@
+// Erasing and writing the STM32H7's own flash, for what a program keeps
+// there (settings.clank). The chip's 2 MB are two banks of eight sectors of
+// 128 KB; the firmware is in the first bank, and these routines touch only
+// the second, so the program and its interrupt handlers go on running
+// while a sector is erased, which takes about a second.
+//
+// Flash is written 32 bytes at a time, each with a check of its own that
+// the chip adds; an erase is of a whole sector.
+
+namespace Chip;
+
+// Two areas for the settings: the second bank's last two sectors.
+const uint SettingsFlash = 0x001C0000;
+const uint SettingsArea = 131072;
+
+// One bank's registers.
+registers FlashBank {
+    uint KEYR at 0x04;          // the two keys that unlock CR
+    uint CR at 0x0C {
+        bool LOCK at 0;
+        bool PG at 1;           // words stored to flash are written to it
+        bool SER at 2;          // erase a sector
+        uint PSIZE at 5:4;      // how much is written at once: 2 is 32 bits
+        bool START at 7;
+        uint SNB at 10:8;       // which sector
+    }
+    uint SR at 0x10 {
+        bool QW at 2;           // an erase or a write is waiting or going on
+        bool EOP at 16;         // one ended
+        bool DBECCERR at 26;    // a piece of flash read failed its check
+    }
+    uint CCR at 0x14;           // a 1 clears that bit of SR
+}
+FlashBank FLASH2 at 0x52002100;
+
+// The flash as the processor reads it.
+const int FlashWords = 524288;
+registers FLASH_WORDS at 0x08000000 {
+    uint[FlashWords] WORD at 0x000;
+}
+
+const uint FlashErrors = 0x17EE0000;    // every bit of SR that says something went wrong
+
+static bool FlashUnlock() {
+    if (FLASH2.CR.LOCK) {
+        FLASH2.KEYR = 0x45670123;
+        FLASH2.KEYR = 0xCDEF89AB;
+    }
+    return !FLASH2.CR.LOCK;
+}
+
+// Waits for the bank. False if what it did went wrong.
+static bool FlashEnds() {
+    while (FLASH2.SR.QW) { }
+    uint errors = FLASH2.SR & FlashErrors;
+    if (errors != 0) {
+        FLASH2.CCR = errors;
+        return false;
+    }
+    if (FLASH2.SR.EOP) FLASH2.CCR = 1 << 16;
+    return true;
+}
+
+// Erases bytes of flash from the offset at: whole sectors of 128 KB, in
+// the second bank only (an offset of 1 MB or more).
+static bool FlashErase(uint at, uint bytes) {
+    if (at < 0x00100000 || at + bytes > 0x00200000 || (at & 0x1FFFF) != 0) return false;
+    if (!FlashUnlock()) return false;
+    bool ok = true;
+    bool clear = FlashEnds();
+    uint last = (at + bytes - 1 - 0x00100000) >> 17;
+    for (uint sector = (at - 0x00100000) >> 17; sector <= last; sector++) {
+        FLASH2.CR.Update(SER: true, PSIZE: 2, SNB: sector, START: true);
+        if (!FlashEnds()) ok = false;
+        FLASH2.CR.Update(SER: false, SNB: 0);
+    }
+    FLASH2.CR.LOCK = true;
+    CacheForget(0x08000000 + at, bytes);
+    return ok;
+}
+
+// Writes words to flash at the offset at: whole pieces of 32 bytes, which
+// were erased, in the second bank only.
+static bool FlashProgram(uint at, in uint[] words) {
+    uint bytes = (uint)words.Length * 4;
+    if (at < 0x00100000 || at + bytes > 0x00200000 || (at & 31) != 0 || (bytes & 31) != 0) return false;
+    if (!FlashUnlock()) return false;
+    bool ok = true;
+    bool clear = FlashEnds();
+    FLASH2.CR.PG = true;
+    for (int i = 0; i < words.Length; i += 8) {
+        Isb();
+        Dsb();
+        for (int k = 0; k < 8; k++) FLASH_WORDS.WORD[(int)(at >> 2) + i + k] = words[i + k];
+        Isb();
+        Dsb();
+        if (!FlashEnds()) ok = false;
+    }
+    FLASH2.CR.PG = false;
+    FLASH2.CR.LOCK = true;
+    CacheForget(0x08000000 + at, bytes);
+    return ok;
+}
+
+// Reads words of flash from the offset at, in the second bank.
+//
+// A piece of flash whose writing the power cut short can fail the check
+// the chip keeps with it, and the processor then refuses the read: a fault
+// that would stop the program, at every start from then on. So the read is
+// made with that fault passed over, and if the chip says a piece failed
+// its check the words are all 0: neither a record nor erased.
+//
+// The place is compared once, before the loop, and the compiler proves
+// every word's index from that. Words asked for past the end of the flash
+// come back as 0s too.
+static void FlashRead(uint at, ref uint[] into) {
+    int first = (int)(at >> 2);
+    int count = into.Length;
+    if (first < 0 || first > FlashWords || first + count > FlashWords) {
+        for (int i = 0; i < count; i++) into[i] = 0;
+        return;
+    }
+    FLASH2.CCR = 1 << 26;
+    FaultsOff();
+    bool passed = SCB.CCR.BFHFNMIGN;
+    SCB.CCR.BFHFNMIGN = true;
+    for (int i = 0; i < count; i++) into[i] = FLASH_WORDS.WORD[first + i];
+    Dsb();
+    Isb();
+    SCB.CCR.BFHFNMIGN = passed;
+    bool failed = FLASH2.SR.DBECCERR;
+    if (failed) {
+        FLASH2.CCR = 1 << 26;
+        SCB.CFSR = 0x0000FF00;      // the bus fault's own notes
+    }
+    FaultsOn();
+    if (failed) {
+        for (int i = 0; i < into.Length; i++) into[i] = 0;
+    }
+}

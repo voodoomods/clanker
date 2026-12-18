@@ -1,0 +1,79 @@
+// The ESP32-S3's AES unit, one block at a time: a key goes into its
+// registers, then each block is written, started and read back, in a
+// fixed time whatever the key and the block (219 cycles a block on the
+// board, writes and reads included). The registers and the order are
+// ESP-IDF's (soc/hwcrypto_reg.h, hal/aes_ll.h, aes_hal.c). The unit keeps
+// one key: a program that uses it from more than one task, or from a
+// handler, has to give it to one at a time.
+//
+//     Chip.AesOn();
+//     Chip.AesKey(key, 0);                    // 16 bytes
+//     Chip.AesBlock(input, at, ref output);   // input[at .. at + 16] encrypted
+
+namespace Chip;
+
+registers AES at 0x6003A000 {
+    uint[8] KEY at 0x00;
+    uint[4] TEXT_IN at 0x20;
+    uint[4] TEXT_OUT at 0x30;
+    uint MODE at 0x40;              // 0 encrypt with a 128-bit key; 4 decrypt
+    uint TRIGGER at 0x48;
+    uint STATE at 0x4C;             // 0 idle, 1 busy
+    uint DMA_ENABLE at 0x90;        // 0: one block at a time, by the registers
+}
+
+// The unit's clock on and its reset let go.
+static void AesOn() {
+    atomic {
+        SYSTEM.PERIP_CLK_EN1.CRYPTO_AES_CLK_EN = true;
+        SYSTEM.PERIP_RST_EN1.CRYPTO_AES_RST = true;
+        SYSTEM.PERIP_RST_EN1.CRYPTO_AES_RST = false;
+        SYSTEM.PERIP_RST_EN1.CRYPTO_DS_RST = false;
+    }
+    AES.DMA_ENABLE = 0;
+}
+
+static uint AesLe32(in byte[] b, int at)
+    requires 0 <= at && at <= b.Length - 4
+{
+    return (uint)b[at] | ((uint)b[at + 1] << 8) | ((uint)b[at + 2] << 16) | ((uint)b[at + 3] << 24);
+}
+
+// AES-128's key, key[at .. at + 16], into the unit, to encrypt with.
+static void AesKey(in byte[] key, int at)
+    requires 0 <= at && at <= key.Length - 16
+{
+    AES.MODE = 0;
+    AES.KEY[0] = AesLe32(key, at);
+    AES.KEY[1] = AesLe32(key, at + 4);
+    AES.KEY[2] = AesLe32(key, at + 8);
+    AES.KEY[3] = AesLe32(key, at + 12);
+}
+
+// The same, from the key's four words (as AesLe32 reads them).
+static void AesKeyWords(in uint[4] key) {
+    AES.MODE = 0;
+    AES.KEY[0] = key[0];
+    AES.KEY[1] = key[1];
+    AES.KEY[2] = key[2];
+    AES.KEY[3] = key[3];
+}
+
+// input[at .. at + 16] encrypted under the key the unit has, into output.
+static void AesBlock(in byte[] input, int at, ref byte[16] output)
+    requires 0 <= at && at <= input.Length - 16
+{
+    AES.TEXT_IN[0] = AesLe32(input, at);
+    AES.TEXT_IN[1] = AesLe32(input, at + 4);
+    AES.TEXT_IN[2] = AesLe32(input, at + 8);
+    AES.TEXT_IN[3] = AesLe32(input, at + 12);
+    AES.TRIGGER = 1;
+    while (AES.STATE != 0) {}
+    for (int i = 0; i < 4; i++) {
+        uint w = AES.TEXT_OUT[i];
+        output[4 * i] = (byte)w;
+        output[4 * i + 1] = (byte)(w >> 8);
+        output[4 * i + 2] = (byte)(w >> 16);
+        output[4 * i + 3] = (byte)(w >> 24);
+    }
+}

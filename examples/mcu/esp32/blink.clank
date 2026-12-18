@@ -1,0 +1,32 @@
+// Blink: the board's LED, on for half a second and off for half a second,
+// and a count on the console.
+//
+//     clanker build examples/mcu/esp32/blink.clank --board freenove-esp32-wrover --elf blink.elf
+//     clanker build examples/mcu/esp32/blink.clank --board nodemcu-32s --elf blink.elf
+//
+// `Led` is the board's name for its blue LED, GPIO 2 on both boards, and
+// `LedLitLow` says whether it lights when the pin is low. On these two it
+// lights when the pin is high, but a board whose LED goes to the supply
+// (the XIAO ESP32-S3's) lights it low: Light asks the flag, so the same
+// lines are right on either kind. The board file gives both names
+// (clanker/lib/chips/esp32/boards/), so the program has no pin number in
+// it.
+//
+// PinOut makes the pin an output, and it starts low. DelayMs waits by
+// reading the chip's microsecond timer, so nothing else runs meanwhile;
+// the alarm example does the same blink with an interrupt.
+
+static void Light(bool on) {
+    PinSet(Led, on != LedLitLow);
+}
+
+void Main() {
+    PinOut(Led);
+    for (uint n = 1; ; n++) {
+        Light(true);
+        Print($"blink {n}\n");
+        DelayMs(500);
+        Light(false);
+        DelayMs(500);
+    }
+}

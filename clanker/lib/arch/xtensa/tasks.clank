@@ -1,0 +1,61 @@
+// What clanker/lib/core/tasks.clank needs from an Xtensa chip (the ESP32,
+// the ESP32-S3): the software
+// interrupt that asks for a change of tasks let through, and a timer for
+// the tasks that sleep. The timer is the processor's cycle counter
+// reaching Ccompare0, so a program with tasks can't have a handler of its
+// own for IrqTimer0 or IrqSoftware0: the compiler says so.
+//
+// Handlers run on the stack of whichever task they interrupt: every
+// task's stack has to hold the deepest of them.
+
+namespace Tasks;
+
+using Chip;
+
+// Tasks are changed at the end of a level-1 exception;
+// SwitchAsk makes one with this line.
+static void Setup() {
+    InterruptOn(IrqSoftware0);
+}
+
+// What runs when no task can.
+static void Idle() {
+    Wait();
+}
+
+// Under a task's stored registers there are four more words (the ones a
+// return loads), and the known word is the one below them at the least.
+const uint StoredUnder = 20;
+
+const int CyclesAMicro = (int)(ClockHz / 1000000);
+const int LongestShot = 0x7FFFFFFF / CyclesAMicro;
+
+// OnTime runs in so many microseconds, or sooner: TimeCame looks at the
+// time itself and asks again. None or less: at once.
+//
+// The interrupt comes when the cycle counter gets to the number written,
+// and not if it was past it already when the write was done: then it
+// would come when the counter had gone all the way round, 18 seconds
+// later. So this looks after the write, and asks for a later moment until
+// the one asked for is still ahead.
+static void TimerIn(int us) {
+    if (us > LongestShot) us = LongestShot;
+    uint cycles = us <= 0 ? 64 : (uint)us * (uint)CyclesAMicro;
+    InterruptOn(IrqTimer0);
+    while (true) {
+        uint at = ReadCcount() + cycles;
+        WriteCcompare0(at);
+        if ((int)(at - ReadCcount()) > 0) return;
+        cycles = cycles * 2;
+    }
+}
+
+static void TimerOff() {
+    InterruptOff(IrqTimer0);
+}
+
+[Interrupt(IrqTimer0)]
+void OnTime() {
+    InterruptOff(IrqTimer0);    // it came once; TimerIn's write of Ccompare0 takes the request back
+    TimeCame();
+}

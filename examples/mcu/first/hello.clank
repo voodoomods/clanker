@@ -1,0 +1,30 @@
+// The smallest firmware: it says hello on the console and counts.
+//
+//     clanker build examples/mcu/first/hello.clank --chip stm32h7 --elf hello.elf
+//     clanker build examples/mcu/first/hello.clank --chip rp2350 --elf hello.elf
+//     clanker build examples/mcu/first/hello.clank --chip esp32s3 --elf hello.elf
+//
+// Nothing else is linked in: the chip's startup code, clock and console are
+// clanker's own (clanker/chips/, clanker/firmware.py).
+
+void Main() {
+    Print("hello from clanker\n");
+    if (ClockOk()) {
+        Print("clock: ");
+        PrintLong(ClockHz / 1000000);
+        Print(" MHz\n");
+    } else {
+        Print("clock: not set\n");
+    }
+    uint start = Ticks();
+    long sum = 0;
+    for (int i = 1; i <= 1000; i++) sum += i * i;
+    uint cycles = Ticks() - start;
+    Print("the squares of 1 to 1000 add up to ");
+    PrintLong(sum);
+    Print("\nthat took ");
+    PrintLong(cycles);
+    Print(" cycles\n");
+    PrintLong(-9223372036854775807 - 1);
+    Print("\n@done\n");
+}

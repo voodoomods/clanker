@@ -1,0 +1,166 @@
+// The RP2350's DMA: its sixteen channels move bytes by themselves, between
+// two places in memory or between memory and a device, while the program
+// does something else.
+//
+// A channel is 0 to 15; a program gives each to one use at a time. The
+// registers, their bits, the request numbers and the order are the Pico
+// SDK's (hardware/regs/dma.h, dreq.h, hardware_dma/include/hardware/dma.h).
+
+namespace Chip;
+
+const int DmaChannels = 16;
+const uint DmaMost = 0x0FFFFFFF;
+
+const int IrqDma = 10;              // the interrupt DmaTell asks for, of every channel
+
+registers DmaChannel {
+    uint READ_ADDR at 0x00;
+    uint WRITE_ADDR at 0x04;
+    uint TRANS_COUNT at 0x08;
+    uint CTRL at 0x0C {         // a write here also starts it
+        bool BUSY at 26;        // moving
+        bool AHB_ERROR at 31;   // it stopped on an address it could not read or write
+    }
+    uint AL1_CTRL at 0x10;      // the same register, where a write starts nothing
+    uint LAST at 0x3C;
+}
+
+registers DMA at 0x50000000 {
+    DmaChannel[16] CH at 0x000;
+    uint INTR at 0x400;         // which channels have ended; written 1, taken back
+    uint INTE0 at 0x404;        // which channels ask for the interrupt at their end
+    uint INTS0 at 0x40C;        // which have asked; written 1, taken back
+    uint MULTI_CHAN_TRIGGER at 0x450;   // written 1, a channel starts
+}
+
+// Startup already took the DMA out of reset, with every other device.
+static void DmaOn() { }
+
+// Sets a channel up and starts nothing: request is who paces it (63:
+// nobody, as fast as it goes), and each address moves on or stays. size is
+// 0 for a byte at a time, 2 for four, and count is in those.
+static void DmaSet(int channel, uint request, uint from, bool fromMoves, uint to, bool toMoves, uint count,
+                   uint size)
+    requires 0 <= channel && channel < DmaChannels
+{
+    DMA.CH[channel].READ_ADDR = from;
+    DMA.CH[channel].WRITE_ADDR = to;
+    DMA.CH[channel].TRANS_COUNT = count;
+    // On, chained to itself (to no other), its two error flags taken back.
+    DMA.CH[channel].AL1_CTRL = 1 | (size << 2) | (fromMoves ? (uint)0x10 : 0) | (toMoves ? (uint)0x40 : 0)
+                               | ((uint)channel << 13) | (request << 17) | 0x60000000;
+}
+
+// Starts moving count bytes from one address to another, and returns
+// while they move: four at a time where both addresses and the count are
+// multiples of 4, which is four times as fast.
+static void DmaMove(int channel, uint from, uint to, uint count)
+    requires 0 <= channel && channel < DmaChannels
+{
+    if (count == 0) return;
+    DeviceMemory();
+    if (((from | to | count) & 3) == 0) DmaSet(channel, 63, from, true, to, true, count / 4, 2);
+    else DmaSet(channel, 63, from, true, to, true, count, 0);
+    DMA.MULTI_CHAN_TRIGGER = (uint)1 << channel;
+}
+
+// Starts copying the first array into the second, as many bytes as the
+// shorter has, and returns while they move.
+static void DmaCopyStart(int channel, in byte[] from, ref byte[] to)
+    requires 0 <= channel && channel < DmaChannels
+{
+    uint n = (uint)(from.Length < to.Length ? from.Length : to.Length);
+    DmaMove(channel, from.Address, to.Address, n);
+}
+
+// Whether a channel is still moving. What it filled is read after this
+// said no.
+static bool DmaBusy(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    DeviceMemory();
+    return DMA.CH[channel].CTRL.BUSY;
+}
+
+// Whether the channel's last move stopped on an error.
+static bool DmaWrong(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    return DMA.CH[channel].CTRL.AHB_ERROR;
+}
+
+// Copies the first array into the second, as many bytes as the shorter
+// has, and waits for the last. False if the chip reported an error.
+static bool DmaCopy(int channel, in byte[] from, ref byte[] to)
+    requires 0 <= channel && channel < DmaChannels
+{
+    DmaCopyStart(channel, from, ref to);
+    while (DmaBusy(channel)) { }
+    return !DmaWrong(channel);
+}
+
+// The DMA's interrupt (IrqDma) at the end of each of the channel's moves,
+// or not. Its handler calls DmaTold.
+static void DmaTell(int channel, bool on)
+    requires 0 <= channel && channel < DmaChannels
+{
+    if (on) DMA.INTR = (uint)1 << channel;      // an end from before is not one to tell of
+    atomic {
+        if (on) DMA.INTE0 = DMA.INTE0 | ((uint)1 << channel);
+        else DMA.INTE0 = DMA.INTE0 & ~((uint)1 << channel);
+    }
+    if (on) InterruptOn(IrqDma);
+}
+
+static void DmaTold(int channel)
+    requires 0 <= channel && channel < DmaChannels
+{
+    DMA.INTS0 = (uint)1 << channel;
+}
+
+static uint SpiRequest(Spi s) {
+    return s == SPI0 ? (uint)24 : 26;
+}
+
+// Starts sending the first array while the second fills with what comes
+// in, as many bytes as the shorter has, each through a channel of its
+// own, and returns while they move. SpiDmaEnd follows when SpiDmaBusy
+// says no.
+static void SpiDmaStart(Spi s, int sendChannel, int takeChannel, in byte[] send, ref byte[] take)
+    requires 0 <= sendChannel && sendChannel < DmaChannels
+    requires 0 <= takeChannel && takeChannel < DmaChannels
+{
+    uint n = (uint)(send.Length < take.Length ? send.Length : take.Length);
+    if (n == 0) return;
+    DeviceMemory();
+    s.DMACR = 3;
+    DmaSet(takeChannel, SpiRequest(s) + 1, s.DR.Address, false, take.Address, true, n, 0);
+    DmaSet(sendChannel, SpiRequest(s), send.Address, true, s.DR.Address, false, n, 0);
+    DMA.MULTI_CHAN_TRIGGER = ((uint)1 << takeChannel) | ((uint)1 << sendChannel);
+}
+
+static bool SpiDmaBusy(Spi s, int sendChannel, int takeChannel)
+    requires 0 <= sendChannel && sendChannel < DmaChannels
+    requires 0 <= takeChannel && takeChannel < DmaChannels
+{
+    DeviceMemory();
+    return DMA.CH[takeChannel].CTRL.BUSY || DMA.CH[sendChannel].CTRL.BUSY;
+}
+
+// Gives the SPI back to SpiByte and the others.
+static void SpiDmaEnd(Spi s, int sendChannel, int takeChannel) {
+    s.DMACR = 0;
+}
+
+// Sends the first array while filling the second with what comes in,
+// through two channels, and waits for the last byte. False if the chip
+// reported an error.
+static bool SpiSwapDma(Spi s, int sendChannel, int takeChannel, in byte[] send, ref byte[] take)
+    requires 0 <= sendChannel && sendChannel < DmaChannels
+    requires 0 <= takeChannel && takeChannel < DmaChannels
+{
+    SpiDmaStart(s, sendChannel, takeChannel, send, ref take);
+    while (SpiDmaBusy(s, sendChannel, takeChannel)) { }
+    SpiDmaEnd(s, sendChannel, takeChannel);
+    return !DmaWrong(sendChannel) && !DmaWrong(takeChannel);
+}

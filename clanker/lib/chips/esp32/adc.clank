@@ -1,0 +1,142 @@
+// The ESP32's first converter from a voltage to a number (ADC1), and its
+// temperature sensor.
+//
+// A reading is 12 bits. With the attenuation it starts with, 4,095 is
+// about 3.1 volts. The inputs are pins 32 to 39 (input 4 is GPIO 32, 5
+// is 33, 6 and 7 are 34 and 35, 0 to 3 are 36 to 39); the converter is
+// run by the program through the low-power part's registers (SENS), as
+// ESP-IDF's one-shot driver does, not by its digital controller. Nothing
+// corrects a reading into millivolts: two chips differ by some percent.
+// The registers, their bits and the order of the steps are ESP-IDF 6.1's
+// (soc/sens_reg.h, sens_struct.h, hal/adc_ll.h, hal/sar_ctrl_ll.h,
+// adc_oneshot_hal.c, gpio.c's gpio_config_as_analog).
+
+namespace Chip;
+
+const int AdcBits = 12;
+
+registers SENS at 0x3FF48800 {
+    uint SAR_READ_CTRL at 0x00 {
+        uint SAR1_CLK_DIV at 7:0;
+        uint SAR1_SAMPLE_BIT at 17:16;  // 3: 12 bits
+        bool SAR1_DIG_FORCE at 27;      // the digital controller has the converter
+        bool SAR1_DATA_INV at 28;       // the reading the other way up, which is right way up on this chip
+    }
+    uint SAR_MEAS_WAIT2 at 0x0C {
+        uint FORCE_XPD_AMP at 17:16;    // 2: the amplifier off
+        uint FORCE_XPD_SAR at 19:18;    // 3: powered
+    }
+    uint SAR_MEAS_CTRL at 0x10 {
+        uint AMP_RST_FB_FSM at 7:4;
+        uint AMP_SHORT_REF_FSM at 11:8;
+        uint AMP_SHORT_REF_GND_FSM at 15:12;
+    }
+    uint SAR_START_FORCE at 0x2C {
+        uint SAR1_BIT_WIDTH at 1:0;     // 3: 12 bits
+    }
+    uint SAR_ATTEN1 at 0x34;            // two bits an input: 0 is no attenuation, 3 the most
+    uint SAR_SLAVE_ADDR1 at 0x3C {
+        uint MEAS_STATUS at 29:22;      // not 0: busy
+    }
+    uint SAR_SLAVE_ADDR3 at 0x44 {
+        uint TSENS_OUT at 29:22;
+        bool TSENS_RDY_OUT at 30;
+    }
+    uint SAR_TCTRL at 0x4C {
+        uint TSENS_CLK_DIV at 23:16;
+        bool TSENS_POWER_UP at 24;
+        bool TSENS_POWER_UP_FORCE at 25;        // the program powers it, not the low-power part's sequencer
+        bool TSENS_DUMP_OUT at 26;      // written 1: read the sensor
+    }
+    uint SAR_MEAS_START1 at 0x54 {
+        uint MEAS1_DATA_SAR at 15:0;    // the reading
+        bool MEAS1_DONE_SAR at 16;
+        bool MEAS1_START_SAR at 17;     // written 1: convert
+        bool MEAS1_START_FORCE at 18;   // the program starts conversions
+        uint SAR1_EN_PAD at 30:19;      // one bit an input
+        bool SAR1_EN_PAD_FORCE at 31;   // the program chooses the input
+    }
+    uint SAR_TOUCH_CTRL1 at 0x58 {
+        bool XPD_HALL_FORCE at 26;      // the program powers the hall sensor (off), not the sequencer
+        bool HALL_PHASE_FORCE at 27;
+    }
+}
+
+// The converter's input for each pin; 255: the pin is none of them.
+const byte[40] AdcInputOf = { 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+                              255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+                              4, 5, 6, 7, 0, 1, 2, 3 };
+
+// The converter on, for the program, and every input at the most
+// attenuation. Its amplifier is off and the hall sensor stays off.
+static void AdcOn() {
+    SENS.SAR_MEAS_WAIT2.Update(FORCE_XPD_SAR: 3, FORCE_XPD_AMP: 2);
+    SENS.SAR_MEAS_CTRL.Update(AMP_RST_FB_FSM: 0, AMP_SHORT_REF_FSM: 0, AMP_SHORT_REF_GND_FSM: 0);
+    SENS.SAR_READ_CTRL.Update(SAR1_CLK_DIV: 1, SAR1_SAMPLE_BIT: 3, SAR1_DATA_INV: true, SAR1_DIG_FORCE: false);
+    SENS.SAR_START_FORCE.SAR1_BIT_WIDTH = 3;
+    SENS.SAR_ATTEN1 = 0xFFFF;
+    SENS.SAR_MEAS_START1.Update(MEAS1_START_FORCE: true, SAR1_EN_PAD_FORCE: true);
+    SENS.SAR_TOUCH_CTRL1.Update(XPD_HALL_FORCE: true, HALL_PHASE_FORCE: true);
+}
+
+// The pin (32 to 39) is the converter's input and nothing else: no pull,
+// and nothing read of it or driven on it as a pin.
+static void AdcPin(int pin)
+    requires 0 <= pin && pin < Pins
+    requires AdcInputOf[pin] != 255
+{
+    GPIO.ENABLE1_W1TC = (uint)1 << (pin - 32);
+    PinMux(pin, 2, false, Pull.None);
+}
+
+// How far a pin's voltage is brought down before it is converted, 0 to 3:
+// with 0 a reading of 4,095 is about 1.1 volts, with 3 (as it starts)
+// about 3.1.
+static void AdcRange(int pin, uint attenuation)
+    requires 0 <= pin && pin < Pins
+    requires AdcInputOf[pin] != 255
+    requires attenuation < 4
+{
+    int shift = AdcInputOf[pin] * 2;
+    SENS.SAR_ATTEN1 = SENS.SAR_ATTEN1 & ~((uint)3 << shift) | attenuation << shift;
+}
+
+// One reading of the pin, 0 to 4,095. It waits for the conversion, some
+// tens of microseconds.
+static uint AdcRead(int pin)
+    requires 0 <= pin && pin < Pins
+    requires AdcInputOf[pin] != 255
+{
+    SENS.SAR_MEAS_START1.SAR1_EN_PAD = (uint)1 << AdcInputOf[pin];
+    while (SENS.SAR_SLAVE_ADDR1.MEAS_STATUS != 0) { }
+    SENS.SAR_MEAS_START1.MEAS1_START_SAR = false;
+    SENS.SAR_MEAS_START1.MEAS1_START_SAR = true;
+    while (!SENS.SAR_MEAS_START1.MEAS1_DONE_SAR) { }
+    return SENS.SAR_MEAS_START1.MEAS1_DATA_SAR & 0xFFF;
+}
+
+// The chip's own temperature, in tenths of a degree Celsius: roughly.
+// The sensor has no correction for each chip, and ESP-IDF calls it of
+// poor accuracy and has no driver for it on this chip (ulp.h's TSENS
+// instruction); its reading is taken as degrees Fahrenheit, as Espressif's
+// Arduino core does (temperatureRead). On the board it was 52 degrees
+// with the chip running and nothing else (2026-12-14). Some tens of
+// microseconds, and 100 more the first time.
+static int AdcTemperature() {
+    return ((int)AdcTemperatureRaw() - 32) * 50 / 9;
+}
+
+// The temperature sensor's raw reading, 0 to 255.
+static uint AdcTemperatureRaw() {
+    if (!SENS.SAR_TCTRL.TSENS_POWER_UP) {
+        SENS.SAR_MEAS_WAIT2.FORCE_XPD_SAR = 3;
+        SENS.SAR_TCTRL.Update(TSENS_CLK_DIV: 10, TSENS_POWER_UP: false, TSENS_DUMP_OUT: false);
+        SENS.SAR_TCTRL.Update(TSENS_POWER_UP_FORCE: true, TSENS_POWER_UP: true);
+        Delay(100);             // until it has settled
+    }
+    SENS.SAR_TCTRL.TSENS_DUMP_OUT = true;
+    while (!SENS.SAR_SLAVE_ADDR3.TSENS_RDY_OUT) { }
+    uint raw = SENS.SAR_SLAVE_ADDR3.TSENS_OUT;
+    SENS.SAR_TCTRL.TSENS_DUMP_OUT = false;
+    return raw;
+}

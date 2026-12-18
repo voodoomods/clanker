@@ -1,0 +1,286 @@
+// The ESP32-S3's pins, and where its devices' interrupts go.
+//
+// A pin is its GPIO number, 0 to 48. Not every number is a pin to use: 26
+// to 32 are the flash memory's (and 33 to 37 on boards with eight-line
+// flash or RAM), 19 and 20 are the USB port's until a program takes them,
+// 43 and 44 are the console's, and 0, 3, 45 and 46 are read when the chip
+// starts.
+//
+// Between a pin and a device there are two switches. The first (IO_MUX)
+// gives the pin to the one device wired to it directly, or to the second:
+// a matrix in which any pin can carry almost any device's signal. PinOut
+// and PinIn take the pin through the matrix; PinDrivenBy and PinFeeds hand
+// it to a device there, and PinTo to the device wired to it.
+//
+// The registers and their offsets are ESP-IDF 6.1's (soc/gpio_reg.h,
+// io_mux_reg.h, interrupt_core0_reg.h, interrupts.h).
+
+namespace Chip;
+
+// What holds an input that nothing drives.
+enum Pull : byte { None, Up, Down }
+
+// Which changes of a pin ask for the pins' interrupt.
+enum Edge : byte { None = 0, Rising = 1, Falling = 2, Both = 3 }
+
+// The processor's lines that the library gives to devices: InterruptRoute
+// connects a device to its line.
+const int IrqAlarm = 0;             // the alarm (AlarmIn, AlarmEvery)
+const int IrqPins = 1;              // a watched pin changed (PinWatch)
+const int IrqUart0 = 2;             // bytes arrived at a UART (UartListen)
+const int IrqUart1 = 3;
+const int IrqUart2 = 4;
+
+// Devices' interrupts, as InterruptRoute takes them.
+const int SourcePins = 16;
+const int SourceUart0 = 27;
+const int SourceUart1 = 28;
+const int SourceUart2 = 29;
+const int SourceAlarm = 57;
+
+const int Pins = 49;                // GPIO0 to GPIO48
+const uint Signals = 256;           // the devices' input signals, as PinFeeds takes them
+const int SourceMost = 99;          // the devices' interrupts are 0 to 98
+
+registers GPIO at 0x60004000 {
+    // One bit a pin, pins 32 and up in the registers named 1. W1TS and
+    // W1TC change the pins whose bit is written 1, in one write.
+    uint OUT at 0x04;
+    uint OUT_W1TS at 0x08;
+    uint OUT_W1TC at 0x0C;
+    uint OUT1 at 0x10;
+    uint OUT1_W1TS at 0x14;
+    uint OUT1_W1TC at 0x18;
+    uint ENABLE at 0x20;        // which pins drive
+    uint ENABLE_W1TS at 0x24;
+    uint ENABLE_W1TC at 0x28;
+    uint ENABLE1 at 0x2C;
+    uint ENABLE1_W1TS at 0x30;
+    uint ENABLE1_W1TC at 0x34;
+    uint IN at 0x3C;
+    uint IN1 at 0x40;
+    uint STATUS at 0x44;        // which pins' changes ask for the interrupt
+    uint STATUS_W1TC at 0x4C;
+    uint STATUS1 at 0x50;
+    uint STATUS1_W1TC at 0x58;
+    uint[49] PIN at 0x74 {
+        bool PAD_DRIVER at 2;   // 1 only pulls low
+        uint INT_TYPE at 9:7;   // 1 a rise asks, 2 a fall, 3 both, 4 low, 5 high
+        uint INT_ENA at 17:13;  // 1: it reaches this processor
+    }
+    uint[256] FUNC_IN_SEL_CFG at 0x154 {    // for each signal into a device
+        uint IN_SEL at 5:0;     // the pin it comes from
+        bool IN_INV at 6;
+        bool SEL at 7;          // through the matrix, not the pin wired to the device
+    }
+    uint[49] FUNC_OUT_SEL_CFG at 0x554 {    // for each pin
+        uint OUT_SEL at 8:0;    // the signal that drives it; 256 is OUT
+        bool INV_SEL at 9;
+        bool OEN_SEL at 10;     // ENABLE says whether it drives, not the device
+    }
+}
+
+registers IO_MUX at 0x60009000 {
+    uint[49] PIN at 0x04 {
+        bool FUN_WPD at 7;      // pulled down
+        bool FUN_WPU at 8;      // pulled up
+        bool FUN_IE at 9;       // input on
+        uint FUN_DRV at 11:10;  // how hard it drives
+        uint MCU_SEL at 14:12;  // 1: the matrix has the pin
+    }
+}
+
+// Which of the processor's lines each device's interrupt asks for.
+registers INTERRUPT_CORE0 at 0x600C2000 {
+    uint[99] MAP at 0x000;
+}
+
+// The device's interrupt arrives on that line of the processor from now
+// on. A line is one of those that are level 1 and held for as long as the
+// device asks: 0 to 5, 8, 9, 12, 13, 17, 18.
+static void InterruptRoute(int source, int line)
+    requires 0 <= source && source < SourceMost
+    requires 0 <= line && line < IrqMost
+{
+    INTERRUPT_CORE0.MAP[source] = (uint)line;
+}
+
+static void PinThroughMatrix(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    atomic {
+        IO_MUX.PIN[pin].Update(MCU_SEL: 1, FUN_IE: true);
+    }
+}
+
+// The pin drives what PinHigh, PinLow, PinSet and PinToggle say: low until
+// one of them says otherwise.
+static void PinOut(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    PinThroughMatrix(pin);
+    GPIO.FUNC_OUT_SEL_CFG[pin].Write(OUT_SEL: 256, OEN_SEL: true);
+    if (pin < 32) GPIO.ENABLE_W1TS = (uint)1 << pin;
+    else GPIO.ENABLE1_W1TS = (uint)1 << (pin - 32);
+}
+
+// The pin is read, and held up or down if nothing drives it.
+static void PinIn(int pin, Pull pull)
+    requires 0 <= pin && pin < Pins
+{
+    if (pin < 32) GPIO.ENABLE_W1TC = (uint)1 << pin;
+    else GPIO.ENABLE1_W1TC = (uint)1 << (pin - 32);
+    GPIO.FUNC_OUT_SEL_CFG[pin].Write(OUT_SEL: 256, OEN_SEL: true);
+    atomic {
+        IO_MUX.PIN[pin].Update(MCU_SEL: 1, FUN_IE: true, FUN_WPU: pull == Pull.Up, FUN_WPD: pull == Pull.Down);
+    }
+}
+
+// The pull alone, whatever the pin is: an input, or a device's.
+static void PinPull(int pin, Pull pull)
+    requires 0 <= pin && pin < Pins
+{
+    atomic {
+        IO_MUX.PIN[pin].Update(FUN_WPU: pull == Pull.Up, FUN_WPD: pull == Pull.Down);
+    }
+}
+
+// The pin only pulls low: its high is let go, for a pull or another chip
+// to raise (or not: several chips can share such a wire).
+static void PinOpenDrain(int pin, bool on)
+    requires 0 <= pin && pin < Pins
+{
+    atomic {
+        GPIO.PIN[pin].PAD_DRIVER = on;
+    }
+}
+
+// The pin belongs to the device wired to it: which is a number from 0 to
+// 4 that the chip's data sheet gives for each pin.
+static void PinTo(int pin, uint function)
+    requires 0 <= pin && pin < Pins
+{
+    atomic {
+        IO_MUX.PIN[pin].Update(MCU_SEL: function, FUN_IE: true);
+    }
+}
+
+// A device's signal drives the pin, and the device says when: the signal
+// is a number from the chip's manual ("GPIO matrix").
+static void PinDrivenBy(int pin, uint signal)
+    requires 0 <= pin && pin < Pins
+{
+    PinThroughMatrix(pin);
+    GPIO.FUNC_OUT_SEL_CFG[pin].Write(OUT_SEL: signal);
+}
+
+// What the pin reads goes to a device's signal.
+static void PinFeeds(int pin, uint signal)
+    requires 0 <= pin && pin < Pins
+    requires signal < Signals
+{
+    PinThroughMatrix(pin);
+    GPIO.FUNC_IN_SEL_CFG[(int)signal].Write(IN_SEL: (uint)pin, SEL: true);
+}
+
+static void PinHigh(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (pin < 32) GPIO.OUT_W1TS = (uint)1 << pin;
+    else GPIO.OUT1_W1TS = (uint)1 << (pin - 32);
+}
+
+static void PinLow(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (pin < 32) GPIO.OUT_W1TC = (uint)1 << pin;
+    else GPIO.OUT1_W1TC = (uint)1 << (pin - 32);
+}
+
+static void PinSet(int pin, bool high)
+    requires 0 <= pin && pin < Pins
+{
+    if (high) PinHigh(pin);
+    else PinLow(pin);
+}
+
+// The other level. The chip has no register that does it: this reads what
+// the pin drives and writes the opposite, each write changing this pin
+// alone.
+static void PinToggle(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    uint drives = pin < 32 ? GPIO.OUT : GPIO.OUT1;
+    if ((drives >> (pin & 31) & 1) != 0) PinLow(pin);
+    else PinHigh(pin);
+}
+
+// What the pin reads: an output reads what it drives.
+static bool PinRead(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    uint all = pin < 32 ? GPIO.IN : GPIO.IN1;
+    return (all >> (pin & 31) & 1) != 0;
+}
+
+// From now on those changes of the pin ask for the interrupt IrqPins,
+// which all the pins share. The handler calls PinChanged for each pin it
+// watches.
+static void PinWatch(int pin, Edge edge)
+    requires 0 <= pin && pin < Pins
+    requires edge != Edge.None
+{
+    atomic {
+        GPIO.PIN[pin].Update(INT_TYPE: (uint)edge, INT_ENA: 1);
+        if (pin < 32) GPIO.STATUS_W1TC = (uint)1 << pin;        // a change from before now doesn't count
+        else GPIO.STATUS1_W1TC = (uint)1 << (pin - 32);
+    }
+    InterruptRoute(SourcePins, IrqPins);
+    InterruptOn(IrqPins);
+}
+
+static void PinUnwatch(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    atomic {
+        GPIO.PIN[pin].Update(INT_TYPE: 0, INT_ENA: 0);
+    }
+}
+
+// For the handler: whether this pin's change is what asked. It takes the
+// request back, so the next change asks again.
+static bool PinChanged(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    uint bit = (uint)1 << (pin & 31);
+    if (pin < 32) {
+        if ((GPIO.STATUS & bit) == 0) return false;
+        GPIO.STATUS_W1TC = bit;
+        return true;
+    }
+    if ((GPIO.STATUS1 & bit) == 0) return false;
+    GPIO.STATUS1_W1TC = bit;
+    return true;
+}
+
+// For the handler: which change of this pin asked, Edge.None when none
+// did. Like PinChanged it takes the request back. The chip keeps one
+// request for a pin, not which change made it: a pin watched for one kind
+// of change gives that kind, and a pin watched for both gives the one
+// that fits what the pin reads now. Two changes before the handler ran
+// are one request.
+//
+//     switch (PinEdge(Button)) {
+//         case Edge.Falling: pressed++;
+//         case Edge.Rising: released++;
+//         default:
+//     }
+static Edge PinEdge(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    if (!PinChanged(pin)) return Edge.None;
+    uint kind = GPIO.PIN[pin].INT_TYPE;
+    if (kind == 1) return Edge.Rising;
+    if (kind == 2) return Edge.Falling;
+    return PinRead(pin) ? Edge.Rising : Edge.Falling;
+}

@@ -1,0 +1,130 @@
+// ---- sound on Windows (clanker/lib/cpu/sound/wave.clank) ----
+//
+// winmm.dll's waveOut, with no callback: the program's frames go into 32
+// buffers of at most 2048 frames (clanker/lib/cpu/sound/windows_sound.ll has
+// them and the calls), each given to Windows as it is filled, and Windows
+// marks a buffer when it has played it.
+
+namespace SoundOut;
+
+extern int WaveOpen(int rate);                              // 0, or MMSYSERR's number
+extern int WaveWrite(int slot, in short[] s, int from, int n);     // n numbers of s: 0, or the error's number
+extern int WaveDone(int slot);                              // 1 when the buffer was played
+extern uint WavePosition();                                 // frames played since WaveOpen or WaveReset
+extern void WaveReset();                                    // all buffers back, the position 0
+extern void WaveHold(int on);
+extern void WaveEnd();
+
+const int Slots = 32;
+const int SlotFrames = 2048;
+
+static bool good;
+static int want;                // frames to keep waiting
+static int[32] slotN;           // the frames in each buffer
+static int first;               // the buffer given longest ago
+static int used;                // buffers given and not back
+static int waiting;             // the frames in them
+static uint given;              // frames given since the position was 0
+static int perSecond;
+static uint played;             // the position when Windows was last asked for it (a call of 0.1 ms and more)
+static ulong askedAt;           // when that was, microseconds; 0: not yet
+static bool paused;
+static bool running;            // a buffer was played since the position was 0
+
+static void Start() {
+    first = 0;
+    used = 0;
+    waiting = 0;
+    given = 0;
+    played = 0;
+    askedAt = 0;
+    running = false;
+}
+
+static bool Open(int rate, int keep) {
+    Start();
+    paused = false;
+    perSecond = rate;
+    want = keep;
+    good = WaveOpen(rate) == 0;
+    if (!good) return false;
+    // A device asleep takes up to 0.4 s to wake, and winmm holds the second
+    // write until it has. That wait is had here, on two short silences, so
+    // that no Put has it later.
+    short[256] quiet;
+    Put(quiet, 128);
+    Put(quiet, 128);
+    if (good) Drop();
+    return good;
+}
+
+static void TakeBack() {
+    while (used > 0 && WaveDone(first) != 0) {
+        waiting -= slotN[first];
+        first = (first + 1) % Slots;
+        used--;
+        running = true;
+    }
+}
+
+static int Room() {
+    TakeBack();
+    return used >= Slots ? 0 : Min(want - waiting, (Slots - used) * SlotFrames);
+}
+
+// n frames, at most Room().
+static void Put(in short[] s, int n) {
+    int at = 0;
+    while (at < n && used < Slots) {
+        int k = Min(n - at, SlotFrames);
+        int slot = (first + used) % Slots;
+        if (WaveWrite(slot, s, at * 2, k * 2) != 0) {
+            WaveEnd();              // the device has gone
+            good = false;
+            return;
+        }
+        slotN[slot] = k;
+        used++;
+        waiting += k;
+        given += (uint)k;
+        at += k;
+    }
+}
+
+// Windows is asked ten times a second; in between the clock says how far it
+// is. Not before it has played a buffer: it answers only when the device
+// runs, which may take 0.4 s to wake, and until then nothing was heard.
+static int Ahead() {
+    TakeBack();
+    if (!running) return waiting;
+    ulong now = Uptime();
+    if (askedAt == 0 || now - askedAt > 100000uL) {
+        played = WavePosition();
+        askedAt = Max(now, 1uL);
+    }
+    int left = (int)(given - played);
+    if (!paused && left > 0) left -= (int)((now - askedAt) * (ulong)perSecond / 1000000uL);
+    return Max(0, left);
+}
+
+static void Drop() {
+    WaveReset();
+    Start();
+}
+
+// Until every buffer was played, 2 s at most.
+static void Drain() {
+    for (int i = 0; i < 400; i++) {
+        TakeBack();
+        if (used == 0) return;
+        Delay(5000);
+    }
+}
+
+static void Hold(bool on) {
+    WaveHold(on ? 1 : 0);
+    paused = on;
+    askedAt = 0;
+}
+
+static void End() { WaveEnd(); }

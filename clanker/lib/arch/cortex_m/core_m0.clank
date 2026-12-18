@@ -1,0 +1,122 @@
+// The Cortex-M0+'s own parts, for a chip built around one (the RP2040):
+// its interrupt controller and system tick, and what happens on an
+// exception nothing handles. The larger cores' file is cortex_m/core.clank;
+// this core has one word of interrupt lines, priorities that are written a
+// word at a time, one fault for everything, and no cycle counter.
+//
+// Needs from the chip's library: PriorityBits, IrqMost, and Halt().
+
+namespace Core;
+
+using Chip;
+using Console;
+global using Core;          // a program names what is here without `Core.`
+
+registers SCB at 0xE000ED00 {
+    uint ICSR at 0x04 {
+        uint VECTACTIVE at 8:0; // the exception being handled
+    }
+    uint VTOR at 0x08;          // where the vector table is
+    uint[3] SHPR at 0x18;       // the priorities of the core's own exceptions: SVCall's in the second
+                                // word's top byte, PendSV's and SysTick's in the third's top two
+}
+
+// The interrupt controller. Each line has one bit in each of the first
+// four, and a write of 0 to a bit does nothing.
+registers NVIC at 0xE000E100 {
+    uint ISER at 0x000;         // 1: let the line interrupt
+    uint ICER at 0x080;         // 1: stop it
+    uint ISPR at 0x100;         // 1: make it pending, as if its device had asked
+    uint ICPR at 0x180;         // 1: take a pending one back
+    uint[8] IPR at 0x300;       // each line's priority: a byte a line, in the byte's top bits
+}
+
+// The system tick: a 24-bit count that goes down at the processor's clock
+// and can interrupt each time it reaches zero.
+registers SYST at 0xE000E010 {
+    uint CSR at 0x0 {
+        bool ENABLE at 0;       // it counts
+        bool TICKINT at 1;      // it interrupts
+        bool CLKSOURCE at 2;    // at the processor's clock
+    }
+    uint RVR at 0x4;            // what it starts again from
+    uint CVR at 0x8;            // the count
+}
+
+// The core's own exceptions a program can handle, as [Interrupt(...)] takes
+// them. A chip's interrupt lines count from 0.
+const int IrqSVCall = -5;
+const int IrqPendSV = -2;
+const int IrqSysTick = -1;
+
+// The compiler's own on ARM: one instruction each.
+extern void Dsb();
+extern void DeviceMemory();     // no instruction: a device reads and writes memory by itself from here
+extern void Isb();
+extern void Wait();             // sleeps until an interrupt
+extern void InterruptsOff();    // none is taken until InterruptsOn; they stay pending
+extern void InterruptsOn();
+
+// Lets an interrupt line through to its handler, the function marked
+// [Interrupt(irq)]. A line with no handler ends in Fault.
+static void InterruptOn(int irq)
+    requires 0 <= irq && irq < IrqMost
+{
+    NVIC.ISER = (uint)1 << irq;
+}
+
+static void InterruptOff(int irq)
+    requires 0 <= irq && irq < IrqMost
+{
+    NVIC.ICER = (uint)1 << irq;
+    Dsb();
+    Isb();
+}
+
+// Runs the line's handler as if its device had asked.
+static void InterruptPend(int irq)
+    requires 0 <= irq && irq < IrqMost
+{
+    NVIC.ISPR = (uint)1 << irq;
+}
+
+// 0 is the most urgent level and the one every interrupt starts at; a
+// handler is interrupted only by one of a more urgent level. The chip's
+// file says how many levels there are (PriorityBits). On this core a
+// priority is part of a word, which is read, changed and written with
+// interrupts off.
+static void InterruptPriority(int irq, int level)
+    requires irq == IrqSVCall || (IrqPendSV <= irq && irq < IrqMost)
+    requires 0 <= level && level < 1 << PriorityBits
+{
+    int at = irq >= 0 ? irq : irq + 12;             // which byte: exception 4's is the first of SHPR
+    int shift = (at & 3) * 8;
+    uint p = (uint)(level << (8 - PriorityBits)) << shift;
+    uint keep = ~((uint)255 << shift);
+    atomic {
+        if (irq >= 0) NVIC.IPR[at >> 2] = NVIC.IPR[at >> 2] & keep | p;
+        else SCB.SHPR[at >> 2] = SCB.SHPR[at >> 2] & keep | p;
+    }
+}
+
+// The system tick interrupts (IrqSysTick) every so many processor cycles:
+// up to 2^24 of them.
+static void TickEvery(uint cycles) {
+    SYST.RVR = cycles - 1;
+    SYST.CVR = 0;
+    SYST.CSR.Write(ENABLE: true, TICKINT: true, CLKSOURCE: true);
+}
+
+static void TickOff() {
+    SYST.CSR = 0;
+}
+
+// Where every exception and interrupt goes that has no handler of the
+// program's. It says which one, and stops the way the chip's library does
+// (Halt).
+static void Fault() {
+    Print("\nfault ");
+    PrintLong(SCB.ICSR.VECTACTIVE);
+    Print(": the program has stopped\n");
+    Halt();
+}

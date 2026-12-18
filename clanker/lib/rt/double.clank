@@ -1,0 +1,447 @@
+// clanker's runtime for a chip whose float unit does single precision only
+// (the Cortex-M33 in the RP2350, the Xtensa LX7 in the ESP32-S3): the
+// routines LLVM's code generator calls for arithmetic on a `double`. They
+// are written in clanker, on the number's 64 bits as a ulong, which is how
+// the calling convention hands a double to them.
+//
+// What is here: add, subtract, multiply, divide, the comparisons, and the
+// conversions from and to a float, an int and a uint. The ones from and to
+// a long are in long.clank, which every chip needs. Results are rounded to
+// the nearest value, ties to the even one, as the IEEE 754 standard says
+// and as a hardware float unit does. A conversion to a whole number drops
+// the fraction; a number out of range becomes the nearest one in range,
+// and not-a-number becomes 0.
+//
+// The names are the ones the ARM code generator calls. For the Xtensa one
+// the compiler gives each the name GCC has for it,
+// except the comparisons, which answer
+// differently there and are at the end of this file.
+//
+// Each is in a section of its own (the compiler does that for a name that
+// starts with __), so a firmware carries only the ones it calls.
+// tests/cases/soft_double.clank checks them against a PC's doubles.
+
+namespace Runtime;
+
+// A float as a double: always exact.
+[Export("__aeabi_f2d")]
+public static ulong FloatToDouble(uint f) {
+    ulong sign = (ulong)(f >> 31) << 63;
+    uint exp = (f >> 23) & 0xFF;
+    uint frac = f & 0x7FFFFF;
+    ulong top = 0x7FF;
+    if (exp == 255) {
+        ulong quiet = frac != 0 ? (ulong)1 << 51 : 0;      // not a number stays one
+        return sign | (top << 52) | ((ulong)frac << 29) | quiet;
+    }
+    if (exp == 0) {
+        if (frac == 0) return sign;
+        // Smaller than the smallest normal float: a normal double.
+        uint e = 897;
+        while ((frac & 0x800000) == 0) {
+            frac <<= 1;
+            e--;
+        }
+        return sign | ((ulong)e << 52) | ((ulong)(frac & 0x7FFFFF) << 29);
+    }
+    return sign | ((ulong)(exp + 896) << 52) | ((ulong)frac << 29);
+}
+
+// A double as an int: the fraction dropped; the nearest int when it is out
+// of range, and 0 for not-a-number.
+[Export("__aeabi_d2iz")]
+public static int DoubleToInt(ulong d) {
+    int exp = (int)((d >> 52) & 0x7FF);
+    bool negative = (d >> 63) != 0;
+    ulong one = 1;
+    ulong frac = d & ((one << 52) - 1);
+    if (exp < 1023) return 0;
+    if (exp == 2047 && frac != 0) return 0;
+    if (exp > 1053) return negative ? -2147483647 - 1 : 2147483647;
+    uint v = (uint)((frac | (one << 52)) >> (1075 - exp));
+    return negative ? -(int)v : (int)v;
+}
+
+// Rounds a result and puts it together. m is the number's digits with the
+// leading 1 at bit 55 and three more bits below the last one kept (the
+// lowest of them standing for everything further down); e is its exponent
+// as stored, at least 1.
+static ulong DoubleRound(ulong sign, int e, ulong m) {
+    ulong one = 1;
+    uint below = (uint)m & 7;
+    m >>= 3;
+    if (below > 4 || (below == 4 && (m & 1) != 0)) m++;
+    if ((m >> 53) != 0) {
+        m >>= 1;
+        e++;
+    }
+    if (e >= 2047) return sign | ((ulong)0x7FF << 52);          // too large: infinity
+    if ((m >> 52) == 0) e = 0;                                  // below the smallest normal number
+    return sign | ((ulong)e << 52) | (m & ((one << 52) - 1));
+}
+
+[Export("__aeabi_dadd")]
+public static ulong DoubleAdd(ulong a, ulong b) {
+    ulong one = 1;
+    ulong signBit = one << 63;
+    ulong fracMask = (one << 52) - 1;
+    ulong hidden = one << 52;
+    // The larger one first.
+    if ((a & ~signBit) < (b & ~signBit)) {
+        ulong t = a;
+        a = b;
+        b = t;
+    }
+    ulong absA = a & ~signBit;
+    ulong absB = b & ~signBit;
+    ulong sign = a & signBit;
+    int ea = (int)(absA >> 52);
+    int eb = (int)(absB >> 52);
+    if (ea == 2047) {
+        if ((absA & fracMask) != 0) return a | (one << 51);                 // not a number
+        if (eb == 2047 && sign != (b & signBit)) return ((ulong)0xFFF << 51);  // infinity minus infinity
+        return a;
+    }
+    if (absB == 0) {
+        if (absA == 0) return a & b;        // -0 only when both are
+        return a;
+    }
+    ulong ma = absA & fracMask;
+    ulong mb = absB & fracMask;
+    if (ea == 0) ea = 1;
+    else ma |= hidden;
+    if (eb == 0) eb = 1;
+    else mb |= hidden;
+    ma <<= 3;
+    mb <<= 3;
+    int apart = ea - eb;
+    if (apart > 60) {
+        mb = 1;
+    } else if (apart > 0) {
+        ulong lost = mb << (64 - apart);        // the digits that fall off the end
+        mb = (mb >> apart) | (lost != 0 ? one : 0);
+    }
+    ulong m = 0;
+    if (sign == (b & signBit)) {
+        m = ma + mb;
+        if ((m >> 56) != 0) {
+            m = (m >> 1) | (m & 1);
+            ea++;
+        }
+    } else {
+        m = ma - mb;
+        if (m == 0) return 0;
+        // The leading 1 back up to bit 55, as far as the exponent allows.
+        int up = LeadingZeros(m) - 8;
+        if (up > ea - 1) up = ea - 1;
+        m <<= up;
+        ea -= up;
+    }
+    return DoubleRound(sign, ea, m);
+}
+
+[Export("__aeabi_dsub")]
+public static ulong DoubleSubtract(ulong a, ulong b) {
+    ulong one = 1;
+    return DoubleAdd(a, b ^ (one << 63));
+}
+
+[Export("__aeabi_dmul")]
+public static ulong DoubleMultiply(ulong a, ulong b) {
+    ulong one = 1;
+    ulong signBit = one << 63;
+    ulong fracMask = (one << 52) - 1;
+    ulong hidden = one << 52;
+    ulong sign = (a ^ b) & signBit;
+    ulong absA = a & ~signBit;
+    ulong absB = b & ~signBit;
+    int ea = (int)(absA >> 52);
+    int eb = (int)(absB >> 52);
+    ulong ma = absA & fracMask;
+    ulong mb = absB & fracMask;
+    if (ea == 2047 || eb == 2047) {
+        if (ea == 2047 && ma != 0) return a | (one << 51);
+        if (eb == 2047 && mb != 0) return b | (one << 51);
+        if (absA == 0 || absB == 0) return ((ulong)0xFFF << 51);       // infinity times zero
+        return sign | ((ulong)0x7FF << 52);
+    }
+    if (absA == 0 || absB == 0) return sign;
+    if (ea == 0) {
+        ea = 1;
+        while ((ma & hidden) == 0) {
+            ma <<= 1;
+            ea--;
+        }
+    } else {
+        ma |= hidden;
+    }
+    if (eb == 0) {
+        eb = 1;
+        while ((mb & hidden) == 0) {
+            mb <<= 1;
+            eb--;
+        }
+    } else {
+        mb |= hidden;
+    }
+    // 53 bits times 53 bits, in 32-bit pieces: hi and lo are the 128-bit
+    // product's two halves.
+    ulong al = ma & 0xFFFFFFFF;
+    ulong ah = ma >> 32;
+    ulong bl = mb & 0xFFFFFFFF;
+    ulong bh = mb >> 32;
+    ulong ll = al * bl;
+    ulong mid = al * bh + ah * bl;
+    ulong lo = ll + (mid << 32);
+    ulong hi = ah * bh + (mid >> 32) + (lo < ll ? one : 0);
+    // The leading 1 is at bit 104 or 105 of the product. Down to bit 55,
+    // the rest remembered in the lowest bit.
+    int e = ea + eb - 1023;
+    ulong m = (hi << 15) | (lo >> 49);
+    if ((lo & ((one << 49) - 1)) != 0) m |= 1;
+    if ((m >> 56) != 0) {
+        m = (m >> 1) | (m & 1);
+        e++;
+    }
+    return DoubleSmallOrRound(sign, e, m);
+}
+
+// A double divided by a double. The quotient's 64 bits are two digits of
+// 32, each from two of the processor's divisions (Divide96By64, in
+// long.clank).
+[Export("__aeabi_ddiv")]
+public static ulong DoubleDivide(ulong a, ulong b) {
+    ulong one = 1;
+    ulong signBit = one << 63;
+    ulong fracMask = (one << 52) - 1;
+    ulong hidden = one << 52;
+    ulong sign = (a ^ b) & signBit;
+    ulong absA = a & ~signBit;
+    ulong absB = b & ~signBit;
+    int ea = (int)(absA >> 52);
+    int eb = (int)(absB >> 52);
+    ulong ma = absA & fracMask;
+    ulong mb = absB & fracMask;
+    ulong infinity = (ulong)0x7FF << 52;
+    ulong nan = (ulong)0xFFF << 51;
+    if (ea == 2047) {
+        if (ma != 0) return a | (one << 51);                    // not a number stays one
+        if (eb == 2047) return mb != 0 ? b | (one << 51) : nan; // infinity / infinity is none
+        return sign | infinity;
+    }
+    if (eb == 2047) return mb != 0 ? b | (one << 51) : sign;    // anything / infinity is 0
+    if (absB == 0) return absA == 0 ? nan : sign | infinity;
+    if (absA == 0) return sign;
+    if (ea == 0) {
+        ea = 1;
+        while ((ma & hidden) == 0) {
+            ma <<= 1;
+            ea--;
+        }
+    } else {
+        ma |= hidden;
+    }
+    if (eb == 0) {
+        eb = 1;
+        while ((mb & hidden) == 0) {
+            mb <<= 1;
+            eb--;
+        }
+    } else {
+        mb |= hidden;
+    }
+    // n / d is a half or more and less than 1, so the quotient's first of
+    // 64 bits is a 1.
+    int e = ea - eb + 1022;
+    ulong d = mb << 11;
+    ulong n = ma << 11;
+    if (ma >= mb) {
+        n = ma << 10;
+        e++;
+    }
+    ulong left = 0;
+    uint q1 = Divide96By64(n, 0, d, ref left);
+    uint q0 = Divide96By64(left, 0, d, ref left);
+    ulong q = ((ulong)q1 << 32) | q0;
+    ulong m = q >> 8;
+    if ((q & 0xFF) != 0 || left != 0) m |= 1;
+    return DoubleSmallOrRound(sign, e, m);
+}
+
+// What DoubleRound takes, for a result whose exponent may be below the
+// smallest normal number's: fewer digits are kept then.
+static ulong DoubleSmallOrRound(ulong sign, int e, ulong m) {
+    ulong one = 1;
+    if (e < 1) {
+        int down = 1 - e;
+        if (down > 60) {
+            m = 1;
+        } else {
+            ulong lost = m & ((one << down) - 1);
+            m = (m >> down) | (lost != 0 ? one : 0);
+        }
+        e = 1;
+    }
+    return DoubleRound(sign, e, m);
+}
+
+// ---- conversions ----
+
+// A double as a float: the nearest one.
+[Export("__aeabi_d2f")]
+public static uint DoubleToFloat(ulong d) {
+    ulong one = 1;
+    uint sign = (uint)(d >> 63) << 31;
+    int e = (int)((d >> 52) & 0x7FF);
+    ulong frac = d & ((one << 52) - 1);
+    if (e == 2047) {
+        if (frac == 0) return sign | 0x7F800000;
+        return sign | 0x7FC00000 | (uint)(frac >> 29);          // not a number stays one
+    }
+    if (e == 0) return sign;                // 0, or far below the smallest float
+    int fe = e - 896;                       // the float's exponent as stored
+    if (fe >= 255) return sign | 0x7F800000;
+    ulong m = frac | (one << 52);
+    // 53 digits to 24; fewer below the smallest normal float.
+    int down = 29;
+    if (fe < 1) {
+        down = 30 - fe;
+        fe = 0;
+        if (down > 60) return sign;
+    }
+    uint keep = (uint)(m >> down);
+    ulong rest = m & ((one << down) - 1);
+    ulong half = one << (down - 1);
+    if (rest > half || (rest == half && (keep & 1) != 0)) keep++;
+    // Rounding up to the next power of two carries into the exponent.
+    if (fe == 0) return sign | keep;
+    return sign | (((uint)fe << 23) + (keep - 0x800000));
+}
+
+// A uint as a double: always exact.
+[Export("__aeabi_ui2d")]
+public static ulong UIntToDouble(uint v) {
+    if (v == 0) return 0;
+    int n = BitLength(v);
+    ulong one = 1;
+    return ((ulong)(n + 1022) << 52) + (((ulong)v << (53 - n)) - (one << 52));
+}
+
+[Export("__aeabi_i2d")]
+public static ulong IntToDouble(int v) {
+    ulong one = 1;
+    uint zero = 0;
+    if (v < 0) return (one << 63) | UIntToDouble(zero - (uint)v);
+    return UIntToDouble((uint)v);
+}
+
+[Export("__aeabi_d2uiz")]
+public static uint DoubleToUInt(ulong d) {
+    ulong one = 1;
+    int exp = (int)((d >> 52) & 0x7FF);
+    ulong frac = d & ((one << 52) - 1);
+    if (exp == 2047 && frac != 0) return 0;
+    if ((d >> 63) != 0 || exp < 1023) return 0;
+    if (exp > 1054) return 0xFFFFFFFF;
+    return (uint)((frac | (one << 52)) >> (1075 - exp));
+}
+
+// ---- comparisons ----
+
+// -1 when a is less than b, 0 when they are equal, 1 when a is greater,
+// and 2 when either is not a number. It works on each number's two words
+// and leaves by a branch at each test: a 32-bit processor decides most
+// calls on the high words, and where the code generator has no instruction
+// that makes a 0 or 1 of a comparison (the Xtensa one), none is needed.
+[Export("__clanker_dorder")]
+public static int DoubleOrder(ulong a, ulong b) {
+    uint ah = (uint)(a >> 32);
+    uint al = (uint)a;
+    uint bh = (uint)(b >> 32);
+    uint bl = (uint)b;
+    uint topA = ah << 1;                    // the high word with its sign off the top
+    uint topB = bh << 1;
+    // Not a number: above infinity, which is 0xFFE00000 here and a low word of 0.
+    if (topA >= 0xFFE00000) {
+        if (topA != 0xFFE00000) return 2;
+        if (al != 0) return 2;
+    }
+    if (topB >= 0xFFE00000) {
+        if (topB != 0xFFE00000) return 2;
+        if (bl != 0) return 2;
+    }
+    if ((int)(ah ^ bh) < 0) {
+        // Signs differ: the negative one is less, but 0 and -0 are equal.
+        if ((topA | topB | al | bl) == 0) return 0;
+        if ((int)ah < 0) return -1;
+        return 1;
+    }
+    // Same sign: the larger size is greater, or less when they are negative.
+    if (ah == bh) {
+        if (al == bl) return 0;
+        if (al < bl) {
+            if ((int)ah < 0) return 1;
+            return -1;
+        }
+    } else if (ah < bh) {
+        if ((int)ah < 0) return 1;
+        return -1;
+    }
+    if ((int)ah < 0) return -1;
+    return 1;
+}
+
+// What the ARM code generator calls: 1 when it holds, 0 when not.
+[Export("__aeabi_dcmpeq")] public static int DoubleEqual(ulong a, ulong b) { return DoubleOrder(a, b) == 0 ? 1 : 0; }
+[Export("__aeabi_dcmplt")] public static int DoubleLess(ulong a, ulong b) { return DoubleOrder(a, b) == -1 ? 1 : 0; }
+[Export("__aeabi_dcmple")] public static int DoubleLessOrEqual(ulong a, ulong b) { return DoubleOrder(a, b) <= 0 ? 1 : 0; }
+[Export("__aeabi_dcmpgt")] public static int DoubleGreater(ulong a, ulong b) { return DoubleOrder(a, b) == 1 ? 1 : 0; }
+
+[Export("__aeabi_dcmpge")]
+public static int DoubleGreaterOrEqual(ulong a, ulong b) {
+    int order = DoubleOrder(a, b);
+    return order == 0 || order == 1 ? 1 : 0;
+}
+[Export("__aeabi_dcmpun")] public static int DoubleUnordered(ulong a, ulong b) { return DoubleOrder(a, b) == 2 ? 1 : 0; }
+
+// What the Xtensa code generator calls, by GCC's names: the caller
+// compares the answer with 0 the way the program compared the numbers. So
+// not-a-number answers 1 where less or equal is asked, and -1 where
+// greater or equal is.
+[Export("__ledf2")]
+public static int DoubleOrderLow(ulong a, ulong b) {
+    int order = DoubleOrder(a, b);
+    return order == 2 ? 1 : order;
+}
+
+[Export("__gedf2")]
+public static int DoubleOrderHigh(ulong a, ulong b) {
+    int order = DoubleOrder(a, b);
+    return order == 2 ? -1 : order;
+}
+
+[Export("__ltdf2")]
+public static int DoubleOrderLt(ulong a, ulong b) {
+    int order = DoubleOrder(a, b);
+    return order == 2 ? 1 : order;
+}
+
+[Export("__eqdf2")]
+public static int DoubleOrderEq(ulong a, ulong b) {
+    int order = DoubleOrder(a, b);
+    return order == 2 ? 1 : order;
+}
+
+[Export("__nedf2")]
+public static int DoubleOrderNe(ulong a, ulong b) {
+    int order = DoubleOrder(a, b);
+    return order == 2 ? 1 : order;
+}
+
+[Export("__gtdf2")]
+public static int DoubleOrderGt(ulong a, ulong b) {
+    int order = DoubleOrder(a, b);
+    return order == 2 ? -1 : order;
+}
+
+[Export("__unorddf2")] public static int DoubleOrderUn(ulong a, ulong b) { return DoubleOrder(a, b) == 2 ? 1 : 0; }

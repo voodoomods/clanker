@@ -1,0 +1,1050 @@
+// HTTP: a server whose requests the program answers, and a client that asks
+// other servers. Part of the library net.clank describes, and polled as the
+// rest of it is:
+//
+//     Http.Serve(80);
+//     ... Net.Poll(ms); Http.Poll(); ...
+//     uint id = Http.Next(out Http.Method m, ref path, out int pathCount, ref body, out int bodyCount);
+//     if (id != 0) Http.Reply(id, 200, "text/plain", "hello\n", 6);
+//
+//     Http.Get("http://192.168.1.10:8080/status");
+//     ... Net.Poll(ms); Http.Poll(); ...
+//     int n = Http.Read(ref data, 0, data.Length);     // the body, as it arrives
+//     if (Http.Fetched() == Http.Fetch.Done) ... Http.Status() ...
+//
+// The server answers as HTTP/1.1, one request to a connection: each answer
+// says Connection: close, and the connection closes after it. It keeps up to
+// three requests at once, each in a socket of its own; a request (its head
+// and its body) may be 2,048 bytes. It answers some requests itself: 400 one
+// it can't read, 408 one that doesn't arrive whole in 10 s, 411 a body sent
+// in chunks, 413 one too big, 431 a head too big, 505 not HTTP/1, and 503 one
+// the program leaves unanswered for 30 s.
+//
+// The client asks as HTTP/1.0, so that the answer comes whole, never in
+// chunks, and the server closes the connection after it. One request at a
+// time; it may be 2,048 bytes with its body, and the answer's head 1,024.
+//
+// The client asks https:// too (TLS, with stream_tls.clank); the server is
+// http:// only. Neither keeps a closed connection
+// in TIME_WAIT: its socket is given back as soon as both sides have closed.
+
+namespace Http;
+
+enum Method : byte { Other, Get, Head, Post, Put, Delete, Patch, Options }
+
+// ---- What both sides use ----
+
+// Where the head of a message ends (past its empty line) in b[0 .. count].
+// -1: not yet. `from`: where to start looking, if part was looked at.
+static int HeadEnd(in byte[] b, int from, int count) {
+    if (count > b.Length) count = b.Length;
+    if (from < 0) from = 0;
+    for (int i = from; i + 3 < count; i++) {
+        if (b[i] == 13 && b[i + 1] == 10 && b[i + 2] == 13 && b[i + 3] == 10) return i + 4;
+    }
+    return -1;
+}
+
+// The value of the head's field `name` (any capitals) in b[0 .. end]: where
+// it starts, and `count` its bytes. -1: there is none.
+static int Field(in byte[] b, int end, in byte[] name, out int count) {
+    count = 0;
+    if (end > b.Length) end = b.Length;
+    int n = Net.TextLength(name);
+    if (n < 1) return -1;
+    // Each field's line starts after a CR LF: the first line is the
+    // request's or the status's.
+    for (int i = 2; i + n < end; i++) {
+        if (b[i - 2] != 13 || b[i - 1] != 10 || b[i + n] != 58) continue;
+        bool same = true;
+        for (int k = 0; k < n && same; k++) {
+            if (Net.Small(b[i + k]) != Net.Small(name[k])) same = false;
+        }
+        if (!same) continue;
+        int at = i + n + 1;
+        while (at < end && (b[at] == 32 || b[at] == 9)) at++;
+        int stop = at;
+        while (stop < end && b[stop] != 13) stop++;
+        while (stop > at && (b[stop - 1] == 32 || b[stop - 1] == 9)) stop--;
+        count = stop - at;
+        return at;
+    }
+    return -1;
+}
+
+// A whole number of one to nine digits at b[at ..], `count` bytes. -1: not one.
+static int Number(in byte[] b, int at, int count) {
+    if (count < 1 || count > 9 || at < 0 || at > b.Length - count) return -1;
+    int v = 0;
+    for (int k = 0; k < count; k++) {
+        int d = b[at + k] - 48;
+        if (d < 0 || d > 9) return -1;
+        v = v * 10 + d;
+    }
+    return v;
+}
+
+// Whether b[at ..], `count` bytes, is `text`, capitals as they are.
+static bool Same(in byte[] b, int at, int count, in byte[] text) {
+    if (count != text.Length || at < 0 || at > b.Length - count) return false;
+    for (int k = 0; k < count; k++) {
+        if (b[at + k] != text[k]) return false;
+    }
+    return true;
+}
+
+// text[from ..], `count` bytes, into b from `at`: where they end. -1 if they
+// don't fit, or if `at` is -1 already, so that a run of Puts needs one check.
+static int PutFrom(ref byte[] b, int at, in byte[] text, int from, int count) {
+    if (at < 0 || count < 0 || from < 0 || from > text.Length - count || at > b.Length - count) return -1;
+    Net.Copy(ref b, at, text, from, count);
+    return at + count;
+}
+
+static int Put(ref byte[] b, int at, in byte[] text) {
+    return PutFrom(ref b, at, text, 0, Net.TextLength(text));
+}
+
+static int PutNumber(ref byte[] b, int at, uint v) {
+    byte[10] d;
+    int n = 0;
+    while (true) {
+        d[n] = (byte)(48 + v % 10);
+        v /= 10;
+        n++;
+        if (v == 0 || n >= 10) break;
+    }
+    if (at < 0 || at > b.Length - n) return -1;
+    for (int k = 0; k < n; k++) b[at + k] = d[n - 1 - k];
+    return at + n;
+}
+
+static Method MethodOf(in byte[] b, int count) {
+    if (Same(b, 0, count, "GET")) return Method.Get;
+    if (Same(b, 0, count, "HEAD")) return Method.Head;
+    if (Same(b, 0, count, "POST")) return Method.Post;
+    if (Same(b, 0, count, "PUT")) return Method.Put;
+    if (Same(b, 0, count, "DELETE")) return Method.Delete;
+    if (Same(b, 0, count, "PATCH")) return Method.Patch;
+    if (Same(b, 0, count, "OPTIONS")) return Method.Options;
+    return Method.Other;
+}
+
+static int PutMethod(ref byte[] b, int at, Method m) {
+    if (m == Method.Get) return Put(ref b, at, "GET");
+    if (m == Method.Head) return Put(ref b, at, "HEAD");
+    if (m == Method.Post) return Put(ref b, at, "POST");
+    if (m == Method.Put) return Put(ref b, at, "PUT");
+    if (m == Method.Delete) return Put(ref b, at, "DELETE");
+    if (m == Method.Patch) return Put(ref b, at, "PATCH");
+    if (m == Method.Options) return Put(ref b, at, "OPTIONS");
+    return -1;
+}
+
+// The socket has closed: it lingers in TIME_WAIT, or is done. It can go.
+static bool Gone(int s)
+    requires 0 <= s && s < Net.TcpSockets
+{
+    return Net.TcpWhy(s) != Net.TcpEnd.Not || Net.TcpState(s) == Net.StTimeWait;
+}
+
+const uint CloseWait = 10000;       // ms for the other side to take what was sent and close
+
+// Everything that happens with time or with what arrived: call it after
+// each Net.Poll.
+static void Poll() {
+    ServerPoll();
+    ClientPoll();
+}
+
+// ---- The server ----
+
+const int Slots = 3;                // requests at once, at most: each has a socket
+const int Room = 2048;              // a request's head and body
+const uint ReadWait = 10000;        // ms for a request to arrive whole
+const uint ReplyWait = 30000;       // ms for the program to answer it
+
+// What a slot is doing.
+const byte SFree = 0;
+const byte SListening = 1;
+const byte SReading = 2;            // a request is arriving,
+const byte SReady = 3;              // has, and waits for Next,
+const byte SGiven = 4;              // which gave it: Reply answers it
+const byte SSending = 5;            // ReplyHead has: ReplyMore gives the rest
+const byte SClosing = 6;
+
+struct Slot {
+    public byte phase;
+    public int sock;
+    public uint id;
+    public uint since;              // when the phase began
+    public byte method;             // a Method
+    public bool headOnly;           // HEAD: the answer goes without its body
+    public bool continued;          // "100 Continue" was looked for
+    public int have;
+    public int headEnd;             // -1: the head hasn't all come
+    public int length;              // the body's
+    public int pathAt;
+    public int pathCount;
+    public int left;                // the answer's body still to go
+    public byte[2048] b;
+
+    public void Clear() {
+        phase = SFree;
+        sock = -1;
+    }
+
+    // The socket is given back: if the connection is open, the other side is told.
+    public void Drop() {
+        int s = sock;
+        if (s >= 0 && s < Net.TcpSockets) Net.TcpFree(s);
+        sock = -1;
+        phase = SFree;
+    }
+
+    public void Listen(uint port)
+        requires 1 <= port && port <= 65535
+    {
+        int s = Net.TcpListen(port);
+        if (s < 0) return;
+        sock = s;
+        phase = SListening;
+    }
+
+    // The answer has all been given: the connection closes after it.
+    public void Close() {
+        int s = sock;
+        if (s >= 0 && s < Net.TcpSockets) Net.TcpClose(s);
+        phase = SClosing;
+        since = Net.now;
+    }
+
+    // The server's own answer, with no body.
+    public void Answer(int status) {
+        int s = sock;
+        if (s < 0 || s >= Net.TcpSockets) return;
+        int n = MakeHead(status, "", "", 0);
+        if (n > 0 && n <= Net.TcpSendRoom(s)) Net.TcpSend(s, headOut, n);
+        Close();
+    }
+
+    public void Refuse(int status) {
+        refused++;
+        Answer(status);
+    }
+
+    public void Step() {
+        if (phase == SFree) return;
+        int s = sock;
+        if (s < 0 || s >= Net.TcpSockets) {
+            Clear();                // never
+            return;
+        }
+        if (phase == SClosing) {
+            if (Gone(s) || Net.Due(since + CloseWait)) Drop();
+            return;
+        }
+        if (Net.TcpWhy(s) != Net.TcpEnd.Not) {
+            Drop();                 // cut off
+            return;
+        }
+        bool listens = Net.TcpState(s) == Net.StListen;
+        if (phase == SListening) {
+            if (listens) return;
+            phase = SReading;       // somebody connects
+            since = Net.now;
+            have = 0;
+            headEnd = -1;
+            length = 0;
+            continued = false;
+        } else if (phase == SReading && listens) {
+            phase = SListening;     // they never did, and it listens again
+            return;
+        }
+        if (phase == SReading) {
+            Read(s);
+        } else if (phase == SReady || phase == SGiven) {
+            if (Net.Due(since + ReplyWait)) {
+                unanswered++;
+                Answer(503);
+            }
+        } else if (phase == SSending) {
+            if (Net.Due(since + ReplyWait)) Drop();     // the program stopped giving the body
+        }
+    }
+
+    void Read(int s)
+        requires 0 <= s && s < Net.TcpSockets
+    {
+        int at = have;
+        if (at < 0 || at > Room) {
+            Drop();                 // never
+            return;
+        }
+        int got = Net.TcpReceiveAt(s, ref b, at, Room - at);
+        have = at + got;
+        if (headEnd < 0) {
+            int end = HeadEnd(b, at - 3, have);
+            if (end < 0) {
+                if (have >= Room) Refuse(431);
+                else if (Net.TcpEnded(s)) Drop();
+                else if (Net.Due(since + ReadWait)) Refuse(408);
+                return;
+            }
+            headEnd = end;
+            int bad = Parse();
+            if (bad != 0) {
+                Refuse(bad);
+                return;
+            }
+        }
+        if (have - headEnd >= length) {
+            lastId++;
+            if (lastId == 0) lastId = 1;
+            id = lastId;
+            phase = SReady;
+            since = Net.now;
+            return;
+        }
+        if (!continued) {
+            continued = true;
+            int e = Field(b, headEnd, "expect", out int n);
+            if (e >= 0 && n == 12 && b[e] == 49) Net.TcpSend(s, "HTTP/1.1 100 Continue\r\n\r\n", 25);
+        }
+        if (Net.TcpEnded(s)) Drop();
+        else if (Net.Due(since + ReadWait)) Refuse(408);
+    }
+
+    // The request's first line and the fields that matter here. 0, or the
+    // status to refuse it with.
+    int Parse() {
+        int end = headEnd;
+        if (end < 0 || end > Room) return 400;
+        // METHOD SP target SP HTTP/1.x CR LF
+        int sp = 0;
+        while (sp < end && b[sp] != 32 && b[sp] != 13) sp++;
+        if (sp == 0 || sp >= end || b[sp] != 32) return 400;
+        method = (byte)MethodOf(b, sp);
+        int p = sp + 1;
+        int q = p;
+        while (q < end && b[q] != 32 && b[q] != 13) q++;
+        if (q == p || q >= end || b[q] != 32) return 400;
+        pathAt = p;
+        pathCount = q - p;
+        int v = q + 1;
+        if (v > end - 10 || !Same(b, v, 5, "HTTP/")) return 400;
+        if (b[v + 5] != 49 || b[v + 6] != 46) return 505;
+        if (b[v + 8] != 13) return 400;
+        int te = Field(b, end, "transfer-encoding", out int teCount);
+        if (te >= 0) return 411;
+        int n = 0;
+        int at = Field(b, end, "content-length", out int count);
+        if (at >= 0) {
+            n = Number(b, at, count);
+            if (n < 0) return 400;
+        }
+        if (n > Room - end) return 413;
+        length = n;
+        headOnly = method == (byte)Method.Head;
+        return 0;
+    }
+}
+
+static Slot[3] slots;
+static int serving;                 // the slots in use: 0, not serving
+static uint servePort;
+static uint lastId;
+static byte[512] headOut;           // an answer's head, as it is built
+static uint served;                 // requests the program answered
+static uint refused;                // and the server, with 400, 408, 411, 413, 431 or 505
+static uint unanswered;             // with 503
+
+// Serves requests to `port`, up to two at once. False: it already serves.
+static bool Serve(uint port)
+    requires 1 <= port && port <= 65535
+{
+    return ServeOn(port, 2);
+}
+
+// The same, up to `sockets` at once (1 to 3). A request that comes while
+// all of them are busy is turned away (TCP refuses it), and the client
+// asks again or fails. A socket still closing after its answer counts as
+// free once the other side has all of the answer.
+static bool ServeOn(uint port, int sockets)
+    requires 1 <= port && port <= 65535
+{
+    if (serving > 0 || sockets < 1 || sockets > Slots) return false;
+    for (int i = 0; i < Slots; i++) slots[i].Clear();
+    servePort = port;
+    serving = sockets;
+    ServerPoll();
+    return true;
+}
+
+// Stops serving: requests still open are cut off.
+static void StopServing() {
+    for (int i = 0; i < Slots; i++) {
+        if (slots[i].phase != SFree) slots[i].Drop();
+    }
+    serving = 0;
+}
+
+static void ServerPoll() {
+    int n = serving;
+    if (n <= 0) return;
+    if (n > Slots) n = Slots;
+    bool listening = false;
+    for (int i = 0; i < n; i++) {
+        slots[i].Step();
+        if (slots[i].phase == SListening) listening = true;
+    }
+    uint port = servePort;
+    if (listening || port < 1 || port > 65535) return;
+    // A socket listens for the next request.
+    for (int i = 0; i < n; i++) {
+        if (slots[i].phase == SFree) {
+            slots[i].Listen(port);
+            return;
+        }
+    }
+    // None is free: a closing connection makes room, as lwIP takes one when
+    // it runs out. First one whose answer and FIN have all arrived, and
+    // which waits for the other side to close: it is let go without a word.
+    // Then the oldest whose answer has all arrived: it is cut.
+    int pick = -1;
+    uint longest = 0;
+    for (int i = 0; i < n; i++) {
+        int s = slots[i].sock;
+        if (slots[i].phase != SClosing || s < 0 || s >= Net.TcpSockets) continue;
+        if (Net.TcpState(s) == Net.StFinWait2) {
+            Net.TcpForget(s);
+            slots[i].Clear();
+            slots[i].Listen(port);
+            return;
+        }
+        uint waited = Net.now - slots[i].since;
+        if (Net.TcpUnacked(s) == 0 && (pick < 0 || waited > longest)) {
+            pick = i;
+            longest = waited;
+        }
+    }
+    if (pick >= 0) {
+        slots[pick].Drop();
+        slots[pick].Listen(port);
+    }
+}
+
+// The next request, the one that has waited longest: its id, or 0 if none
+// waits. Its path (with its query) and its body are copied, as much of them
+// as fits, and end with a zero if there is room.
+static uint Next(out Method method, ref byte[] path, out int pathCount, ref byte[] body, out int bodyCount) {
+    method = Method.Other;
+    pathCount = 0;
+    bodyCount = 0;
+    if (NextWhere(out int pick) == 0) return 0;
+    if (pick < 0 || pick >= Slots) return 0;        // never
+    method = (Method)slots[pick].method;
+    int at = slots[pick].pathAt;
+    int n = slots[pick].pathCount;
+    if (n > path.Length) n = path.Length;
+    if (at >= 0 && n >= 0 && at <= Room - n) {
+        Net.Copy(ref path, 0, slots[pick].b, at, n);
+        if (n < path.Length) path[n] = 0;
+        pathCount = n;
+    }
+    at = slots[pick].headEnd;
+    n = slots[pick].length;
+    if (n > body.Length) n = body.Length;
+    if (at >= 0 && n >= 0 && at <= Room - n) {
+        Net.Copy(ref body, 0, slots[pick].b, at, n);
+        if (n < body.Length) body[n] = 0;
+        bodyCount = n;
+    }
+    return slots[pick].id;
+}
+
+// The next request, as Next gives it, without a copy: its id (0 if none
+// waits), and which of `slots` holds it. Its path is slots[slot].b from
+// pathAt, pathCount bytes, and its body from headEnd, `length` bytes; they
+// stay until the request is answered or given up (Find says which slot an
+// id is in, or -1 once it is gone). Rest's requests are read this way.
+static uint NextWhere(out int slot) {
+    slot = -1;
+    int pick = -1;
+    uint longest = 0;
+    for (int i = 0; i < Slots; i++) {
+        if (slots[i].phase != SReady) continue;
+        uint waited = Net.now - slots[i].since;
+        if (pick < 0 || waited > longest) {
+            pick = i;
+            longest = waited;
+        }
+    }
+    if (pick < 0) return 0;
+    slots[pick].phase = SGiven;
+    slot = pick;
+    return slots[pick].id;
+}
+
+static int Find(uint id) {
+    if (id == 0) return -1;
+    for (int i = 0; i < Slots; i++) {
+        byte p = slots[i].phase;
+        if (slots[i].id == id && (p == SReady || p == SGiven || p == SSending)) return i;
+    }
+    return -1;
+}
+
+// A field of request `id`'s head (`name` without its colon, any capitals):
+// its value's length, copied into `to` as far as it fits, with a zero after
+// if there is room. -1: the request has no such field, or is gone.
+static int Header(uint id, in byte[] name, ref byte[] to) {
+    int i = Find(id);
+    if (i < 0) return -1;
+    int at = Field(slots[i].b, slots[i].headEnd, name, out int n);
+    if (at < 0) return -1;
+    if (n > to.Length) n = to.Length;
+    if (n < 0 || at > Room - n) return -1;
+    Net.Copy(ref to, 0, slots[i].b, at, n);
+    if (n < to.Length) to[n] = 0;
+    return n;
+}
+
+// Answers request `id`, all at once, and closes the connection after.
+// contentType: "" for none. False: the request is gone (cut off, or given a
+// 503), or the answer is more than the socket takes at once, about 3,900
+// bytes: ReplyHead and ReplyMore send one of any length.
+static bool Reply(uint id, int status, in byte[] contentType, in byte[] body, int count)
+    requires 0 <= count && count <= body.Length
+{
+    return ReplyWith(id, status, contentType, "", body, count);
+}
+
+// The same, with more fields in the head: `fields` is their lines, each
+// ending in "\r\n" ("Location: /next\r\nCache-Control: no-store\r\n").
+// The head may be 512 bytes in all.
+static bool ReplyWith(uint id, int status, in byte[] contentType, in byte[] fields, in byte[] body, int count)
+    requires 0 <= count && count <= body.Length
+{
+    int i = Find(id);
+    if (i < 0 || slots[i].phase == SSending) return false;
+    int s = slots[i].sock;
+    if (s < 0 || s >= Net.TcpSockets) return false;
+    int n = MakeHead(status, contentType, fields, count);
+    int goes = count;
+    if (slots[i].headOnly) goes = 0;
+    if (n <= 0 || goes > Net.TcpSendRoom(s) - n) return false;
+    Net.TcpSendMore(s, headOut, n);
+    Net.TcpSend(s, body, goes);         // the head and the body leave together
+    served++;
+    slots[i].Close();
+    return true;
+}
+
+// Starts answering request `id` with a body of `length` bytes, which
+// ReplyMore then gives. False as for Reply.
+static bool ReplyHead(uint id, int status, in byte[] contentType, int length) {
+    return ReplyHeadWith(id, status, contentType, "", length);
+}
+
+// The same, with more fields, as ReplyWith.
+static bool ReplyHeadWith(uint id, int status, in byte[] contentType, in byte[] fields, int length) {
+    int i = Find(id);
+    if (i < 0 || slots[i].phase == SSending || length < 0) return false;
+    int s = slots[i].sock;
+    if (s < 0 || s >= Net.TcpSockets) return false;
+    int n = MakeHead(status, contentType, fields, length);
+    if (n <= 0 || n > Net.TcpSendRoom(s)) return false;
+    Net.TcpSend(s, headOut, n);
+    served++;
+    slots[i].left = length;
+    slots[i].since = Net.now;
+    slots[i].phase = SSending;
+    if (length == 0) slots[i].Close();
+    return true;
+}
+
+// More of the body ReplyHead began: how many bytes it took (no more than
+// is left of the body; fewer when the socket's room is short). -1: the
+// request is gone.
+static int ReplyMore(uint id, in byte[] data, int count)
+    requires 0 <= count && count <= data.Length
+{
+    int i = Find(id);
+    if (i < 0 || slots[i].phase != SSending) return -1;
+    int s = slots[i].sock;
+    if (s < 0 || s >= Net.TcpSockets) return -1;
+    int n = count;
+    if (n > slots[i].left) n = slots[i].left;
+    if (n < 0) n = 0;
+    // A HEAD request's body is counted, not sent.
+    if (!slots[i].headOnly) n = Net.TcpSend(s, data, n);
+    slots[i].left -= n;
+    if (n > 0) slots[i].since = Net.now;
+    if (slots[i].left <= 0) slots[i].Close();
+    return n;
+}
+
+// How many bytes ReplyMore would take now. -1: the request is gone.
+static int ReplyRoom(uint id) {
+    int i = Find(id);
+    if (i < 0 || slots[i].phase != SSending) return -1;
+    int s = slots[i].sock;
+    if (s < 0 || s >= Net.TcpSockets) return -1;
+    int n = Net.TcpSendRoom(s);
+    return n < slots[i].left ? n : slots[i].left;
+}
+
+// Takes request `id`'s connection from the server, open and unanswered:
+// its TCP socket, which the caller owns from now on (WebSocket's Accept).
+// -1: the request is gone.
+static int Take(uint id) {
+    int i = Find(id);
+    if (i < 0 || slots[i].phase == SSending) return -1;
+    int s = slots[i].sock;
+    slots[i].Clear();
+    return s;
+}
+
+// Request `id`'s method. Other if the request is gone.
+static Method RequestMethod(uint id) {
+    int i = Find(id);
+    if (i < 0) return Method.Other;
+    return (Method)slots[i].method;
+}
+
+// An answer's head into headOut: its length, or 0 if it doesn't fit.
+static int MakeHead(int status, in byte[] contentType, in byte[] fields, int length) {
+    if (status < 100 || status > 999 || length < 0) return 0;
+    int more = Net.TextLength(fields);
+    if (more > 0 && (more < 2 || fields[more - 2] != 13 || fields[more - 1] != 10)) return 0;
+    int at = Put(ref headOut, 0, "HTTP/1.1 ");
+    at = PutNumber(ref headOut, at, (uint)status);
+    at = Put(ref headOut, at, " ");
+    at = PutReason(at, status);
+    at = Put(ref headOut, at, "\r\n");
+    if (Net.TextLength(contentType) > 0) {
+        at = Put(ref headOut, at, "Content-Type: ");
+        at = Put(ref headOut, at, contentType);
+        at = Put(ref headOut, at, "\r\n");
+    }
+    at = PutFrom(ref headOut, at, fields, 0, more);
+    at = Put(ref headOut, at, "Content-Length: ");
+    at = PutNumber(ref headOut, at, (uint)length);
+    at = Put(ref headOut, at, "\r\nConnection: close\r\n\r\n");
+    return at < 0 ? 0 : at;
+}
+
+static int PutReason(int at, int status) {
+    if (status == 101) return Put(ref headOut, at, "Switching Protocols");
+    if (status == 200) return Put(ref headOut, at, "OK");
+    if (status == 201) return Put(ref headOut, at, "Created");
+    if (status == 202) return Put(ref headOut, at, "Accepted");
+    if (status == 204) return Put(ref headOut, at, "No Content");
+    if (status == 301) return Put(ref headOut, at, "Moved Permanently");
+    if (status == 302) return Put(ref headOut, at, "Found");
+    if (status == 303) return Put(ref headOut, at, "See Other");
+    if (status == 304) return Put(ref headOut, at, "Not Modified");
+    if (status == 307) return Put(ref headOut, at, "Temporary Redirect");
+    if (status == 400) return Put(ref headOut, at, "Bad Request");
+    if (status == 401) return Put(ref headOut, at, "Unauthorized");
+    if (status == 403) return Put(ref headOut, at, "Forbidden");
+    if (status == 404) return Put(ref headOut, at, "Not Found");
+    if (status == 405) return Put(ref headOut, at, "Method Not Allowed");
+    if (status == 408) return Put(ref headOut, at, "Request Timeout");
+    if (status == 409) return Put(ref headOut, at, "Conflict");
+    if (status == 411) return Put(ref headOut, at, "Length Required");
+    if (status == 413) return Put(ref headOut, at, "Content Too Large");
+    if (status == 415) return Put(ref headOut, at, "Unsupported Media Type");
+    if (status == 426) return Put(ref headOut, at, "Upgrade Required");
+    if (status == 431) return Put(ref headOut, at, "Request Header Fields Too Large");
+    if (status == 500) return Put(ref headOut, at, "Internal Server Error");
+    if (status == 501) return Put(ref headOut, at, "Not Implemented");
+    if (status == 503) return Put(ref headOut, at, "Service Unavailable");
+    if (status == 505) return Put(ref headOut, at, "HTTP Version Not Supported");
+    return at;                  // a status with no reason given: allowed
+}
+
+// ---- The client ----
+
+enum Fetch : byte { Nothing, Waiting, Arriving, Done, Failed }
+enum Failure : byte { Not, NoName, NoSocket, Unreachable, TimedOut, Broken }
+
+const int AskRoom = 2048;           // a request, with its body
+const int GotRoom = 1024;           // an answer's head
+const uint AnswerWait = 10000;      // ms for the server to connect and answer, and between parts
+
+static byte fetch;                  // a Fetch, as a number
+static byte failure;                // a Failure
+static int csock = -1;
+static int cclosing = -1;           // a socket still closing: freed when it has
+static uint cclosingAt;
+static bool resolving;              // DNS is asked for the server's address
+static uint targetPort;
+static bool askOut;
+static uint heardAt;                // when the server last connected, or sent
+static byte[2048] ask;
+static int askCount;
+static byte[254] hostName;
+static int tlsCount;                // https: the host's name, hostName[0 .. tlsCount], for TLS; 0 for http
+static byte[1024] got;
+static int gotCount;
+static int gotLooked;               // got[0 .. gotLooked] has no head's end
+static int gotHead;                 // where the body starts in got: -1 not yet
+static int gotGiven;                // got[gotHead .. gotGiven] has gone to Read
+static int answerStatus;
+static int bodyLength;              // -1: until the server closes
+static int bodyGot;
+static bool noBody;
+
+static bool Get(in byte[] url) {
+    return Request(Method.Get, url, "", "", 0);
+}
+
+static bool Post(in byte[] url, in byte[] contentType, in byte[] body, int count)
+    requires 0 <= count && count <= body.Length
+{
+    return Request(Method.Post, url, contentType, body, count);
+}
+
+// Asks for http://host[:port][/path], or https:// (TLS, port 443 unless the
+// URL says another; the program checks the server's chain when
+// Tls.Checking() says so, and needs stream_tls.clank): Fetched says how it
+// goes. The host is an address (192.168.1.10) or a name DNS knows; for
+// https, a name its certificate is for. False: a request is still under
+// way; the URL has a space; the request is too long; there is no socket
+// free, no DNS server for a name, or no TLS for https (one TLS connection
+// at a time).
+static bool Request(Method method, in byte[] url, in byte[] contentType, in byte[] body, int count)
+    requires 0 <= count && count <= body.Length
+{
+    return RequestWith(method, url, "", contentType, body, count);
+}
+
+// The same, with more fields in the request's head: `fields` is their
+// lines, each ending in "\r\n" ("Authorization: Bearer abc\r\n").
+static bool RequestWith(Method method, in byte[] url, in byte[] fields, in byte[] contentType, in byte[] body, int count)
+    requires 0 <= count && count <= body.Length
+{
+    if (fetch == (byte)Fetch.Waiting || fetch == (byte)Fetch.Arriving) return false;
+    int end = Net.TextLength(url);
+    for (int k = 0; k < end; k++) {
+        if (url[k] <= 32) return false;
+    }
+    int at = 0;
+    bool secure = false;
+    if (end >= 7 && Net.Small(url[0]) == 104 && Net.Small(url[1]) == 116 && Net.Small(url[2]) == 116 && Net.Small(url[3]) == 112) {
+        if (url[4] == 58 && url[5] == 47 && url[6] == 47) {
+            at = 7;
+        } else if (end >= 8 && Net.Small(url[4]) == 115 && url[5] == 58 && url[6] == 47 && url[7] == 47) {
+            at = 8;
+            secure = true;
+        }
+    }
+    int hostAt = at;
+    while (at < end && url[at] != 58 && url[at] != 47 && url[at] != 63) at++;
+    int hostCount = at - hostAt;
+    if (hostCount < 1 || hostCount > 253) return false;
+    uint port = 80;
+    if (secure) port = 443;
+    uint usual = port;
+    if (at < end && url[at] == 58) {
+        int p = at + 1;
+        at = p;
+        while (at < end && url[at] != 47 && url[at] != 63) at++;
+        int v = Number(url, p, at - p);
+        if (v < 1 || v > 65535) return false;
+        port = (uint)v;
+    }
+    int pathAt = at;
+
+    // The request, whole: it waits here until TCP is through.
+    int o = PutMethod(ref ask, 0, method);
+    o = Put(ref ask, o, " ");
+    if (pathAt >= end || url[pathAt] != 47) o = Put(ref ask, o, "/");
+    o = PutFrom(ref ask, o, url, pathAt, end - pathAt);
+    o = Put(ref ask, o, " HTTP/1.0\r\nHost: ");
+    o = PutFrom(ref ask, o, url, hostAt, hostCount);
+    if (port != usual) {
+        o = Put(ref ask, o, ":");
+        o = PutNumber(ref ask, o, port);
+    }
+    o = Put(ref ask, o, "\r\nUser-Agent: clanker\r\nConnection: close\r\n");
+    o = Put(ref ask, o, fields);
+    if (count > 0 || method == Method.Post || method == Method.Put || method == Method.Patch) {
+        if (Net.TextLength(contentType) > 0) {
+            o = Put(ref ask, o, "Content-Type: ");
+            o = Put(ref ask, o, contentType);
+            o = Put(ref ask, o, "\r\n");
+        }
+        o = Put(ref ask, o, "Content-Length: ");
+        o = PutNumber(ref ask, o, (uint)count);
+        o = Put(ref ask, o, "\r\n");
+    }
+    o = Put(ref ask, o, "\r\n");
+    o = PutFrom(ref ask, o, body, 0, count);
+    if (o < 0) return false;
+    askCount = o;
+
+    uint address = Dotted(url, hostAt, hostCount);
+    if (PutFrom(ref hostName, 0, url, hostAt, hostCount) < 0) return false;
+    int tc = secure ? hostCount : 0;
+    int old = cclosing;
+    if (secure && old >= 0 && old < Net.TcpSockets && Stream.Secure(old)) {
+        Stream.Free(old);                   // the last TLS connection, still closing: one at a time
+        cclosing = -1;
+    }
+    int s = -1;
+    if (address == 0) {
+        if (!Net.DnsAskFirst(hostName, hostCount)) return false;
+    } else {
+        s = Stream.Open(address, port, hostName, 0, tc);
+        if (s < 0) return false;
+    }
+    tlsCount = tc;
+    csock = s;
+    resolving = address == 0;
+    targetPort = port;
+    fetch = (byte)Fetch.Waiting;
+    failure = (byte)Failure.Not;
+    askOut = false;
+    heardAt = Net.now;
+    gotCount = 0;
+    gotLooked = 0;
+    gotHead = -1;
+    gotGiven = 0;
+    answerStatus = 0;
+    bodyLength = -1;
+    bodyGot = 0;
+    noBody = method == Method.Head;
+    return true;
+}
+
+// An address written as four numbers, or 0.
+static uint Dotted(in byte[] b, int at, int count) {
+    if (at < 0 || count < 7 || count > 15 || at > b.Length - count) return 0;
+    uint v = 0;
+    int part = 0;
+    int digits = 0;
+    int parts = 0;
+    for (int k = 0; k <= count; k++) {
+        if (k == count || b[at + k] == 46) {
+            if (digits == 0 || part > 255) return 0;
+            v = v << 8 | (uint)part;
+            parts++;
+            part = 0;
+            digits = 0;
+        } else {
+            int d = b[at + k] - 48;
+            if (d < 0 || d > 9 || digits >= 3) return 0;
+            part = part * 10 + d;
+            digits++;
+        }
+    }
+    return parts == 4 ? v : 0;
+}
+
+static Fetch Fetched() {
+    return (Fetch)fetch;
+}
+
+static Failure Why() {
+    return (Failure)failure;
+}
+
+// The answer's status: 0 until its head has come.
+static int Status() {
+    return answerStatus;
+}
+
+// The body's length, as the answer's head says it: -1 if it doesn't (the
+// body ends when the server closes), or the head hasn't come.
+static int BodyLength() {
+    return bodyLength;
+}
+
+// A field of the answer's head, as Header gives one of a request's.
+static int AnswerHeader(in byte[] name, ref byte[] to) {
+    int end = gotHead;
+    if (end < 0) return -1;
+    int at = Field(got, end, name, out int n);
+    if (at < 0) return -1;
+    if (n > to.Length) n = to.Length;
+    if (n < 0 || at > GotRoom - n) return -1;
+    Net.Copy(ref to, 0, got, at, n);
+    if (n < to.Length) to[n] = 0;
+    return n;
+}
+
+// Bytes of the body that have arrived, put from to[at] on, `most` at most:
+// how many. Once all have been read, Fetched says Done.
+static int Read(ref byte[] to, int at, int most)
+    requires 0 <= at && at <= to.Length
+{
+    if (fetch != (byte)Fetch.Arriving) return 0;
+    int limit = most;
+    if (limit > to.Length - at) limit = to.Length - at;
+    if (bodyLength >= 0 && limit > bodyLength - bodyGot) limit = bodyLength - bodyGot;
+    int n = 0;
+    if (limit > 0) {
+        // First what came with the head, then from the socket.
+        int from = gotGiven;
+        int left = gotCount - from;
+        if (left > 0) {
+            n = left < limit ? left : limit;
+            if (from >= 0 && from <= GotRoom - n) {
+                Net.Copy(ref to, at, got, from, n);
+                gotGiven = from + n;
+            } else {
+                n = 0;      // never
+            }
+        }
+        int s = csock;
+        if (n < limit && s >= 0 && s < Net.TcpSockets) n += Stream.ReceiveAt(s, ref to, at + n, limit - n);
+        bodyGot += n;
+        if (n > 0) heardAt = Net.now;
+    }
+    Settle();
+    return n;
+}
+
+// Stops the request under way.
+static void Cancel() {
+    if (fetch == (byte)Fetch.Waiting || fetch == (byte)Fetch.Arriving) Finish(Fetch.Nothing, Failure.Not, false);
+}
+
+// The request is over: its socket closes after what is still to go
+// (`gently`), or is cut at once.
+static void Finish(Fetch how, Failure why, bool gently) {
+    fetch = (byte)how;
+    failure = (byte)why;
+    resolving = false;
+    int s = csock;
+    csock = -1;
+    if (s < 0 || s >= Net.TcpSockets) return;
+    if (gently && Stream.Why(s) == Net.TcpEnd.Not) {
+        int old = cclosing;
+        if (old >= 0 && old < Net.TcpSockets) Stream.Free(old);
+        Stream.Close(s);
+        cclosing = s;
+        cclosingAt = Net.now;
+    } else {
+        Stream.Free(s);
+    }
+}
+
+// Whether the body is all in, and read.
+static void Settle() {
+    if (fetch != (byte)Fetch.Arriving) return;
+    if (bodyLength >= 0 && bodyGot >= bodyLength) {
+        Finish(Fetch.Done, Failure.Not, true);
+        return;
+    }
+    int s = csock;
+    if (s < 0 || s >= Net.TcpSockets || gotGiven < gotCount || !Stream.Ended(s)) return;
+    // The server has closed, and all it sent has been read.
+    Net.TcpEnd why = Stream.Why(s);
+    if (bodyLength < 0 && (why == Net.TcpEnd.Not || why == Net.TcpEnd.Closed)) Finish(Fetch.Done, Failure.Not, true);
+    else Finish(Fetch.Failed, Failure.Broken, false);
+}
+
+static void ClientPoll() {
+    Stream.Poll();
+    int old = cclosing;
+    if (old >= 0 && old < Net.TcpSockets && (Stream.Gone(old) || Net.Due(cclosingAt + CloseWait))) {
+        Stream.Free(old);
+        cclosing = -1;
+    }
+    if (fetch == (byte)Fetch.Arriving) {
+        Settle();
+        int a = csock;
+        if (fetch != (byte)Fetch.Arriving || a < 0 || a >= Net.TcpSockets) return;
+        if (Stream.Waiting(a) > 0) heardAt = Net.now;      // the program hasn't read it yet
+        if (Net.Due(heardAt + AnswerWait)) Finish(Fetch.Failed, Failure.TimedOut, false);
+        return;
+    }
+    if (fetch != (byte)Fetch.Waiting) return;
+    if (resolving) {
+        Net.Asked asked = Net.DnsAnswer(out uint ip);
+        if (asked == Net.Asked.Waiting) return;
+        if (asked != Net.Asked.Found || ip == 0) {
+            Finish(Fetch.Failed, Failure.NoName, false);
+            return;
+        }
+        resolving = false;
+        uint port = targetPort;
+        if (port < 1 || port > 65535) port = 80;    // never
+        int tc = tlsCount;
+        if (tc < 0 || tc > 253) tc = 0;             // never
+        int c = Stream.Open(ip, port, hostName, 0, tc);
+        if (c < 0) {
+            Finish(Fetch.Failed, Failure.NoSocket, false);
+            return;
+        }
+        csock = c;
+        heardAt = Net.now;
+        return;
+    }
+    int s = csock;
+    if (s < 0 || s >= Net.TcpSockets) {
+        Finish(Fetch.Failed, Failure.Broken, false);    // never
+        return;
+    }
+    Net.TcpEnd why = Stream.Why(s);
+    if (why != Net.TcpEnd.Not) {
+        Failure f = Failure.Broken;
+        if (!askOut) f = why == Net.TcpEnd.TimedOut ? Failure.TimedOut : Failure.Unreachable;
+        Finish(Fetch.Failed, f, false);
+        return;
+    }
+    if (!askOut) {
+        if (!Stream.Up(s)) {
+            if (Net.Due(heardAt + AnswerWait)) Finish(Fetch.Failed, Failure.TimedOut, false);
+            return;
+        }
+        int n = askCount;
+        if (n < 0 || n > AskRoom) return;   // never
+        Stream.Send(s, ask, n);             // the socket's room is all free: it takes it all
+        askOut = true;
+        heardAt = Net.now;
+    }
+    // The answer's head.
+    int at = gotCount;
+    if (at < 0 || at > GotRoom) return;     // never
+    int more = Stream.ReceiveAt(s, ref got, at, GotRoom - at);
+    gotCount = at + more;
+    if (more > 0) heardAt = Net.now;
+    int end = -1;
+    int code = -1;
+    while (true) {
+        end = HeadEnd(got, gotLooked - 3, gotCount);
+        if (end < 0) {
+            gotLooked = gotCount;
+            if (gotCount >= GotRoom || Stream.Ended(s)) Finish(Fetch.Failed, Failure.Broken, false);
+            else if (Net.Due(heardAt + AnswerWait)) Finish(Fetch.Failed, Failure.TimedOut, false);
+            return;
+        }
+        // HTTP/1.x SSS reason
+        code = -1;
+        if (end >= 16 && Same(got, 0, 5, "HTTP/") && got[8] == 32) code = Number(got, 9, 3);
+        if (code < 100) {
+            Finish(Fetch.Failed, Failure.Broken, false);
+            return;
+        }
+        if (code >= 200) break;
+        // 100 Continue and the like: the real answer follows. What came
+        // after this head moves to the front.
+        int rest = gotCount - end;
+        for (int k = 0; k < rest && end + k < GotRoom; k++) got[k] = got[end + k];
+        gotCount = rest;
+        gotLooked = 0;
+    }
+    answerStatus = code;
+    int cl = Field(got, end, "content-length", out int clCount);
+    bodyLength = cl >= 0 ? Number(got, cl, clCount) : -1;
+    if (noBody || code == 204 || code == 304) bodyLength = 0;
+    gotHead = end;
+    gotGiven = end;
+    fetch = (byte)Fetch.Arriving;
+    Settle();
+}

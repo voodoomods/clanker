@@ -1,0 +1,459 @@
+// ChaCha20 and Poly1305, and the two together as one AEAD (RFC 8439): the
+// cipher of TLS 1.3's TLS_CHACHA20_POLY1305_SHA256. Part of the library
+// net.clank describes.
+//
+//     ChaCha.Seal(key, nonce, aad, aadCount, ref data, at, count, ref tag, tagAt);
+//     if (!ChaCha.Open(key, nonce, aad, aadCount, ref data, at, count, tag, tagAt)) ...  // refused
+//
+// Seal encrypts data[at .. at + count] in place and writes its 16-byte tag;
+// Open checks the tag first and decrypts in place only if it is right, so
+// a forged record's bytes are never given out as text.
+//
+// The key and the text are secret: nothing here branches on them or reads
+// an array at a place they choose, so it takes as long whatever they are.
+// The lengths are not secret.
+
+namespace ChaCha;
+
+// The four constant words, "expand 32-byte k".
+const uint C0 = 0x61707865;
+const uint C1 = 0x3320646E;
+const uint C2 = 0x79622D32;
+const uint C3 = 0x6B206574;
+
+// b[at .. at + 4], low byte first.
+static uint Le32(in byte[] b, int at)
+    requires 0 <= at && at <= b.Length - 4
+{
+    return (uint)b[at] | ((uint)b[at + 1] << 8) | ((uint)b[at + 2] << 16) | ((uint)b[at + 3] << 24);
+}
+
+static void PutLe32(ref byte[] b, int at, uint v)
+    requires 0 <= at && at <= b.Length - 4
+{
+    b[at] = (byte)v;
+    b[at + 1] = (byte)(v >> 8);
+    b[at + 2] = (byte)(v >> 16);
+    b[at + 3] = (byte)(v >> 24);
+}
+
+static void Quarter(ref uint a, ref uint b, ref uint c, ref uint d) {
+    a += b; d ^= a; d = (d << 16) | (d >> 16);
+    c += d; b ^= c; b = (b << 12) | (b >> 20);
+    a += b; d ^= a; d = (d << 8) | (d >> 24);
+    c += d; b ^= c; b = (b << 7) | (b >> 25);
+}
+
+// ChaCha20's block function (RFC 8439, 2.3): the 64 bytes of key stream for
+// the state s, as sixteen words into x.
+static void Block(ref uint[16] x, in uint[16] s) {
+    uint x0 = s[0];
+    uint x1 = s[1];
+    uint x2 = s[2];
+    uint x3 = s[3];
+    uint x4 = s[4];
+    uint x5 = s[5];
+    uint x6 = s[6];
+    uint x7 = s[7];
+    uint x8 = s[8];
+    uint x9 = s[9];
+    uint x10 = s[10];
+    uint x11 = s[11];
+    uint x12 = s[12];
+    uint x13 = s[13];
+    uint x14 = s[14];
+    uint x15 = s[15];
+    for (int round = 0; round < 10; round++) {
+        Quarter(ref x0, ref x4, ref x8, ref x12);
+        Quarter(ref x1, ref x5, ref x9, ref x13);
+        Quarter(ref x2, ref x6, ref x10, ref x14);
+        Quarter(ref x3, ref x7, ref x11, ref x15);
+        Quarter(ref x0, ref x5, ref x10, ref x15);
+        Quarter(ref x1, ref x6, ref x11, ref x12);
+        Quarter(ref x2, ref x7, ref x8, ref x13);
+        Quarter(ref x3, ref x4, ref x9, ref x14);
+    }
+    x[0] = x0 + s[0];
+    x[1] = x1 + s[1];
+    x[2] = x2 + s[2];
+    x[3] = x3 + s[3];
+    x[4] = x4 + s[4];
+    x[5] = x5 + s[5];
+    x[6] = x6 + s[6];
+    x[7] = x7 + s[7];
+    x[8] = x8 + s[8];
+    x[9] = x9 + s[9];
+    x[10] = x10 + s[10];
+    x[11] = x11 + s[11];
+    x[12] = x12 + s[12];
+    x[13] = x13 + s[13];
+    x[14] = x14 + s[14];
+    x[15] = x15 + s[15];
+}
+
+// ChaCha20 as a stream: Xor may be called on pieces of any length.
+struct ChaCha20 {
+    uint[16] s;                     // the state: constants, key, counter, nonce
+    uint[16] stream;                // the current block's key stream
+    int used;                       // bytes of it used (64: none left)
+
+    // key[keyAt .. + 32], nonce[nonceAt .. + 12], the first block's number.
+    public void Begin(in byte[] key, int keyAt, in byte[] nonce, int nonceAt, uint counter)
+        requires 0 <= keyAt && keyAt <= key.Length - 32
+        requires 0 <= nonceAt && nonceAt <= nonce.Length - 12
+    {
+        s[0] = C0;
+        s[1] = C1;
+        s[2] = C2;
+        s[3] = C3;
+        s[4] = Le32(key, keyAt);
+        s[5] = Le32(key, keyAt + 4);
+        s[6] = Le32(key, keyAt + 8);
+        s[7] = Le32(key, keyAt + 12);
+        s[8] = Le32(key, keyAt + 16);
+        s[9] = Le32(key, keyAt + 20);
+        s[10] = Le32(key, keyAt + 24);
+        s[11] = Le32(key, keyAt + 28);
+        s[12] = counter;
+        s[13] = Le32(nonce, nonceAt);
+        s[14] = Le32(nonce, nonceAt + 4);
+        s[15] = Le32(nonce, nonceAt + 8);
+        used = 64;
+    }
+
+    // data[at .. at + count] XORed with the key stream, in place.
+    public void Xor(ref byte[] data, int at, int count)
+        requires 0 <= at && at <= data.Length
+        requires 0 <= count && count <= data.Length
+        requires at + count <= data.Length
+    {
+        int p = at;
+        int end = at + count;
+        // What is left of the last block.
+        int u = used;
+        while (p < end && u < 64) {
+            data[p] ^= (byte)(stream[(u >> 2) & 15] >> ((u & 3) * 8));
+            u++;
+            p++;
+        }
+        // Whole blocks.
+        while (p <= end - 64) {
+            Block(ref stream, s);
+            s[12]++;
+            XorBlock(ref data, p);
+            p += 64;
+        }
+        // The start of one more.
+        if (p < end) {
+            Block(ref stream, s);
+            s[12]++;
+            u = 0;
+            while (p < end) {
+                data[p] ^= (byte)(stream[(u >> 2) & 15] >> ((u & 3) * 8));
+                u++;
+                p++;
+            }
+        }
+        used = u;
+    }
+
+    void XorBlock(ref byte[] data, int at)
+        requires 0 <= at && at <= data.Length - 64
+    {
+        int end = at + 60;
+        int i = 0;
+        for (int p = at; p <= end; p += 4) {
+            PutLe32(ref data, p, Le32(data, p) ^ stream[i & 15]);
+            i++;
+        }
+    }
+
+    // The block's first 32 bytes of key stream, for Poly1305's key (RFC
+    // 8439, 2.6): the block counted 0.
+    public void FirstBytes(ref byte[] to, int at)
+        requires 0 <= at && at <= to.Length - 32
+    {
+        Block(ref stream, s);
+        s[12]++;
+        PutLe32(ref to, at, stream[0]);
+        PutLe32(ref to, at + 4, stream[1]);
+        PutLe32(ref to, at + 8, stream[2]);
+        PutLe32(ref to, at + 12, stream[3]);
+        PutLe32(ref to, at + 16, stream[4]);
+        PutLe32(ref to, at + 20, stream[5]);
+        PutLe32(ref to, at + 24, stream[6]);
+        PutLe32(ref to, at + 28, stream[7]);
+        used = 64;
+    }
+}
+
+// Poly1305's whole blocks of 16 bytes in m[at .. end], each with the bit above it: 1 << 24 in
+// the top limb for a whole block, 0 for the last one padded (Finish).
+static void PolyBlocks(ref uint[5] h, in uint[5] r, in byte[] m, int at, int end, uint high)
+    requires 0 <= at && at <= end && end <= m.Length
+{
+    uint r0 = r[0];
+    uint r1 = r[1];
+    uint r2 = r[2];
+    uint r3 = r[3];
+    uint r4 = r[4];
+    uint s1 = r1 * 5;
+    uint s2 = r2 * 5;
+    uint s3 = r3 * 5;
+    uint s4 = r4 * 5;
+    uint a0 = h[0];
+    uint a1 = h[1];
+    uint a2 = h[2];
+    uint a3 = h[3];
+    uint a4 = h[4];
+    int p = at;
+    while (p <= end - 16) {
+        a0 += Le32(m, p) & 0x3FFFFFF;
+        a1 += (Le32(m, p + 3) >> 2) & 0x3FFFFFF;
+        a2 += (Le32(m, p + 6) >> 4) & 0x3FFFFFF;
+        a3 += (Le32(m, p + 9) >> 6) & 0x3FFFFFF;
+        a4 += (Le32(m, p + 12) >> 8) | high;
+        ulong d0 = (ulong)a0 * r0 + (ulong)a1 * s4 + (ulong)a2 * s3 + (ulong)a3 * s2 + (ulong)a4 * s1;
+        ulong d1 = (ulong)a0 * r1 + (ulong)a1 * r0 + (ulong)a2 * s4 + (ulong)a3 * s3 + (ulong)a4 * s2;
+        ulong d2 = (ulong)a0 * r2 + (ulong)a1 * r1 + (ulong)a2 * r0 + (ulong)a3 * s4 + (ulong)a4 * s3;
+        ulong d3 = (ulong)a0 * r3 + (ulong)a1 * r2 + (ulong)a2 * r1 + (ulong)a3 * r0 + (ulong)a4 * s4;
+        ulong d4 = (ulong)a0 * r4 + (ulong)a1 * r3 + (ulong)a2 * r2 + (ulong)a3 * r1 + (ulong)a4 * r0;
+        d1 += d0 >> 26;
+        a0 = (uint)d0 & 0x3FFFFFF;
+        d2 += d1 >> 26;
+        a1 = (uint)d1 & 0x3FFFFFF;
+        d3 += d2 >> 26;
+        a2 = (uint)d2 & 0x3FFFFFF;
+        d4 += d3 >> 26;
+        a3 = (uint)d3 & 0x3FFFFFF;
+        uint c = (uint)(d4 >> 26);
+        a4 = (uint)d4 & 0x3FFFFFF;
+        a0 += c * 5;
+        c = a0 >> 26;
+        a0 &= 0x3FFFFFF;
+        a1 += c;
+        p += 16;
+    }
+    h[0] = a0;
+    h[1] = a1;
+    h[2] = a2;
+    h[3] = a3;
+    h[4] = a4;
+}
+
+
+// Poly1305 (RFC 8439, 2.5): the 130-bit accumulator in five limbs of 26
+// bits, each product of two limbs one multiplication of 32 by 32 bits into
+// 64, as poly1305-donna does.
+struct Poly1305 {
+    uint[5] r;                      // the key's first half, clamped
+    uint[5] h;                      // the accumulator
+    uint[4] pad;                    // s, the key's second half
+    byte[16] buf;                   // the block being filled
+    int n;                          // bytes in buf
+
+    // The one-time key key[at .. at + 32].
+    public void Begin(in byte[] key, int at)
+        requires 0 <= at && at <= key.Length - 32
+    {
+        // r, clamped as the RFC says.
+        r[0] = Le32(key, at) & 0x3FFFFFF;
+        r[1] = (Le32(key, at + 3) >> 2) & 0x3FFFF03;
+        r[2] = (Le32(key, at + 6) >> 4) & 0x3FFC0FF;
+        r[3] = (Le32(key, at + 9) >> 6) & 0x3F03FFF;
+        r[4] = (Le32(key, at + 12) >> 8) & 0x00FFFFF;
+        for (int i = 0; i < 5; i++) h[i] = 0;
+        pad[0] = Le32(key, at + 16);
+        pad[1] = Le32(key, at + 20);
+        pad[2] = Le32(key, at + 24);
+        pad[3] = Le32(key, at + 28);
+        n = 0;
+    }
+
+    // m[at .. at + count] after what was added before.
+    public void Add(in byte[] m, int at, int count)
+        requires 0 <= at && at <= m.Length
+        requires 0 <= count && count <= m.Length
+        requires at + count <= m.Length
+    {
+        int p = at;
+        int end = at + count;
+        int b = n;
+        if (b < 0 || b > 15) b = 0;     // never
+        if (b > 0) {
+            while (p < end && b < 16) {
+                buf[b] = m[p];
+                b++;
+                p++;
+            }
+            if (b < 16) {
+                n = b;
+                return;
+            }
+            PolyBlocks(ref h, r, buf, 0, 16, 1 << 24);
+            b = 0;
+        }
+        // The whole blocks; PolyBlocks leaves what is left over.
+        PolyBlocks(ref h, r, m, p, end, 1 << 24);
+        p += (end - p) & ~15;
+        while (p < end && b < 16) {
+            buf[b] = m[p];
+            b++;
+            p++;
+        }
+        n = b;
+    }
+
+    // Zeros up to the next 16 bytes, as the AEAD's text and its added data
+    // are padded (RFC 8439, 2.8).
+    public void Pad() {
+        int b = n;
+        if (b <= 0 || b > 15) return;
+        for (int i = b; i < 16; i++) buf[i] = 0;
+        PolyBlocks(ref h, r, buf, 0, 16, 1 << 24);
+        n = 0;
+    }
+
+    // The 16-byte tag into tag[at ..].
+    public void Finish(ref byte[] tag, int at)
+        requires 0 <= at && at <= tag.Length - 16
+    {
+        int b = n;
+        if (b > 0 && b < 16) {
+            // The last block: its bytes, a 1 after them, zeros up to 16.
+            buf[b] = 1;
+            for (int i = b + 1; i < 16; i++) buf[i] = 0;
+            PolyBlocks(ref h, r, buf, 0, 16, 0);
+            n = 0;
+        }
+        // h fully carried, then h - p computed, and taken if not negative.
+        uint h0 = h[0];
+        uint h1 = h[1];
+        uint h2 = h[2];
+        uint h3 = h[3];
+        uint h4 = h[4];
+        uint c = h1 >> 26;
+        h1 &= 0x3FFFFFF;
+        h2 += c;
+        c = h2 >> 26;
+        h2 &= 0x3FFFFFF;
+        h3 += c;
+        c = h3 >> 26;
+        h3 &= 0x3FFFFFF;
+        h4 += c;
+        c = h4 >> 26;
+        h4 &= 0x3FFFFFF;
+        h0 += c * 5;
+        c = h0 >> 26;
+        h0 &= 0x3FFFFFF;
+        h1 += c;
+        uint g0 = h0 + 5;
+        c = g0 >> 26;
+        g0 &= 0x3FFFFFF;
+        uint g1 = h1 + c;
+        c = g1 >> 26;
+        g1 &= 0x3FFFFFF;
+        uint g2 = h2 + c;
+        c = g2 >> 26;
+        g2 &= 0x3FFFFFF;
+        uint g3 = h3 + c;
+        c = g3 >> 26;
+        g3 &= 0x3FFFFFF;
+        uint g4 = h4 + c - (1 << 26);
+        uint take = (g4 >> 31) - 1;     // all ones if h >= p
+        uint keep = ~take;
+        h0 = (h0 & keep) | (g0 & take);
+        h1 = (h1 & keep) | (g1 & take);
+        h2 = (h2 & keep) | (g2 & take);
+        h3 = (h3 & keep) | (g3 & take);
+        h4 = (h4 & keep) | (g4 & take);
+        // To 128 bits, plus s.
+        uint w0 = h0 | (h1 << 26);
+        uint w1 = (h1 >> 6) | (h2 << 20);
+        uint w2 = (h2 >> 12) | (h3 << 14);
+        uint w3 = (h3 >> 18) | (h4 << 8);
+        ulong f = (ulong)w0 + pad[0];
+        PutLe32(ref tag, at, (uint)f);
+        f = (ulong)w1 + pad[1] + (f >> 32);
+        PutLe32(ref tag, at + 4, (uint)f);
+        f = (ulong)w2 + pad[2] + (f >> 32);
+        PutLe32(ref tag, at + 8, (uint)f);
+        f = (ulong)w3 + pad[3] + (f >> 32);
+        PutLe32(ref tag, at + 12, (uint)f);
+    }
+}
+
+// ---- the AEAD ----
+
+// The tag of aad[0 .. aadCount] and data[at .. at + count], the
+// ciphertext, under the one-time key the cipher gives (RFC 8439, 2.8).
+static void Tag(ref ChaCha20 cipher, in byte[] aad, int aadCount, in byte[] data, int at, int count,
+                ref byte[16] tag)
+    requires 0 <= aadCount && aadCount <= aad.Length
+    requires 0 <= at && at <= data.Length
+    requires 0 <= count && count <= data.Length
+    requires at + count <= data.Length
+{
+    byte[32] one;
+    cipher.FirstBytes(ref one, 0);
+    Poly1305 mac;
+    mac.Begin(one, 0);
+    mac.Add(aad, 0, aadCount);
+    mac.Pad();
+    mac.Add(data, at, count);
+    mac.Pad();
+    byte[16] lengths;
+    PutLe32(ref lengths, 0, (uint)aadCount);
+    PutLe32(ref lengths, 8, (uint)count);
+    mac.Add(lengths, 0, 16);
+    mac.Finish(ref tag, 0);
+    for (int i = 0; i < 32; i++) one[i] = 0;
+}
+
+// Encrypts data[at .. at + count] in place under key[0 .. 32] and
+// nonce[0 .. 12], with aad[0 .. aadCount] authenticated too; the tag into
+// tag[tagAt .. tagAt + 16].
+static void Seal(in byte[] key, in byte[] nonce, in byte[] aad, int aadCount, ref byte[] data, int at, int count,
+                 ref byte[] tag, int tagAt)
+    requires key.Length >= 32 && nonce.Length >= 12
+    requires 0 <= aadCount && aadCount <= aad.Length
+    requires 0 <= at && at <= data.Length
+    requires 0 <= count && count <= data.Length
+    requires at + count <= data.Length
+    requires 0 <= tagAt && tagAt <= tag.Length - 16
+{
+    ChaCha20 cipher;
+    cipher.Begin(key, 0, nonce, 0, 1);
+    cipher.Xor(ref data, at, count);
+    ChaCha20 first;
+    first.Begin(key, 0, nonce, 0, 0);
+    byte[16] t;
+    Tag(ref first, aad, aadCount, data, at, count, ref t);
+    for (int i = 0; i < 16; i++) tag[tagAt + i] = t[i];
+}
+
+// Checks tag[tagAt .. + 16] against data[at .. at + count], the
+// ciphertext, and aad[0 .. aadCount]; if it is right, decrypts the data in
+// place and says true. If not, the data is left as it was.
+static bool Open(in byte[] key, in byte[] nonce, in byte[] aad, int aadCount, ref byte[] data, int at, int count,
+                 in byte[] tag, int tagAt)
+    requires key.Length >= 32 && nonce.Length >= 12
+    requires 0 <= aadCount && aadCount <= aad.Length
+    requires 0 <= at && at <= data.Length
+    requires 0 <= count && count <= data.Length
+    requires at + count <= data.Length
+    requires 0 <= tagAt && tagAt <= tag.Length - 16
+{
+    ChaCha20 first;
+    first.Begin(key, 0, nonce, 0, 0);
+    byte[16] t;
+    Tag(ref first, aad, aadCount, data, at, count, ref t);
+    // Compared in constant time: how soon it differs tells nothing.
+    uint differ = 0;
+    for (int i = 0; i < 16; i++) differ |= (uint)(t[i] ^ tag[tagAt + i]);
+    if (differ != 0) return false;
+    ChaCha20 cipher;
+    cipher.Begin(key, 0, nonce, 0, 1);
+    cipher.Xor(ref data, at, count);
+    return true;
+}

@@ -1,0 +1,606 @@
+// Skins: what the window and its widgets are made of, and the drawing of
+// their faces.
+//
+// A skin is a Look: colours, materials and sizes. Four are given:
+// Gunmetal (the default: dark brushed metal, a green display), Chrome (light
+// brushed metal, a blue display), Gel (glossy colours on white stripes) and
+// Classic (the grey bevelled windows of the nineties). A program may take
+// one and change it, or fill in its own, and give it to Skin().
+//
+// Every face is lit from the top left. A face that costs much to draw (a
+// plate of brushed metal, a knob) is drawn once into the store of parts
+// (draw.clank) for its skin, size and state, and copied after.
+
+using GuiIn;
+using Gui;
+
+namespace Gui {
+
+struct Look {
+    public bool dark;               // light text on a dark face
+    public uint face, faceLow;      // the window's body, at its top and its bottom
+    public int brush;               // streaks of brushed metal, 0 to 40 (0: none)
+    public int grain;               // fine grain, 0 to 20
+    public int stripes;             // pinstripes this many points apart (0: none)
+    public uint panel, panelLow;    // a group's plate
+    public uint hi, lo;             // the light and the shade on edges
+    public int hiA, loA;            // how strong, 0 to 255
+    public uint text, textDim;      // text on the face, and less important text
+    public uint etch;               // a line under text cut into the face, 1 pixel down
+    public int etchA;
+    public uint button, buttonLow;  // a button's body, top and bottom
+    public uint buttonText;
+    public uint accent, accentLow;  // what is on, chosen or filled
+    public uint accentText;
+    public uint glass, glassLow;    // displays and wells
+    public uint lit, unlit;         // a display's glowing colour, and a dark segment's
+    public uint field, fieldText;   // a text box, and a list
+    public uint focus;              // the ring of the focus
+    public uint title, titleLow, titleText;     // a skinned window's title bar
+    public uint shadow;
+    public int radius;              // a button's corners, points
+    public int bevel;               // the width of an edge's slope, points
+    public int gloss;               // the shine on a button, 0 to 255
+    public bool classic;            // hard one-pixel bevels, flat colours
+    public bool screws;             // screws in a plate's corners
+    public int margin, gap;         // around the window's content, and between widgets, points
+    public int controlH;            // a button's height, points
+    public int textSize, titleH;    // points
+    public int labelW;              // the least width of a text box's or a slider's label, points
+}
+
+// v kept from lo to hi (lo if hi < lo). With the language's Min and Max, what
+// a program needs to keep a number in range; a program's own Clamp is its own.
+static int Clamp(int v, int lo, int hi) {
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+// Dark brushed gunmetal with a green display: the default.
+static Look Gunmetal() {
+    Look l;
+    l.dark = true;
+    l.face = 0xFF4B5159u; l.faceLow = 0xFF2B2F34u;
+    l.brush = 16; l.grain = 3; l.stripes = 0;
+    l.panel = 0xFF3E434Au; l.panelLow = 0xFF2E3237u;
+    l.hi = 0xFFFFFFFFu; l.lo = 0xFF000000u; l.hiA = 90; l.loA = 170;
+    l.text = 0xFFE9EDF1u; l.textDim = 0xFFC4CBD3u;
+    l.etch = 0xFF000000u; l.etchA = 150;
+    l.button = 0xFF52575Eu; l.buttonLow = 0xFF33373Du; l.buttonText = 0xFFF4F6F8u;
+    l.accent = 0xFF3BE07Eu; l.accentLow = 0xFF139048u; l.accentText = 0xFF06140Bu;
+    l.glass = 0xFF0E1B14u; l.glassLow = 0xFF050B08u;
+    l.lit = 0xFF72FFA6u; l.unlit = 0xFF143322u;
+    l.field = 0xFF171B1Fu; l.fieldText = 0xFFE8ECF0u;
+    l.focus = 0xFF5CF29Au;
+    l.title = 0xFF40454Cu; l.titleLow = 0xFF25292Du; l.titleText = 0xFFE9EDF1u;
+    l.shadow = 0xFF000000u;
+    l.radius = 5; l.bevel = 2; l.gloss = 60;
+    l.classic = false; l.screws = true;
+    l.margin = 16; l.gap = 8; l.controlH = 30; l.textSize = 13; l.titleH = 28; l.labelW = 52;
+    return l;
+}
+
+// Light brushed aluminium with a blue display.
+static Look Chrome() {
+    Look l = Gunmetal();
+    l.dark = false;
+    l.face = 0xFFE3E7EBu; l.faceLow = 0xFFB3B9C0u;
+    l.brush = 18; l.grain = 3;
+    l.panel = 0xFFD5DAE0u; l.panelLow = 0xFFBCC2C9u;
+    l.hiA = 200; l.loA = 120;
+    l.text = 0xFF14171Bu; l.textDim = 0xFF3D444Cu;
+    l.etch = 0xFFFFFFFFu; l.etchA = 170;
+    l.button = 0xFFF7F9FBu; l.buttonLow = 0xFFC2C8CFu; l.buttonText = 0xFF14171Bu;
+    l.accent = 0xFF1F4C9Eu; l.accentLow = 0xFF0C2E70u; l.accentText = 0xFFFFFFFFu;
+    l.glass = 0xFF0B1628u; l.glassLow = 0xFF040A14u;
+    l.lit = 0xFF72D2FFu; l.unlit = 0xFF112640u;
+    l.field = 0xFFFDFEFFu; l.fieldText = 0xFF14171Bu;
+    l.focus = 0xFF2F7CF6u;
+    l.title = 0xFFEEF1F4u; l.titleLow = 0xFFBFC5CCu; l.titleText = 0xFF14171Bu;
+    l.radius = 7; l.gloss = 150;
+    l.screws = true;
+    return l;
+}
+
+// Glossy colours on white pinstripes.
+static Look Gel() {
+    Look l = Chrome();
+    l.face = 0xFFF8F9FBu; l.faceLow = 0xFFE8EBEFu;
+    l.brush = 0; l.grain = 0; l.stripes = 4;
+    l.panel = 0xFFFFFFFFu; l.panelLow = 0xFFF0F2F5u;
+    l.hiA = 230; l.loA = 70;
+    l.etch = 0xFFFFFFFFu; l.etchA = 200;
+    l.button = 0xFF8FD0FFu; l.buttonLow = 0xFF4FA3F0u; l.buttonText = 0xFF06213Fu;
+    l.accent = 0xFFFF9A3Cu; l.accentLow = 0xFFF07A2Au; l.accentText = 0xFF2A1000u;
+    l.glass = 0xFF13233Au; l.glassLow = 0xFF09121Fu;
+    l.lit = 0xFF8BEBFFu; l.unlit = 0xFF173452u;
+    l.focus = 0xFF1C7FE6u;
+    l.title = 0xFFFDFDFEu; l.titleLow = 0xFFD9DEE4u;
+    l.radius = 15; l.gloss = 230;
+    l.screws = false;
+    return l;
+}
+
+// The grey bevelled windows of the nineties.
+static Look Classic() {
+    Look l = Gunmetal();
+    l.dark = false;
+    l.face = 0xFFC0C0C0u; l.faceLow = 0xFFC0C0C0u;
+    l.brush = 0; l.grain = 0; l.stripes = 0;
+    l.panel = 0xFFC0C0C0u; l.panelLow = 0xFFC0C0C0u;
+    l.hi = 0xFFFFFFFFu; l.lo = 0xFF000000u; l.hiA = 255; l.loA = 255;
+    l.text = 0xFF000000u; l.textDim = 0xFF404040u;
+    l.etch = 0xFFFFFFFFu; l.etchA = 0;
+    l.button = 0xFFC0C0C0u; l.buttonLow = 0xFFC0C0C0u; l.buttonText = 0xFF000000u;
+    l.accent = 0xFF000080u; l.accentLow = 0xFF000080u; l.accentText = 0xFFFFFFFFu;
+    l.glass = 0xFF000000u; l.glassLow = 0xFF000000u;
+    l.lit = 0xFF00FF40u; l.unlit = 0xFF003010u;
+    l.field = 0xFFFFFFFFu; l.fieldText = 0xFF000000u;
+    l.focus = 0xFF000000u;
+    l.title = 0xFF000080u; l.titleLow = 0xFF1084D0u; l.titleText = 0xFFFFFFFFu;
+    l.radius = 0; l.bevel = 2; l.gloss = 0;
+    l.classic = true; l.screws = false;
+    return l;
+}
+
+// The skin of the window from now on. Its parts are drawn again.
+static void Skin(Look l) {
+    look = l;
+    uint k = LookKey();
+    if (k != lookKey) {
+        lookKey = k;
+        again = true;
+        needAll = true;
+        anyNext = true;                 // this pass mixes two skins: it isn't shown
+        reshaped = true;
+    }
+}
+
+}
+
+namespace GuiIn {
+
+static Look look;
+static uint lookKey;
+
+static uint LookKey() {
+    uint h = 0x811C9DC5u;
+    h = Key2(h, look.dark ? 1 : 0);
+    h = Key2(h, (int)look.face); h = Key2(h, (int)look.faceLow); h = Key2(h, look.brush); h = Key2(h, look.grain);
+    h = Key2(h, look.stripes); h = Key2(h, (int)look.panel); h = Key2(h, (int)look.panelLow);
+    h = Key2(h, (int)look.hi); h = Key2(h, (int)look.lo); h = Key2(h, look.hiA); h = Key2(h, look.loA);
+    h = Key2(h, (int)look.button); h = Key2(h, (int)look.buttonLow); h = Key2(h, (int)look.accent);
+    h = Key2(h, (int)look.accentLow); h = Key2(h, (int)look.glass); h = Key2(h, (int)look.glassLow);
+    h = Key2(h, (int)look.lit); h = Key2(h, (int)look.unlit); h = Key2(h, (int)look.field);
+    h = Key2(h, (int)look.title); h = Key2(h, (int)look.titleLow); h = Key2(h, (int)look.shadow);
+    h = Key2(h, look.radius); h = Key2(h, look.bevel); h = Key2(h, look.gloss); h = Key2(h, look.classic ? 1 : 0);
+    h = Key2(h, look.screws ? 1 : 0); h = Key2(h, look.titleH); h = Key2(h, scale);
+    return h;
+}
+
+// ---- drawing a face through the store ----
+//
+// FaceBegin(key, x, y, w, h, m): true when the face must be drawn now, at
+// (fx, fy) (the part's own corner plus m, or the window's x, y when the part
+// can't be stored); false when it was in the store and has been copied.
+// FaceEnd() copies a part just drawn. m: room around it for a shadow or a glow.
+
+static int fx, fy;
+static int fPart = -1;
+static int fShowX, fShowY;
+static int fcx0, fcy0, fcx1, fcy1;
+
+static bool FaceBegin(uint key, int x, int y, int w, int h, int m) {
+    if (!paint || w <= 0 || h <= 0) return false;
+    if (x + w + m <= clipX0 || y + h + m <= clipY0 || x - m >= clipX1 || y - m >= clipY1) return false;
+    fcx0 = clipX0;
+    fcy0 = clipY0;
+    fcx1 = clipX1;
+    fcy1 = clipY1;
+    key = Key2(Key2(Key2(key, (int)lookKey), m), scale);
+    // the face is in the item's key as its key, place and clip; what draws
+    // it is not (a face drawn or taken from the store must give one key)
+    if (!inkOff) {
+        Ink(21);
+        Ink((long)key);
+        Ink(x);
+        Ink(y);
+        Ink(w);
+        Ink(h);
+        Ink(fcx0);
+        Ink(fcy0);
+        Ink(fcx1);
+        Ink(fcy1);
+    }
+    if (!drawing) return false;
+    inkOff = true;
+    int i = PartFind(key, w + 2 * m, h + 2 * m);
+    if (i >= 0) {
+        PartShow(i, x - m, y - m, fcx0, fcy0, fcx1, fcy1);
+        inkOff = false;
+        return false;
+    }
+    fPart = PartNew(key, w + 2 * m, h + 2 * m);
+    if (fPart < 0) {
+        TargetWindow();
+        clipX0 = fcx0; clipY0 = fcy0; clipX1 = fcx1; clipY1 = fcy1;
+        fx = x;
+        fy = y;
+        return true;
+    }
+    fShowX = x - m;
+    fShowY = y - m;
+    fx = m;
+    fy = m;
+    return true;
+}
+
+static void FaceEnd() {
+    TargetWindow();
+    clipX0 = fcx0; clipY0 = fcy0; clipX1 = fcx1; clipY1 = fcy1;
+    PartDone(fPart);
+    if (fPart >= 0) PartShow(fPart, fShowX, fShowY, fcx0, fcy0, fcx1, fcy1);
+    fPart = -1;
+    inkOff = false;
+}
+
+// ---- materials ----
+
+// The face's material over a rectangle: gradient, brushing, grain, stripes.
+static void Metal(int x, int y, int w, int h, uint top, uint bottom, int seed) {
+    Gradient(0, y, top, 0, y + h, bottom);
+    pBrush = look.brush;
+    pGrain = look.grain;
+    pStreak = Pt(56) + 8;
+    pSeed = (uint)seed;
+}
+
+static void Stripes(int x, int y, int w, int h) {
+    if (look.stripes <= 0) return;
+    int step = Pt(look.stripes);
+    if (step < 2) step = 2;
+    for (int j = y; j < y + h; j += step) Box(x, j, w, Max(1, step / 2), 0xFF000000u, 9);
+}
+
+// A bevel in the skin's light: raised (up) or sunken.
+static void Bevel(int x, int y, int w, int h, int r, bool up) {
+    if (look.classic) {
+        ClassicBevel(x, y, w, h, up, true);
+        return;
+    }
+    Rounded(x, y, w, h, r);
+    int b = Pt(look.bevel) * 256;
+    if (b < 256) b = 256;
+    if (up) ShapeBevel(b, look.hi, look.hiA, look.lo, look.loA);
+    else ShapeBevel(b, look.lo, look.loA, look.hi, look.hiA * 2 / 3);
+}
+
+// The nineties' bevel: two pixels of light and two of shade.
+static void ClassicBevel(int x, int y, int w, int h, bool up, bool two) {
+    uint a = up ? 0xFFFFFFFFu : 0xFF808080u;
+    uint b = up ? 0xFF000000u : 0xFFFFFFFFu;
+    uint a2 = up ? 0xFFDFDFDFu : 0xFF000000u;
+    uint b2 = up ? 0xFF808080u : 0xFFDFDFDFu;
+    int t = Max(1, Pt(1));
+    Box(x, y, w, t, a, 255);
+    Box(x, y, t, h, a, 255);
+    Box(x, y + h - t, w, t, b, 255);
+    Box(x + w - t, y, t, h, b, 255);
+    if (two) {
+        Box(x + t, y + t, w - 2 * t, t, a2, 255);
+        Box(x + t, y + t, t, h - 2 * t, a2, 255);
+        Box(x + t, y + h - 2 * t, w - 2 * t, t, b2, 255);
+        Box(x + w - 2 * t, y + t, t, h - 2 * t, b2, 255);
+    }
+}
+
+// A screw's head, d pixels across, its slot at an angle from the seed.
+static void Screw(int cx, int cy, int d, int seed) {
+    int r = d * 128;
+    CircleSub(cx * 256, cy * 256, r);
+    ShapeShadow(0, 1, Max(1, d / 6), 0xFF000000u, 120);
+    Gradient(cx - d / 2, cy - d / 2, Shade(look.panel, 90), cx + d / 2, cy + d / 2, Shade(look.panelLow, -90));
+    ShapeFill(0);
+    ShapeBevel(r / 3, look.hi, 120, look.lo, 160);
+    int a = Hash(seed, 3, 5u) % 8;
+    Eighth(a, r * 3 / 4);
+    Solid(Shade(look.panelLow, -150));
+    pAlpha = 200;
+    Stroke(cx * 256 + 128 - ox8, cy * 256 + 128 - oy8, cx * 256 + 128 + ox8, cy * 256 + 128 + oy8,
+           Max(256, d * 256 / 7), false);
+}
+
+// The window's body, and a skinned window's title bar and edge.
+static void Backdrop(int top) {
+    if (!paint || sw <= 0 || sh <= 0) return;
+    int r = skinned && shapeRadius >= 0 ? Pt(shapeRadius) : 0;
+    if (skinned && shapeRadius < 0 && top <= 0) {
+        // a bare window of the program's own shape: nothing of the library's
+        if (tBase == 0) Ink(0xBAC0);
+        return;
+    }
+    if (FaceBegin(Key2(0xBAC0u + (uint)(skinned ? 1 : 0) + (uint)shapeRadius * 4u, top), 0, 0, sw, sh, 0)) {
+        int x = fx;
+        int y = fy;
+        if (skinned && shapeRadius < 0) {
+            // the program draws its own shape: the window is clear but for
+            // its title strip
+            int tr = Min(Pt(10), top / 2);
+            Rounded(x, y, sw, top, tr);
+            ShapeShadow(0, Pt(1), Pt(3), look.shadow, 120);
+            Metal(x, y, sw, top, look.title, look.titleLow, 12);
+            ShapeFill(Pt(1) * 256);
+            ShapeBevel(Pt(2) * 256, look.hi, look.hiA, look.lo, look.loA);
+            ShapeLine(Pt(1) * 256, 256, look.lo, 200);
+        } else {
+            Metal(x, y, sw, sh, look.face, look.faceLow, 11);
+            if (r > 0) {
+                Rounded(x, y, sw, sh, r);
+                ShapeFill(0);
+            } else {
+                FillRect(x, y, sw, sh);
+            }
+            Stripes(x, y + top, sw, sh - top);
+            if (skinned) {
+                // the title bar
+                Metal(x, y, sw, top, look.title, look.titleLow, 12);
+                ClipTo(x, y, sw, top);
+                if (r > 0) {
+                    Rounded(x, y, sw, sh, r);
+                    ShapeFill(0);
+                } else {
+                    FillRect(x, y, sw, top);
+                }
+                ClipAll();
+                Box(x, y + top - 1, sw, 1, look.lo, look.loA);
+                Box(x, y + top, sw, 1, look.hi, look.hiA / 2);
+                if (look.classic) {
+                    ClassicBevel(x, y, sw, sh, true, true);
+                } else {
+                    Rounded(x, y, sw, sh, r);
+                    ShapeBevel(Pt(2) * 256, look.hi, look.hiA, look.lo, look.loA);
+                    ShapeLine(0, 256, look.lo, 200);
+                }
+            }
+        }
+        FaceEnd();
+    }
+}
+
+// ---- faces ----
+
+const int StNormal = 0;
+const int StHover = 1;
+const int StDown = 2;
+const int StOff = 3;                    // disabled
+
+static int StateOfUse(int st) {
+    if ((st & Disabled) != 0) return StOff;
+    if ((st & Held) != 0 && (st & (Hover | Down)) != 0) return StDown;
+    if ((st & Held) != 0) return StHover;
+    if ((st & Hover) != 0) return StHover;
+    return StNormal;
+}
+
+// A button's body. on: lit in the accent colour (a toggle that is on, a chosen tab).
+static void ButtonFace(int x, int y, int w, int h, int r, int state, bool on) {
+    int m = Pt(4);
+    uint key = Key2(Key2(0xB077u, state), on ? 1 : 0);
+    key = Key2(key, r);
+    if (!FaceBegin(key, x, y, w, h, m)) return;
+    x = fx;
+    y = fy;
+    uint top = on ? look.accent : look.button;
+    uint bottom = on ? look.accentLow : look.buttonLow;
+    if (state == StHover) {
+        // lit a little under the pointer; an accent face less, its text needs the contrast
+        top = Shade(top, on ? 10 : 30);
+        bottom = Shade(bottom, on ? 8 : 24);
+    }
+    if (state == StOff) {
+        top = Lerp(top, look.face, 150);
+        bottom = Lerp(bottom, look.faceLow, 150);
+    }
+    if (look.classic) {
+        Solid(look.button);
+        FillRect(x, y, w, h);
+        if (on) Box(x, y, w, h, 0xFFFFFFFFu, 60);
+        ClassicBevel(x, y, w, h, state != StDown && !on, true);
+        FaceEnd();
+        return;
+    }
+    Rounded(x, y, w, h, r);
+    if (state != StDown) ShapeShadow(0, Pt(1), Pt(2) + 1, look.shadow, 110);
+    if (state == StDown) {
+        Gradient(0, y, Shade(bottom, -40), 0, y + h, Shade(top, -20));
+    } else {
+        Gradient(0, y, top, 0, y + h, bottom);
+    }
+    pBrush = look.brush / 3;
+    pGrain = look.grain;
+    pSeed = 21u;
+    ShapeFill(0);
+    if (state == StDown) {
+        ShapeInnerShadow(Pt(4) * 256, look.shadow, 150);
+    } else {
+        int b = Max(1, Pt(look.bevel)) * 256;
+        ShapeBevel(b, look.hi, look.hiA, look.lo, look.loA / 2);
+        if (look.gloss > 0) {
+            // the shine: a softer shape over the upper half
+            int inset = Max(1, Pt(2));
+            Rounded(x + inset, y + inset, w - 2 * inset, h / 2, Max(0, r - inset));
+            Gradient(0, y, 0xFFFFFFFFu, 0, y + h / 2 + 1, Lerp(top, 0xFFFFFFFFu, 60));
+            pAlpha = look.gloss * 2 / 3;
+            ShapeFill(0);
+        }
+    }
+    Rounded(x, y, w, h, r);
+    ShapeLine(0, 256, look.lo, state == StOff ? 60 : 130);
+    FaceEnd();
+}
+
+// A well: a display's sunken glass (lit false: a field's paler ground).
+static void Well(int x, int y, int w, int h, int r, bool glass) {
+    uint key = Key2(0x3E11u, glass ? 1 : 0);
+    key = Key2(key, r);
+    int m = Pt(2);
+    if (!FaceBegin(key, x, y, w, h, m)) return;
+    x = fx;
+    y = fy;
+    uint top = glass ? look.glass : look.field;
+    uint bottom = glass ? look.glassLow : Shade(look.field, look.dark ? -20 : -6);
+    if (look.classic && r * 2 < Min(w, h)) {
+        Solid(top);
+        FillRect(x, y, w, h);
+        ClassicBevel(x, y, w, h, false, true);
+        FaceEnd();
+        return;
+    }
+    if (look.classic) {
+        Rounded(x, y, w, h, r);
+        Solid(top);
+        ShapeFill(0);
+        ShapeBevel(Pt(2) * 256, 0xFF808080u, 255, 0xFFFFFFFFu, 255);
+        Rounded(x + Pt(1), y + Pt(1), w - 2 * Pt(1), h - 2 * Pt(1), r - Pt(1));
+        ShapeBevel(Pt(1) * 256, 0xFF000000u, 255, 0xFFDFDFDFu, 255);
+        FaceEnd();
+        return;
+    }
+    Rounded(x, y, w, h, r);
+    Gradient(0, y, top, 0, y + h, bottom);
+    ShapeFill(0);
+    ShapeInnerShadow(Pt(5) * 256, 0xFF000000u, glass ? 230 : (look.dark ? 200 : 70));
+    Bevel(x, y, w, h, r, false);
+    ShapeLine(0, 256, look.lo, look.dark ? 170 : 90);
+    if (glass) {
+        // the glass's reflection: a faint band across the upper part
+        int i = Max(1, Pt(2));
+        Rounded(x + i, y + i, w - 2 * i, Max(1, h * 2 / 5), Max(0, r - i));
+        Gradient(0, y, 0xFFFFFFFFu, 0, y + h * 2 / 5, top);
+        pAlpha = 26;
+        ShapeFill(0);
+    }
+    FaceEnd();
+}
+
+// A plate: the panel of a group, raised from the face, with screws.
+static void Plate(int x, int y, int w, int h) {
+    int r = Pt(Min(look.radius + 2, 10));
+    int m = Pt(6);
+    if (!FaceBegin(0x91A7u, x, y, w, h, m)) return;
+    x = fx;
+    y = fy;
+    if (look.classic) {
+        // an etched frame
+        Box(x, y, w, 1, 0xFF808080u, 255);
+        Box(x, y, 1, h, 0xFF808080u, 255);
+        Box(x + 1, y + 1, w - 1, 1, 0xFFFFFFFFu, 255);
+        Box(x + 1, y + 1, 1, h - 1, 0xFFFFFFFFu, 255);
+        Box(x, y + h - 2, w - 1, 1, 0xFF808080u, 255);
+        Box(x + w - 2, y, 1, h - 1, 0xFF808080u, 255);
+        Box(x, y + h - 1, w, 1, 0xFFFFFFFFu, 255);
+        Box(x + w - 1, y, 1, h, 0xFFFFFFFFu, 255);
+        FaceEnd();
+        return;
+    }
+    Rounded(x, y, w, h, r);
+    ShapeShadow(0, Pt(2), Pt(5), look.shadow, look.dark ? 150 : 80);
+    Metal(x, y, w, h, look.panel, look.panelLow, 31);
+    ShapeFill(0);
+    Stripes(x, y, w, h);
+    ShapeBevel(Pt(2) * 256, look.hi, look.hiA, look.lo, look.loA);
+    ShapeLine(0, 256, look.lo, 120);
+    if (look.screws && w > Pt(60) && h > Pt(40)) {
+        int d = Pt(9);
+        int e = Pt(9);
+        Screw(x + e, y + e, d, 1);
+        Screw(x + w - e - 1, y + e, d, 2);
+        Screw(x + e, y + h - e - 1, d, 3);
+        Screw(x + w - e - 1, y + h - e - 1, d, 4);
+    }
+    FaceEnd();
+}
+
+// A lamp: on, it glows in its colour.
+static void Lamp(int cx, int cy, int d, uint c, bool on) {
+    int m = d;
+    uint key = Key2(Key2(0x1A39u, (int)c), on ? 1 : 0);
+    if (!FaceBegin(key, cx - d / 2, cy - d / 2, d, d, m)) return;
+    int x = fx;
+    int y = fy;
+    int r = d * 128;
+    int ccx = x * 256 + r;
+    int ccy = y * 256 + r;
+    CircleSub(ccx, ccy, r + 256);
+    Solid(look.lo);
+    pAlpha = 160;
+    ShapeFill(0);
+    CircleSub(ccx, ccy, r);
+    if (on) ShapeGlow(Max(2, d * 2 / 3), c, 120);
+    uint body = on ? c : Lerp(c, 0xFF101010u, 190);
+    Gradient(x, y, Shade(body, on ? 140 : 40), x + d, y + d, Shade(body, -110));
+    ShapeFill(0);
+    // the shine
+    CircleSub(ccx - r / 3, ccy - r / 3, r / 3);
+    Solid(0xFFFFFFFFu);
+    pAlpha = on ? 200 : 90;
+    ShapeFill(0);
+    FaceEnd();
+}
+
+// The ring of the focus around a rectangle: a glow in the focus colour.
+static void FocusRing(int x, int y, int w, int h, int r) {
+    if (!paint || !focusShown) return;
+    if (look.classic) {
+        // dots, as the nineties drew it
+        int t = Max(1, Pt(1));
+        for (int i = x + Pt(3); i < x + w - Pt(3); i += 2 * t) {
+            Box(i, y + Pt(3), t, t, 0xFF000000u, 255);
+            Box(i, y + h - Pt(3) - t, t, t, 0xFF000000u, 255);
+        }
+        for (int j = y + Pt(3); j < y + h - Pt(3); j += 2 * t) {
+            Box(x + Pt(3), j, t, t, 0xFF000000u, 255);
+            Box(x + w - Pt(3) - t, j, t, t, 0xFF000000u, 255);
+        }
+        return;
+    }
+    int g = Pt(2);
+    Rounded(x - g, y - g, w + 2 * g, h + 2 * g, r + g);
+    ShapeLine(0, g * 256, look.focus, 230);
+    ShapeGlow(Pt(3), look.focus, 70);
+}
+
+// ---- text on the face ----
+
+static int TextH() { return look.textSize; }
+
+// Size in 1/64 pixel of text of p points.
+static int Size64(int p) {
+    return (int)((long)p * (long)scale / 4L);
+}
+
+// The width in pixels of text in the body font at p points.
+static int TextW(in byte[] s, int p) {
+    return (TextWidth(Sans, Size64(p), s, 0, s.Length) + 255) / 256;
+}
+
+// The baseline that sets text of p points in the middle of h pixels from y.
+static int Baseline(int y, int h, int p) {
+    int asc = Scaled(Sans, Ascent(Sans), Size64(p));
+    int desc = -Scaled(Sans, Descent(Sans), Size64(p));
+    // the middle of the capitals, not of the whole box: looks centred
+    int cap = asc * 70 / 100;
+    return y + (h * 256 + cap) / 512 + 0 * desc;
+}
+
+// Text at x pixels, baseline y, in c, cut into the face (etched) when etch.
+static void Words(in byte[] f, int font, int p, int x, int y, in byte[] s, uint c, bool etch) {
+    if (!paint) return;
+    if (etch && look.etchA > 0) {
+        TextDraw(f, font, Size64(p), x * 256, y + Max(1, Pt(1)), s, 0, s.Length, look.etch, look.etchA);
+    }
+    TextDraw(f, font, Size64(p), x * 256, y, s, 0, s.Length, c, 255);
+}
+
+}

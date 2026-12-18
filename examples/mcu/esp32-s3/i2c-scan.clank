@@ -1,0 +1,28 @@
+// Which devices answer on an I2C bus: the first thing to run when wiring a
+// sensor, to see it is there and at which address.
+//
+//     clanker build examples/mcu/esp32-s3/i2c-scan.clank --chip esp32s3 --elf i2c-scan.elf
+//
+// The bus is I2C 0 with its data on GPIO 8 and its clock on GPIO 9; any
+// two pins will do, through the chip's matrix of pins. A device's board
+// usually has the pull-ups the bus needs; with a bare chip, add 4.7 kilohm
+// resistors from each line to 3.3 V.
+//
+// I2cThere sends an address and says whether a device took it. Addresses
+// 0x08 to 0x77 are the ones devices have; the rest are reserved.
+
+const int Data = 8;
+const int Clock = 9;
+
+void Main() {
+    I2cOn(I2C0, 100000);
+    I2cPins(I2C0, Clock, Data);
+    int found = 0;
+    for (int address = 0x08; address <= 0x77; address++) {
+        if (I2cThere(I2C0, address)) {
+            Print($"a device at 0x{address:X2}\n");     // :X2 is hexadecimal, two digits
+            found++;
+        }
+    }
+    Print($"{found} found\n");
+}

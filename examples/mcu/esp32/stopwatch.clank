@@ -1,0 +1,101 @@
+// A stopwatch for code: the same 2,000 numbers sorted two ways, each
+// timed with Micros, to see what the choice of algorithm costs on the
+// chip.
+//
+//     clanker build examples/mcu/esp32/stopwatch.clank --board freenove-esp32-wrover --elf stopwatch.elf
+//     clanker build examples/mcu/esp32/stopwatch.clank --board nodemcu-32s --elf stopwatch.elf
+//
+// Micros is the chip's microsecond count, in 32 bits. It starts again
+// from 0 after about 71 minutes, and `Micros() - start` is still right
+// across that, because unsigned subtraction wraps the same way: time a
+// span by taking the difference, never by comparing two readings.
+//
+// Insertion sort moves each number back past the bigger ones before it:
+// little code, and work that grows with the square of the count.
+// Heapsort grows with the count times its logarithm. Each run sorts the
+// same numbers, made by a small random number generator from the same
+// seed, and is checked afterwards, so a fast wrong answer can't pass.
+// A handler that ran in the middle would be counted too: this program
+// has none.
+
+const int Count = 2000;
+
+static uint[Count] numbers;
+static uint seed;
+
+// Marsaglia's xorshift: a different 32-bit number each call.
+static uint Random() {
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return seed;
+}
+
+static void Fill() {
+    seed = 2463534242;
+    for (int i = 0; i < Count; i++) numbers[i] = Random();
+}
+
+static bool Sorted() {
+    for (int i = 1; i < Count; i++) {
+        if (numbers[i - 1] > numbers[i]) return false;
+    }
+    return true;
+}
+
+static void InsertionSort() {
+    for (int i = 1; i < Count; i++) {
+        uint v = numbers[i];
+        int j = i;
+        while (j > 0 && numbers[j - 1] > v) {
+            numbers[j] = numbers[j - 1];
+            j--;
+        }
+        numbers[j] = v;
+    }
+}
+
+// The number at `at` goes down the heap of the first `size` until both
+// below it are smaller.
+static void SiftDown(int at, int size)
+    requires 0 <= at && size <= Count
+{
+    while (true) {
+        int child = 2 * at + 1;
+        if (child >= size) return;
+        if (child + 1 < size && numbers[child + 1] > numbers[child]) child++;
+        if (numbers[at] >= numbers[child]) return;
+        uint t = numbers[at];
+        numbers[at] = numbers[child];
+        numbers[child] = t;
+        at = child;
+    }
+}
+
+static void HeapSort() {
+    for (int i = Count / 2 - 1; i >= 0; i--) SiftDown(i, Count);
+    for (int end = Count - 1; end > 0; end--) {
+        uint t = numbers[0];
+        numbers[0] = numbers[end];
+        numbers[end] = t;
+        SiftDown(0, end);
+    }
+}
+
+static void Report(string name, uint us) {
+    Print($"{name}: {us} us, {(Sorted() ? "sorted" : "NOT SORTED")}\n");
+}
+
+void Main() {
+    Print($"sorting {Count} numbers\n");
+
+    Fill();
+    uint start = Micros();
+    InsertionSort();
+    Report("insertion sort", Micros() - start);
+
+    Fill();
+    start = Micros();
+    HeapSort();
+    Report("heapsort", Micros() - start);
+}

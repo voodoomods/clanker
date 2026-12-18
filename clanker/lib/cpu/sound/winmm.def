@@ -1,0 +1,13 @@
+; The functions of winmm.dll a program that uses Sound calls (clanker/lib/cpu/sound/windows_sound.ll):
+; lld-link makes the import library from this list.
+LIBRARY winmm.dll
+EXPORTS
+    waveOutOpen
+    waveOutClose
+    waveOutPrepareHeader
+    waveOutUnprepareHeader
+    waveOutWrite
+    waveOutReset
+    waveOutPause
+    waveOutRestart
+    waveOutGetPosition

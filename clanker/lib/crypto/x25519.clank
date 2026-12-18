@@ -1,0 +1,124 @@
+// X25519 (RFC 7748): the key exchange TLS 1.3 offers first. Each side
+// keeps a secret of 32 random bytes and sends its public key; each gets
+// the same shared secret from its secret and the other's public key.
+//
+//     X25519.PublicKey(ref mine, secret);            // to send
+//     if (!X25519.Shared(ref shared, secret, theirs)) ...   // refused: see Shared
+//
+// The secret is secret, so the work takes the same time and reads the
+// same places whatever its bits are: the Montgomery ladder, 255 steps of
+// the same field operations, the two points swapped by masks (no branch
+// on a bit of the secret, no index made from one). The field is
+// Ed25519's (clanker/lib/crypto/ed25519.clank: ten limbs of 26 and 25 bits,
+// multiplies written out), whose operations have no branches or lookups
+// that depend on the numbers either.
+
+namespace X25519;
+
+// scalar * u: out[0 .. 32] from the secret scalar[0 .. 32] and the
+// u-coordinate u[0 .. 32] (its top bit left out, as RFC 7748 says). The
+// scalar is clamped as the RFC says: its low 3 bits and its top bit
+// cleared, its bit 254 set.
+static void ScalarMult(ref byte[] output, in byte[] scalar, in byte[] u)
+    requires output.Length >= 32 && scalar.Length >= 32 && u.Length >= 32
+{
+    byte[32] k;
+    for (int i = 0; i < 32; i++) k[i] = scalar[i];
+    k[0] &= 248;
+    k[31] &= 127;
+    k[31] |= 64;
+    int[10] x1;
+    Ed25519.FromBytes(ref x1, u, 0);
+    int[10] x2;
+    int[10] z2;
+    int[10] x3;
+    int[10] z3;
+    x2[0] = 1;
+    Ed25519.Copy(ref x3, x1);
+    z3[0] = 1;
+    int[10] a;
+    int[10] b;
+    int[10] c;
+    int[10] d;
+    int[10] aa;
+    int[10] bb;
+    int[10] da;
+    int[10] cb;
+    int[10] e;
+    int[10] s;
+    int[10] s2;
+    int swap = 0;
+    for (int t = 254; t >= 0; t--) {
+        int bit = (k[t >> 3] >> (t & 7)) & 1;
+        swap ^= bit;
+        Swap(ref x2, ref x3, swap);
+        Swap(ref z2, ref z3, swap);
+        swap = bit;
+        Ed25519.Add(ref a, x2, z2);
+        Ed25519.Sub(ref b, x2, z2);
+        Ed25519.Add(ref c, x3, z3);
+        Ed25519.Sub(ref d, x3, z3);
+        Ed25519.Mul(ref da, d, a);
+        Ed25519.Mul(ref cb, c, b);
+        Ed25519.Square(ref aa, a);
+        Ed25519.Square(ref bb, b);
+        Ed25519.Add(ref s, da, cb);
+        Ed25519.Square(ref x3, s);
+        Ed25519.Sub(ref s, da, cb);
+        Ed25519.Square(ref s2, s);
+        Ed25519.Mul(ref z3, x1, s2);
+        Ed25519.Mul(ref x2, aa, bb);
+        Ed25519.Sub(ref e, aa, bb);
+        Mul121666(ref s, e);
+        Ed25519.Add(ref s2, bb, s);
+        Ed25519.Mul(ref z2, e, s2);
+    }
+    Swap(ref x2, ref x3, swap);
+    Swap(ref z2, ref z3, swap);
+    Ed25519.Invert(ref s, z2);
+    Ed25519.Mul(ref s2, x2, s);
+    Ed25519.ToBytes(ref output, s2);
+}
+
+// The public key of secret[0 .. 32]: scalar * 9, into pub[0 .. 32].
+static void PublicKey(ref byte[] pub, in byte[] secret)
+    requires pub.Length >= 32 && secret.Length >= 32
+{
+    byte[32] nine;
+    nine[0] = 9;
+    ScalarMult(ref pub, secret, nine);
+}
+
+// The shared secret of secret[0 .. 32] and the other side's public key
+// theirs[0 .. 32], into shared[0 .. 32]. False when it is all zeros: the
+// other side sent a point of small order, and TLS 1.3 (RFC 8446, 7.4.2)
+// ends the handshake then. Checked in the same time whatever the bytes.
+static bool Shared(ref byte[] shared, in byte[] secret, in byte[] theirs)
+    requires shared.Length >= 32 && secret.Length >= 32 && theirs.Length >= 32
+{
+    ScalarMult(ref shared, secret, theirs);
+    int any = 0;
+    for (int i = 0; i < 32; i++) any |= shared[i];
+    return any != 0;
+}
+
+// f and g swapped when b is 1, left when it is 0: the same work either way.
+static void Swap(ref int[] f, ref int[] g, int b)
+    requires f.Length == 10 && g.Length == 10
+{
+    int mask = -b;
+    for (int i = 0; i < 10; i++) {
+        int x = mask & (f[i] ^ g[i]);
+        f[i] ^= x;
+        g[i] ^= x;
+    }
+}
+
+// f times 121666, (A + 2) / 4 for the curve's A = 486662.
+static void Mul121666(ref int[] h, in int[] f)
+    requires h.Length == 10 && f.Length == 10
+{
+    long[10] t;
+    for (int i = 0; i < 10; i++) t[i] = (long)f[i] * 121666;
+    Ed25519.Carry(ref h, ref t);
+}

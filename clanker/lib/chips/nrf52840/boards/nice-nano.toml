@@ -1,0 +1,46 @@
+# nice!nano v2 (Nice Keyboards), and the boards made to its shape and
+# pins that are sold as "Pro Micro nRF52840" and carry its boot loader: an
+# nRF52840 with a 32 MHz crystal, the chip's own USB port on the socket,
+# and Adafruit's boot loader, which takes a UF2 file. The numbers printed
+# beside the pins (a Pro Micro's) are the pins' names here. A pin of the
+# chip's second port, P1.n, is 32 + n.
+#
+# The pins are from the maker's pinout page
+# (nicekeyboards.com/docs/nice-nano/pinout-schematic, the v2 drawing, read
+# 2026-12-14). P0.13 switches the 3.3 V pin's supply (the page says low
+# turns it off on a v2 and high on a v1), and P0.04 reads the battery's
+# voltage and can be nothing else.
+name = "nice!nano"
+usb = ["239a:00b3", "1209:0001"]        # its boot loader, and a clanker program
+tried = "on one board that its boot loader calls a nice!nano (sold as a Pro Micro nRF52840), 2026-12-14: the USB console, the boot loader asked for at 1200 baud, the console kept in flash, the guard, time, the alarm, tasks, settings in flash, and one pin (D19: its pulls, its drive, its interrupt). The other pins are the page's, not tried."
+
+[settings]
+console = "usb"
+
+[pins]
+D0 = 8              # P0.08
+D1 = 6              # P0.06
+D2 = 17             # P0.17
+D3 = 20             # P0.20
+D4 = 22             # P0.22
+D5 = 24             # P0.24
+D6 = 32             # P1.00
+D7 = 11             # P0.11
+D8 = 36             # P1.04
+D9 = 38             # P1.06
+D10 = 9             # P0.09
+D14 = 43            # P1.11
+D15 = 45            # P1.13
+D16 = 10            # P0.10
+D18 = 47            # P1.15
+D19 = 2             # P0.02
+D20 = 29            # P0.29
+D21 = 31            # P0.31
+Pad1 = 33           # P1.01, P1.02 and P1.07: the three pads underneath
+Pad2 = 34
+Pad7 = 39
+ExtPower = 13       # P0.13: the 3.3 V pin's supply
+Battery = 4         # P0.04: the battery's voltage, for the chip's converter
+
+[absent]
+Led = "It has an LED, but the maker's pinout page doesn't say on which pin, and this file names only what is there."

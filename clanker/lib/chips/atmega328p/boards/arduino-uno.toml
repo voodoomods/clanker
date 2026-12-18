@@ -1,0 +1,33 @@
+# Arduino Uno (R3 and its copies): an ATmega328P with a 16 MHz crystal. The
+# numbers printed on the board are the pins' names here: D13 is the LED's.
+name = "Arduino Uno"
+usb = ["2341:0043", "2341:0001", "2a03:0043", "1a86:7523"]     # the board's own USB chip, and the CH340 of the copies
+tried = "on an Uno R3: the console, time, an interrupt, a pin with a pull read (bench/atmega328p). The other pins are the board's papers'."
+
+[pins]
+Led = "PB5"
+Tx = "PD1"          # USART0, the console: the board's USB port
+Rx = "PD0"
+D2 = "PD2"
+D3 = "PD3"
+D4 = "PD4"
+D5 = "PD5"
+D6 = "PD6"
+D7 = "PD7"
+D8 = "PB0"
+D9 = "PB1"
+D10 = "PB2"
+D11 = "PB3"
+D12 = "PB4"
+D13 = "PB5"
+A0 = "PC0"
+A1 = "PC1"
+A2 = "PC2"
+A3 = "PC3"
+A4 = "PC4"
+A5 = "PC5"
+Sda = "PC4"
+Scl = "PC5"
+
+[flags]
+LedLitLow = false

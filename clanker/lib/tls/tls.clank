@@ -1,0 +1,1359 @@
+// TLS 1.3's client (RFC 8446): records, the handshake and what comes
+// after it, on the pieces beside it (ChaCha20-Poly1305 and AES-128-GCM,
+// SHA-256 and the key schedule, X25519, X.509). Part of the library
+// net.clank describes. This half does no input or output: bytes from the
+// server go in, bytes for the server come out, so it can run on any link
+// (tls_tcp.clank puts it on a TCP socket):
+//
+//     Tls.Begin(host, 0, hostCount, random, 0);   // 64 random bytes: the chip's
+//     ... give it what arrives:
+//     int used = Tls.Feed(data, at, count);       // it takes what it needs
+//     if (Tls.Checking()) Tls.Check(Roots, Roots.Length, seconds);   // the server's chain
+//     ... and send what it has made: Tls.output[Tls.outAt .. Tls.outEnd], then Tls.Sent(n)
+//     if (Tls.State() == Tls.Status.Open) {
+//         int taken = Tls.Write(data, 0, n);      // may be fewer: what fits
+//         int got = Tls.Read(ref data, 0, data.Length);
+//     }
+//     Tls.Close();                                // close_notify
+//     ... Tls.Why(), Tls.Alert(), Tls.CertificateWhy() say how it ended
+//
+// The handshake stops when the server's certificates have come: Check
+// takes the roots the program trusts and the time (seconds since 1970,
+// SNTP's), checks the chain and the server's name (x509.clank), and it
+// goes on. Nothing here waits, allocates or calls back.
+//
+// What it does: X25519 for the key exchange; the cipher suites
+// TLS_CHACHA20_POLY1305_SHA256 (asked for first: the faster on chips
+// without an AES unit) and TLS_AES_128_GCM_SHA256; the server's
+// CertificateVerify with ECDSA on P-256 or P-384, RSA-PSS or Ed25519; the
+// server name (SNI); a HelloRetryRequest with a cookie; a server that asks
+// for a client certificate gets an empty Certificate; KeyUpdate both ways;
+// close_notify; middlebox compatibility (RFC 8446, D.4). Each error the
+// server makes ends the connection with the RFC's alert.
+//
+// What it doesn't: resumption, PSKs and 0-RTT (session tickets are read
+// and dropped); a key share other than X25519 (a server that won't take
+// it ends the handshake); client certificates (step 25's piece 9); ALPN;
+// records under 16 KB (record_size_limit), so a record as it arrives
+// takes up to 16,645 bytes here.
+//
+// The secrets (the key share, the traffic keys) are handled in constant
+// time by the pieces that use them; what is decided here on their bytes
+// is only whether a MAC or tag was right, compared in constant time.
+
+namespace Tls;
+
+enum Status : byte { Off, Handshaking, Open, Closed }
+
+enum Ending : byte {
+    Not,
+    Closed,             // close_notify: the server's, or ours
+    Alerted,            // the server sent an alert (Alert() says which)
+    Failed,             // the server broke the protocol: this side sent an alert (Alert())
+    Certificate,        // the server's chain or name was refused (CertificateWhy(), Alert())
+    Dropped,            // the link ended without close_notify
+    TimedOut,           // the server stopped answering
+    Unreachable         // the link never came up
+}
+
+const int RecordMost = 16384;           // a record's plaintext, at most
+const int InRoom = 16645;               // a record as it arrives: 5 + 2^14 + 256
+const int HsRoom = 16384;               // handshake messages that have come, not yet taken
+const int OutRoom = 4096;               // records made, not yet sent
+const int Overhead = 22;                // what a protected record adds: header 5, type 1, tag 16
+const int CookieRoom = 1024;
+
+// Alerts (RFC 8446, 6).
+const int ACloseNotify = 0;
+const int AUnexpectedMessage = 10;
+const int ABadRecordMac = 20;
+const int ARecordOverflow = 22;
+const int AHandshakeFailure = 40;
+const int ABadCertificate = 42;
+const int AUnsupportedCertificate = 43;
+const int ACertificateExpired = 45;
+const int AIllegalParameter = 47;
+const int AUnknownCa = 48;
+const int ADecodeError = 50;
+const int ADecryptError = 51;
+const int AProtocolVersion = 70;
+const int AInternalError = 80;
+const int AUserCanceled = 90;
+const int AMissingExtension = 109;
+const int AUnsupportedExtension = 110;
+
+// Record types.
+const int RChangeCipherSpec = 20;
+const int RAlert = 21;
+const int RHandshake = 22;
+const int RApplicationData = 23;
+
+// Handshake message types.
+const int HClientHello = 1;
+const int HServerHello = 2;
+const int HNewSessionTicket = 4;
+const int HEncryptedExtensions = 8;
+const int HCertificate = 11;
+const int HCertificateRequest = 13;
+const int HCertificateVerify = 15;
+const int HFinished = 20;
+const int HKeyUpdate = 24;
+const int HMessageHash = 254;
+
+// Where the handshake is.
+const byte SWaitHello = 0;
+const byte SWaitExtensions = 1;
+const byte SWaitCertificate = 2;         // or a CertificateRequest
+const byte SChecking = 3;                // the certificates have come: Check is awaited
+const byte SWaitVerify = 4;
+const byte SWaitFinished = 5;
+const byte SDone = 6;
+
+const uint SuiteAes = 0x1301;           // TLS_AES_128_GCM_SHA256
+const uint SuiteChaCha = 0x1303;        // TLS_CHACHA20_POLY1305_SHA256
+
+// One direction's protection: its keys and how many records have gone.
+struct Direction {
+    public bool on;
+    bool aes;
+    byte[32] key;
+    byte[12] iv;
+    ulong seq;
+    Gcm.Key gcm;
+
+    // From a traffic secret, for the suite.
+    public void Set(in byte[] secret, bool useAes)
+        requires secret.Length >= 32
+    {
+        aes = useAes;
+        TrafficKeys(secret, ref key, useAes ? 16 : 32, ref iv);
+        if (useAes) gcm.Set(key, 0);
+        seq = 0;
+        on = true;
+    }
+
+    // Seals the record at b[at ..]: its header (5 bytes, the length the
+    // sealed record will have) then count bytes of plaintext, the tag
+    // after them.
+    public void Seal(ref byte[] b, int at, int count)
+        requires 0 <= at && at <= b.Length && 0 <= count && count <= b.Length && at + count <= b.Length - 21
+    {
+        byte[5] head;
+        for (int i = 0; i < 5; i++) head[i] = b[at + i];
+        byte[12] nonce;
+        Nonce(iv, seq, ref nonce);
+        byte[16] tag;
+        int body = at + 5;
+        if (aes) gcm.Seal(nonce, head, 5, ref b, body, count, ref tag, 0);
+        else ChaCha.Seal(key, nonce, head, 5, ref b, body, count, ref tag, 0);
+        int t = at + 5 + count;
+        for (int i = 0; i < 16; i++) b[t + i] = tag[i];
+        seq++;
+    }
+
+    // Opens the record at b[at ..]: its header, then count bytes sealed
+    // (the tag their last 16). False if the tag is wrong.
+    public bool Open(ref byte[] b, int at, int count)
+        requires 0 <= at && at <= b.Length && 16 <= count && count <= b.Length && at + count <= b.Length - 5
+    {
+        byte[5] head;
+        for (int i = 0; i < 5; i++) head[i] = b[at + i];
+        byte[12] nonce;
+        Nonce(iv, seq, ref nonce);
+        byte[16] tag;
+        int n = count - 16;
+        int t = at + 5 + n;
+        for (int i = 0; i < 16; i++) tag[i] = b[t + i];
+        int body = at + 5;
+        bool good;
+        if (aes) good = gcm.Open(nonce, head, 5, ref b, body, n, tag, 0);
+        else good = ChaCha.Open(key, nonce, head, 5, ref b, body, n, tag, 0);
+        if (good) seq++;
+        return good;
+    }
+
+    public void Wipe() {
+        for (int i = 0; i < 32; i++) key[i] = 0;
+        for (int i = 0; i < 12; i++) iv[i] = 0;
+        if (aes) {
+            byte[16] zero;
+            gcm.Set(zero, 0);
+        }
+        on = false;
+    }
+}
+
+static Status status;
+static Ending ending;
+static int alert = -1;                  // the alert that ended it, theirs or ours
+static X509.Result certWhy;
+static byte stage;
+static bool aes;                        // the suite the server chose: AES-128-GCM, else ChaCha20
+static bool aesFirst;                   // AES-128-GCM offered first (PreferAes)
+static uint suite;
+static bool retried;                    // a HelloRetryRequest came
+static uint retrySuite;
+static bool ccsSent;                    // our change_cipher_spec, for middleboxes
+static bool asked;                      // the server asked for our certificate
+static byte[255] askContext;
+static int askContextCount;
+static byte[CookieRoom] cookie;
+static int cookieCount;
+static byte[255] host;
+static int hostCount;
+static byte[32] random;                 // the ClientHello's
+static byte[32] session;                // its legacy_session_id
+static byte[32] share;                  // our X25519 secret,
+static byte[32] sharePublic;            // and its public key
+static Crypto.Sha256 transcript;
+static Schedule schedule;
+static byte[32] clientHs;
+static byte[32] serverHs;
+static byte[32] clientAp;
+static byte[32] serverAp;
+static Direction rd;                    // what comes from the server
+static Direction wr;                    // what goes to it
+
+// What has come: one record at a time.
+static byte[InRoom] input;
+static int inputHave;
+static int appAt;                       // the application data waiting in input
+static int appEnd;
+// Handshake messages that have come, whole or in part.
+static byte[HsRoom] hs;
+static int hsHave;
+static bool keyChanged;                 // the message just taken changed the keys
+// The server's certificates, while they are checked.
+static int[8] certAt;
+static int[8] certCount;
+static int certs;
+static int certMessage;                 // the Certificate message's length, header and all
+// The server's key, from its certificate.
+static byte[512] leafKey;
+static int leafKeyCount;
+static int leafKind;
+static uint leafE;
+// What is to go: records, output[outAt .. outEnd].
+static byte[OutRoom] output;
+static int outAt;
+static int outEnd;
+static bool outLost;                    // something didn't fit (never, at these sizes)
+
+// ---- What a program asks
+
+// Starts a handshake with the server called host[hostAt .. hostAt +
+// hostCount] (its DNS name, sent as SNI and checked against its
+// certificate; at most 255 bytes), with 64 random bytes from r[at ..]:
+// they must come from a source an attacker can't guess (the chip's
+// random number generator), as they make the key share. The ClientHello
+// is then in the output. False: no host given, or too long.
+static bool Begin(in byte[] name, int hostAt, int count, in byte[] r, int at)
+    requires 0 <= hostAt && hostAt <= name.Length && 0 <= count && count <= name.Length && hostAt + count <= name.Length
+    requires 0 <= at && at <= r.Length - 64
+{
+    Wipe();
+    status = Status.Off;
+    ending = Ending.Not;
+    alert = -1;
+    certWhy = X509.Result.Ok;
+    if (count < 1 || count > 255) return false;
+    for (int i = 0; i < count; i++) host[i] = name[hostAt + i];
+    hostCount = count;
+    for (int i = 0; i < 32; i++) random[i] = r[at + i];
+    for (int i = 0; i < 32; i++) share[i] = r[at + 32 + i];
+    Crypto.Sha256 h;
+    h.Begin();
+    h.Add(random, 0, 32);
+    h.Finish(ref session);              // any 32 bytes will do: it is no secret
+    X25519.PublicKey(ref sharePublic, share);
+    stage = SWaitHello;
+    retried = false;
+    ccsSent = false;
+    asked = false;
+    askContextCount = 0;
+    cookieCount = 0;
+    inputHave = 0;
+    appAt = 0;
+    appEnd = 0;
+    hsHave = 0;
+    certs = 0;
+    outAt = 0;
+    outEnd = 0;
+    outLost = false;
+    transcript.Begin();
+    status = Status.Handshaking;
+    Hello();
+    return true;
+}
+
+static Status State() {
+    return status;
+}
+
+static Ending Why() {
+    return ending;
+}
+
+// The alert that ended it (theirs when Why is Alerted, ours when it is
+// Failed or Certificate); -1: none.
+static int Alert() {
+    return alert;
+}
+
+static X509.Result CertificateWhy() {
+    return certWhy;
+}
+
+// The suites in the next ClientHello: ChaCha20-Poly1305 first (the
+// faster in software on all three chips, the S3's AES unit included), or
+// AES-128-GCM first. Both are offered either way: a server that follows
+// its own order may still choose the other.
+static void PreferAes(bool first) {
+    aesFirst = first;
+}
+
+// The cipher suite the server chose: 0x1301 or 0x1303; 0 before its hello.
+static uint Suite() {
+    return suite;
+}
+
+// Whether the server's certificates have come and Check is awaited.
+static bool Checking() {
+    return status == Status.Handshaking && stage == SChecking;
+}
+
+// Checks the server's chain against roots[0 .. rootsCount] (DER
+// certificates back to back) at now (seconds since 1970, UTC), and the
+// handshake goes on; or it ends, Why() Certificate.
+static void Check(in byte[] roots, int rootsCount, long now)
+    requires 0 <= rootsCount && rootsCount <= roots.Length
+{
+    if (!Checking()) return;
+    int hc = hostCount;
+    if (hc < 0 || hc > host.Length) return;
+    X509.Result r = X509.Verify(hs, certAt, certCount, certs, roots, rootsCount, host, 0, hc, now);
+    if (r == X509.Result.Ok) {
+        X509.Cert leaf;
+        r = X509.ParseAt(hs, certAt, certCount, 0, ref leaf);
+        if (r == X509.Result.Ok && !KeyOf(leaf)) r = X509.Result.BadKey;
+    }
+    if (r != X509.Result.Ok) {
+        certWhy = r;
+        FailAs(Ending.Certificate, AlertFor(r));
+        return;
+    }
+    Drop(certMessage);
+    stage = SWaitVerify;
+    Messages();
+}
+
+// How many bytes the record that is coming still needs; 0 when nothing is
+// to be taken now (ended, Check awaited, or application data waiting for
+// Read).
+static int Need() {
+    if (status != Status.Handshaking && status != Status.Open) return 0;
+    if (stage == SChecking || appAt < appEnd) return 0;
+    if (inputHave < 5) return 5 - inputHave;
+    int len = ((int)input[3] << 8) | (int)input[4];
+    return 5 + len - inputHave;
+}
+
+// Takes what it needs of data[at .. at + count], the server's bytes; says
+// how many it took. The rest waits: give it again once Need says so.
+static int Feed(in byte[] data, int at, int count)
+    requires 0 <= at && at <= data.Length && 0 <= count && count <= data.Length && at + count <= data.Length
+{
+    int used = 0;
+    while (used < count) {
+        int need = Need();
+        if (need <= 0) break;
+        int n = count - used;
+        if (n > need) n = need;
+        int to = inputHave;
+        int src = at + used;
+        if (to < 0 || n < 0 || to > InRoom || n > InRoom || to + n > InRoom) break;      // never: Need keeps to it
+        if (src < 0 || src > data.Length || n > data.Length || src + n > data.Length) break;
+        for (int i = 0; i < n; i++) input[to + i] = data[src + i];
+        used += n;
+        Got(n);
+    }
+    return used;
+}
+
+// The application data that has come and not been read.
+static int Readable() {
+    return appEnd - appAt;
+}
+
+// Up to most bytes of the application data that has come, into data[at
+// ..]; says how many.
+static int Read(ref byte[] data, int at, int most)
+    requires 0 <= at && at <= data.Length && 0 <= most
+{
+    int n = appEnd - appAt;
+    if (n > most) n = most;
+    if (n > data.Length - at) n = data.Length - at;
+    if (n <= 0) return 0;
+    int from = appAt;
+    if (from < 0 || from > InRoom || n > InRoom || from + n > InRoom) return 0;
+    if (n > data.Length || at + n > data.Length) return 0;
+    for (int i = 0; i < n; i++) data[at + i] = input[from + i];
+    appAt += n;
+    if (appAt >= appEnd) {
+        appAt = 0;
+        appEnd = 0;
+    }
+    return n;
+}
+
+// How many bytes of application data Write would take now.
+static int WriteRoom() {
+    if (status != Status.Open) return 0;
+    Compact();
+    int n = OutRoom - outEnd - Overhead;
+    if (n > RecordMost) n = RecordMost;
+    return n < 0 ? 0 : n;
+}
+
+// Seals what fits of data[at .. at + count] into a record for the server;
+// says how many bytes it took (0 before the handshake is done, or after).
+static int Write(in byte[] data, int at, int count)
+    requires 0 <= at && at <= data.Length && 0 <= count && count <= data.Length && at + count <= data.Length
+{
+    int n = WriteRoom();
+    if (n > count) n = count;
+    if (n <= 0) return 0;
+    Protected(RApplicationData, data, at, n);
+    return n;
+}
+
+// Sends KeyUpdate: new keys for what goes from here on; with ask, the
+// server is asked to change its own too.
+static void UpdateKeys(bool ask) {
+    if (status != Status.Open) return;
+    byte[5] m;
+    m[0] = (byte)HKeyUpdate;
+    m[3] = 1;
+    m[4] = (byte)(ask ? 1 : 0);
+    Protected(RHandshake, m, 0, 5);
+    NextTraffic(ref clientAp);
+    wr.Set(clientAp, aes);
+}
+
+// Ends it: close_notify to the server (when there is a connection to
+// end), and nothing more goes or is taken.
+static void Close() {
+    if (status != Status.Handshaking && status != Status.Open) return;
+    SendAlert(ACloseNotify);
+    End(Ending.Closed);
+}
+
+// The records waiting to go are output[outAt .. outEnd]; n of them have gone.
+static void Sent(int n) {
+    if (n <= 0) return;
+    outAt += n;
+    if (outAt >= outEnd) {
+        outAt = 0;
+        outEnd = 0;
+    }
+}
+
+// Up to most of the bytes waiting to go, into to[at ..], and gone: says how many.
+static int TakeOutput(ref byte[] to, int at, int most)
+    requires 0 <= at && at <= to.Length && 0 <= most
+{
+    int n = outEnd - outAt;
+    if (n > most) n = most;
+    if (n > to.Length - at) n = to.Length - at;
+    if (n <= 0) return 0;
+    int from = outAt;
+    if (from < 0 || from > OutRoom || n > OutRoom || from + n > OutRoom) return 0;
+    if (n > to.Length || at + n > to.Length) return 0;
+    for (int i = 0; i < n; i++) to[at + i] = output[from + i];
+    Sent(n);
+    return n;
+}
+
+// ---- Records that come
+
+// n more bytes are in input, from inputHave on.
+static void Got(int n) {
+    inputHave += n;
+    if (inputHave == 5) {
+        int type = input[0];
+        int len = ((int)input[3] << 8) | (int)input[4];
+        if (type < RChangeCipherSpec || type > RApplicationData) {
+            Fail(AUnexpectedMessage);
+            return;
+        }
+        if (len > (rd.on ? RecordMost + 256 : RecordMost)) {
+            Fail(ARecordOverflow);
+            return;
+        }
+    }
+    if (inputHave < 5) return;
+    int whole = 5 + (((int)input[3] << 8) | (int)input[4]);
+    if (inputHave < whole) return;
+    inputHave = 0;
+    Record(whole - 5);
+}
+
+// The record in input, its header then count bytes.
+static void Record(int count) {
+    if (count < 0 || count > RecordMost + 256) return;
+    int type = input[0];
+    if (type == RChangeCipherSpec) {
+        // Middleboxes' change_cipher_spec, dropped until the handshake is done.
+        if (stage == SDone || count != 1 || input[5] != 1) Fail(AUnexpectedMessage);
+        return;
+    }
+    if (!rd.on) {
+        if (count == 0) Fail(AUnexpectedMessage);
+        else if (type == RHandshake) Handshake(5, count);
+        else if (type == RAlert) AlertCame(5, count);
+        else Fail(AUnexpectedMessage);
+        return;
+    }
+    if (type != RApplicationData) {
+        Fail(AUnexpectedMessage);
+        return;
+    }
+    if (count < 17) {
+        Fail(ABadRecordMac);
+        return;
+    }
+    if (!rd.Open(ref input, 0, count)) {
+        Fail(ABadRecordMac);
+        return;
+    }
+    // The inner plaintext: the content, its type, then zeros.
+    int end = 5 + count - 16;
+    while (end > 5 && input[end - 1] == 0) end--;
+    if (end <= 5) {
+        Fail(AUnexpectedMessage);
+        return;
+    }
+    end--;
+    int inner = input[end];
+    int n = end - 5;
+    if (n > RecordMost) {
+        Fail(ARecordOverflow);
+        return;
+    }
+    if (inner == RHandshake && n > 0) Handshake(5, n);
+    else if (inner == RAlert) AlertCame(5, n);
+    else if (inner == RApplicationData && stage == SDone) {
+        appAt = 5;
+        appEnd = end;
+    } else Fail(AUnexpectedMessage);
+}
+
+// An alert, input[at .. at + count].
+static void AlertCame(int at, int count) {
+    if (count != 2 || at < 0 || at > InRoom - 2) {
+        Fail(ADecodeError);
+        return;
+    }
+    int what = input[at + 1];
+    if (what == AUserCanceled) return;          // a close_notify follows
+    alert = what;
+    if (what == ACloseNotify && stage == SDone) {
+        SendAlert(ACloseNotify);
+        End(Ending.Closed);
+        return;
+    }
+    End(Ending.Alerted);
+}
+
+// Handshake bytes, input[at .. at + count], after those that have come.
+static void Handshake(int at, int count) {
+    if (at < 0 || count < 0 || at > InRoom || count > InRoom || at + count > InRoom) return;
+    int h = hsHave;
+    if (h < 0 || h > HsRoom || count > HsRoom || h + count > HsRoom) {
+        Fail(AInternalError);           // more than this keeps (a message over 16 KB)
+        return;
+    }
+    for (int i = 0; i < count; i++) hs[h + i] = input[at + i];
+    hsHave = h + count;
+    Messages();
+}
+
+// Takes each whole message in hs.
+static void Messages() {
+    while ((status == Status.Handshaking || status == Status.Open) && stage != SChecking && hsHave >= 4) {
+        int len = ((int)hs[1] << 16) | ((int)hs[2] << 8) | (int)hs[3];
+        if (len > HsRoom - 4) {
+            Fail(AInternalError);
+            return;
+        }
+        if (hsHave < 4 + len) return;
+        keyChanged = false;
+        Message(hs[0], len);
+        if (status != Status.Handshaking && status != Status.Open) return;
+        if (stage == SChecking) return;              // the certificates stay until Check
+        Drop(4 + len);
+        if (keyChanged && hsHave > 0) {
+            // A message after a change of keys in the same record.
+            Fail(AUnexpectedMessage);
+            return;
+        }
+    }
+}
+
+// The first n bytes of hs taken.
+static void Drop(int n) {
+    int h = hsHave;
+    if (n <= 0) return;
+    if (n >= h || h > HsRoom) {
+        hsHave = 0;
+        return;
+    }
+    int rest = h - n;
+    if (n > HsRoom || rest > HsRoom || n + rest > HsRoom) return;   // never: h is at most HsRoom
+    for (int i = 0; i < rest; i++) hs[i] = hs[n + i];
+    hsHave = rest;
+}
+
+// The message at hs[0 ..], its body hs[4 .. 4 + len].
+static void Message(int type, int len) {
+    if (stage == SWaitHello && type == HServerHello) ServerHello(len);
+    else if (stage == SWaitExtensions && type == HEncryptedExtensions) Extensions(len);
+    else if (stage == SWaitCertificate && type == HCertificateRequest && !asked) CertificateRequest(len);
+    else if (stage == SWaitCertificate && type == HCertificate) Certificate(len);
+    else if (stage == SWaitVerify && type == HCertificateVerify) Verify(len);
+    else if (stage == SWaitFinished && type == HFinished) Finished(len);
+    else if (stage == SDone && type == HNewSessionTicket) return;     // no resumption: dropped
+    else if (stage == SDone && type == HKeyUpdate) KeyUpdate(len);
+    else Fail(AUnexpectedMessage);
+}
+
+// ---- Reading a message's fields
+
+// A number of `size` bytes (1 to 3), high first, from hs[p ..], which must
+// end by end: false if it doesn't fit.
+static bool Num(ref int p, int end, int size, out int v) {
+    v = 0;
+    int q = p;
+    if (q < 0 || size < 1 || size > 3 || end > hsHave || end > HsRoom || q > end - size) return false;
+    if (q > HsRoom || q + size > HsRoom) return false;                // never: end is at most HsRoom
+    for (int i = 0; i < size; i++) v = (v << 8) | (int)hs[q + i];
+    p = q + size;
+    return true;
+}
+
+// A vector: its length (size bytes), then that many bytes, which must end
+// by end; its contents hs[at .. at + count].
+static bool Vector(ref int p, int end, int size, out int at, out int count) {
+    at = 0;
+    if (!Num(ref p, end, size, out count)) return false;
+    if (count > end - p) return false;
+    at = p;
+    p += count;
+    return true;
+}
+
+// The message at hs[0 .. 4 + len] into the transcript.
+static void Hash(int len) {
+    if (len < 0 || len > HsRoom - 4) return;
+    int n = 4 + len;
+    transcript.Add(hs, 0, n);
+}
+
+// The transcript's hash so far, into h.
+static void Snapshot(ref byte[32] h) {
+    Crypto.Sha256 t = transcript;
+    t.Finish(ref h);
+}
+
+// ---- The server's messages
+
+// ServerHello, or HelloRetryRequest (RFC 8446, 4.1.3, 4.1.4).
+static void ServerHello(int len) {
+    int p = 4;
+    int end = 4 + len;
+    int v;
+    if (!Num(ref p, end, 2, out v)) {
+        Fail(ADecodeError);
+        return;
+    }
+    if (v != 0x0303) {
+        Fail(AProtocolVersion);
+        return;
+    }
+    int randomAt = p;
+    p += 32;
+    if (p > end) {
+        Fail(ADecodeError);
+        return;
+    }
+    // A HelloRetryRequest's random is SHA-256("HelloRetryRequest") (4.1.3).
+    byte[32] magic;
+    Crypto.Sha256 m;
+    m.Begin();
+    m.Add("HelloRetryRequest", 0, 17);
+    m.Finish(ref magic);
+    bool retry = SameAs(randomAt, magic);
+    int sidAt;
+    int sidCount;
+    int chosen;
+    int compression;
+    int extAt;
+    int extCount;
+    if (!Vector(ref p, end, 1, out sidAt, out sidCount) || !Num(ref p, end, 2, out chosen)
+        || !Num(ref p, end, 1, out compression) || !Vector(ref p, end, 2, out extAt, out extCount) || p != end) {
+        Fail(ADecodeError);
+        return;
+    }
+    // The extensions first: supported_versions says whether this is TLS 1.3 at all.
+    int q = extAt;
+    int qEnd = extAt + extCount;
+    int seen = 0;
+    int version = 0;
+    int keyAt = -1;
+    int group = -1;
+    int cookieAt = 0;
+    int cookieLen = -1;
+    while (q < qEnd) {
+        int type;
+        int at;
+        int count;
+        if (!Num(ref q, qEnd, 2, out type) || !Vector(ref q, qEnd, 2, out at, out count)) {
+            Fail(ADecodeError);
+            return;
+        }
+        int bit = type == 43 ? 1 : type == 51 ? 2 : type == 44 ? 4 : 0;
+        if (bit == 0 || (bit == 4 && !retry)) {
+            Fail(AUnsupportedExtension);
+            return;
+        }
+        if ((seen & bit) != 0) {
+            Fail(AIllegalParameter);
+            return;
+        }
+        seen |= bit;
+        int r = at;
+        int rEnd = at + count;
+        if (type == 43) {
+            if (!Num(ref r, rEnd, 2, out version) || r != rEnd) {
+                Fail(ADecodeError);
+                return;
+            }
+        } else if (type == 51) {
+            if (!Num(ref r, rEnd, 2, out group)) {
+                Fail(ADecodeError);
+                return;
+            }
+            if (!retry) {
+                int kAt;
+                int kCount;
+                if (!Vector(ref r, rEnd, 2, out kAt, out kCount) || r != rEnd) {
+                    Fail(ADecodeError);
+                    return;
+                }
+                if (kCount != 32) {
+                    Fail(AIllegalParameter);
+                    return;
+                }
+                keyAt = kAt;
+            } else if (r != rEnd) {
+                Fail(ADecodeError);
+                return;
+            }
+        } else {
+            if (!Vector(ref r, rEnd, 2, out cookieAt, out cookieLen) || r != rEnd || cookieLen < 1) {
+                Fail(ADecodeError);
+                return;
+            }
+        }
+    }
+    if (version != 0x0304) {
+        Fail(version == 0 ? AProtocolVersion : AIllegalParameter);
+        return;
+    }
+    if (sidCount != 32 || !SameAs(sidAt, session)) {
+        Fail(AIllegalParameter);
+        return;
+    }
+    if ((chosen != (int)SuiteChaCha && chosen != (int)SuiteAes) || (retried && (uint)chosen != retrySuite)
+        || compression != 0) {
+        Fail(AIllegalParameter);
+        return;
+    }
+    if (retry) {
+        // Only X25519 was offered and its share was sent: a retry can only be
+        // for a cookie.
+        if (retried || group >= 0 || cookieLen < 1) {
+            Fail(retried ? AUnexpectedMessage : AIllegalParameter);
+            return;
+        }
+        if (cookieLen > CookieRoom) {
+            Fail(AInternalError);
+            return;
+        }
+        if (cookieAt < 0 || cookieAt > HsRoom || cookieLen > HsRoom || cookieAt + cookieLen > HsRoom) return;
+        for (int i = 0; i < cookieLen; i++) cookie[i] = hs[cookieAt + i];
+        cookieCount = cookieLen;
+        retried = true;
+        retrySuite = (uint)chosen;
+        // The transcript starts again from the first ClientHello's hash (4.4.1).
+        byte[32] first;
+        transcript.Finish(ref first);
+        transcript.Begin();
+        byte[4] head;
+        head[0] = (byte)HMessageHash;
+        head[3] = 32;
+        transcript.Add(head, 0, 4);
+        transcript.Add(first, 0, 32);
+        Hash(len);
+        if (!ccsSent) {
+            Plain(RChangeCipherSpec, 1);
+            ccsSent = true;
+        }
+        Hello();
+        return;
+    }
+    if (group != 0x001D || keyAt < 0) {
+        Fail(group < 0 ? AMissingExtension : AIllegalParameter);
+        return;
+    }
+    if (keyAt > HsRoom - 32) return;
+    byte[32] theirs;
+    for (int i = 0; i < 32; i++) theirs[i] = hs[keyAt + i];
+    byte[32] shared;
+    bool good = X25519.Shared(ref shared, share, theirs);
+    for (int i = 0; i < 32; i++) share[i] = 0;
+    if (!good) {
+        Fail(AIllegalParameter);
+        return;
+    }
+    suite = (uint)chosen;
+    aes = suite == SuiteAes;
+    Hash(len);
+    byte[32] h;
+    Snapshot(ref h);
+    schedule.Begin();
+    schedule.Handshake(shared, 32);
+    for (int i = 0; i < 32; i++) shared[i] = 0;
+    schedule.Derive("c hs traffic", h, ref clientHs);
+    schedule.Derive("s hs traffic", h, ref serverHs);
+    rd.Set(serverHs, aes);
+    keyChanged = true;
+    stage = SWaitExtensions;
+}
+
+// Whether hs[at .. at + 32] are b's 32 bytes.
+static bool SameAs(int at, in byte[32] b) {
+    if (at < 0 || at > HsRoom - 32) return false;
+    for (int i = 0; i < 32; i++) {
+        if (hs[at + i] != b[i]) return false;
+    }
+    return true;
+}
+
+// EncryptedExtensions: only those this asked for may come back.
+static void Extensions(int len) {
+    int p = 4;
+    int end = 4 + len;
+    int at;
+    int count;
+    if (!Vector(ref p, end, 2, out at, out count) || p != end) {
+        Fail(ADecodeError);
+        return;
+    }
+    int q = at;
+    int qEnd = at + count;
+    int seen = 0;
+    while (q < qEnd) {
+        int type;
+        int a;
+        int c;
+        if (!Num(ref q, qEnd, 2, out type) || !Vector(ref q, qEnd, 2, out a, out c)) {
+            Fail(ADecodeError);
+            return;
+        }
+        // server_name (empty, saying it was used) and supported_groups (the
+        // server's, for next time) are the two this sends that may come back.
+        int bit = type == 0 ? 1 : type == 10 ? 2 : 0;
+        if (bit == 0) {
+            Fail(AUnsupportedExtension);
+            return;
+        }
+        if ((seen & bit) != 0 || (type == 0 && c != 0)) {
+            Fail(type == 0 && c != 0 ? ADecodeError : AIllegalParameter);
+            return;
+        }
+        seen |= bit;
+    }
+    Hash(len);
+    stage = SWaitCertificate;
+}
+
+// CertificateRequest: its context is kept for the empty Certificate that answers it.
+static void CertificateRequest(int len) {
+    int p = 4;
+    int end = 4 + len;
+    int at;
+    int count;
+    int extAt;
+    int extCount;
+    if (!Vector(ref p, end, 1, out at, out count) || !Vector(ref p, end, 2, out extAt, out extCount) || p != end) {
+        Fail(ADecodeError);
+        return;
+    }
+    bool algorithms = false;
+    int q = extAt;
+    int qEnd = extAt + extCount;
+    while (q < qEnd) {
+        int type;
+        int a;
+        int c;
+        if (!Num(ref q, qEnd, 2, out type) || !Vector(ref q, qEnd, 2, out a, out c)) {
+            Fail(ADecodeError);
+            return;
+        }
+        if (type == 13) algorithms = true;
+    }
+    if (!algorithms) {
+        Fail(AMissingExtension);
+        return;
+    }
+    if (count > 255 || at < 0 || at > HsRoom || at + count > HsRoom) {
+        Fail(ADecodeError);
+        return;
+    }
+    for (int i = 0; i < count; i++) askContext[i] = hs[at + i];
+    askContextCount = count;
+    asked = true;
+    Hash(len);
+}
+
+// Certificate: the server's chain, kept in hs for Check.
+static void Certificate(int len) {
+    int p = 4;
+    int end = 4 + len;
+    int at;
+    int count;
+    int listAt;
+    int listCount;
+    if (!Vector(ref p, end, 1, out at, out count) || !Vector(ref p, end, 3, out listAt, out listCount) || p != end) {
+        Fail(ADecodeError);
+        return;
+    }
+    if (count != 0) {
+        Fail(AIllegalParameter);        // the server's has no context
+        return;
+    }
+    int q = listAt;
+    int qEnd = listAt + listCount;
+    int n = 0;
+    while (q < qEnd) {
+        int a;
+        int c;
+        int extAt;
+        int extCount;
+        if (!Vector(ref q, qEnd, 3, out a, out c) || c < 1 || !Vector(ref q, qEnd, 2, out extAt, out extCount)) {
+            Fail(ADecodeError);
+            return;
+        }
+        if (extCount != 0) {
+            Fail(AUnsupportedExtension);    // none was asked for (OCSP, SCTs)
+            return;
+        }
+        if (n >= 0 && n < 8) {
+            certAt[n] = a;
+            certCount[n] = c;
+        }
+        n++;
+    }
+    if (n == 0) {
+        Fail(ADecodeError);
+        return;
+    }
+    certs = n;
+    certMessage = 4 + len;
+    Hash(len);
+    stage = SChecking;
+}
+
+// The server's key from its certificate (in hs), kept for CertificateVerify.
+static bool KeyOf(in X509.Cert leaf) {
+    int a = leaf.keyAt;
+    int n = leaf.keyEnd - a;
+    if (a < 0 || n < 1 || n > 512 || a > HsRoom || a + n > HsRoom) return false;
+    for (int i = 0; i < n; i++) leafKey[i] = hs[a + i];
+    leafKeyCount = n;
+    leafKind = leaf.keyKind;
+    leafE = leaf.e;
+    return true;
+}
+
+// The alert for a chain refused (as rustls sends them).
+static int AlertFor(X509.Result r) {
+    if (r == X509.Result.Expired || r == X509.Result.NotYetValid) return ACertificateExpired;
+    if (r == X509.Result.UnknownIssuer || r == X509.Result.PathTooLong) return AUnknownCa;
+    if (r == X509.Result.BadSignature) return ADecryptError;
+    if (r == X509.Result.UnknownAlgorithm || r == X509.Result.BadKey || r == X509.Result.UnknownCritical
+        || r == X509.Result.BadUsage) return AUnsupportedCertificate;
+    return ABadCertificate;
+}
+
+static byte[130] signed;                // what CertificateVerify signs
+
+// CertificateVerify: the server's signature of the transcript, with the
+// key of its certificate (RFC 8446, 4.4.3).
+static void Verify(int len) {
+    int p = 4;
+    int end = 4 + len;
+    int scheme;
+    int at;
+    int count;
+    if (!Num(ref p, end, 2, out scheme) || !Vector(ref p, end, 2, out at, out count) || p != end) {
+        Fail(ADecodeError);
+        return;
+    }
+    // The scheme's algorithm (an index in x509.bin) and the key it needs.
+    int alg = -1;
+    int kind = -1;
+    if (scheme == 0x0403) {
+        alg = 0;
+        kind = X509.KeyP256;
+    } else if (scheme == 0x0503) {
+        alg = 1;
+        kind = X509.KeyP384;
+    } else if (scheme >= 0x0804 && scheme <= 0x0806) {
+        alg = 6 + scheme - 0x0804;
+        kind = X509.KeyRsa;
+    } else if (scheme == 0x0807) {
+        alg = 9;
+        kind = X509.KeyEd25519;
+    }
+    if (alg < 0 || kind != leafKind) {
+        Fail(AIllegalParameter);
+        return;
+    }
+    for (int i = 0; i < 64; i++) signed[i] = 0x20;
+    Put(ref signed, 64, "TLS 1.3, server CertificateVerify");
+    signed[97] = 0;
+    byte[32] h;
+    Snapshot(ref h);
+    for (int i = 0; i < 32; i++) signed[98 + i] = h[i];
+    int kc = leafKeyCount;
+    if (kc < 0 || kc > 512 || at < 0 || count < 0 || at > HsRoom || count > HsRoom || at + count > HsRoom) {
+        Fail(AInternalError);
+        return;
+    }
+    if (!X509.SignedWith(alg, signed, 0, 130, hs, at, count, leafKey, 0, kc, kind, leafE)) {
+        Fail(ADecryptError);
+        return;
+    }
+    Hash(len);
+    stage = SWaitFinished;
+}
+
+// b[at ..] = s's bytes.
+static void Put(ref byte[] b, int at, in byte[] s)
+    requires 0 <= at && at <= b.Length && s.Length <= b.Length && at + s.Length <= b.Length
+{
+    for (int i = 0; i < s.Length; i++) b[at + i] = s[i];
+}
+
+// The server's Finished; then the application keys, and this side's flight.
+static void Finished(int len) {
+    if (len != 32) {
+        Fail(ADecodeError);
+        return;
+    }
+    byte[32] h;
+    Snapshot(ref h);
+    byte[32] want;
+    FinishedMac(serverHs, h, ref want);
+    uint differ = 0;
+    for (int i = 0; i < 32; i++) differ |= (uint)(want[i] ^ hs[4 + i]);
+    if (differ != 0) {
+        Fail(ADecryptError);
+        return;
+    }
+    Hash(len);
+    Snapshot(ref h);
+    schedule.Master();
+    schedule.Derive("c ap traffic", h, ref clientAp);
+    schedule.Derive("s ap traffic", h, ref serverAp);
+    rd.Set(serverAp, aes);
+    keyChanged = true;
+    // This side's flight, under its handshake keys.
+    if (!ccsSent) {
+        Plain(RChangeCipherSpec, 1);
+        ccsSent = true;
+    }
+    wr.Set(clientHs, aes);
+    if (asked) {
+        // No certificate: an empty list (4.4.2.4), with the request's context.
+        byte[264] m;
+        int c = askContextCount;
+        if (c < 0 || c > 255) c = 0;
+        m[0] = (byte)HCertificate;
+        m[3] = (byte)(c + 4);
+        m[4] = (byte)c;
+        for (int i = 0; i < c; i++) m[5 + i] = askContext[i];
+        transcript.Add(m, 0, 8 + c);
+        Protected(RHandshake, m, 0, 8 + c);
+    }
+    Snapshot(ref h);
+    byte[36] fin;
+    fin[0] = (byte)HFinished;
+    fin[3] = 32;
+    byte[32] mac;
+    FinishedMac(clientHs, h, ref mac);
+    for (int i = 0; i < 32; i++) fin[4 + i] = mac[i];
+    transcript.Add(fin, 0, 36);
+    Protected(RHandshake, fin, 0, 36);
+    wr.Set(clientAp, aes);
+    for (int i = 0; i < 32; i++) {
+        clientHs[i] = 0;
+        serverHs[i] = 0;
+    }
+    stage = SDone;
+    status = Status.Open;
+}
+
+// KeyUpdate from the server: its new keys, and ours if it asks.
+static void KeyUpdate(int len) {
+    if (len != 1) {
+        Fail(ADecodeError);
+        return;
+    }
+    int ask = hs[4];
+    if (ask > 1) {
+        Fail(AIllegalParameter);
+        return;
+    }
+    NextTraffic(ref serverAp);
+    rd.Set(serverAp, aes);
+    keyChanged = true;
+    if (ask == 1) UpdateKeys(false);
+}
+
+// ---- Records that go
+
+// ClientHello (RFC 8446, 4.1.2), in a record of its own.
+static void Hello() {
+    int rec = outEnd;
+    Out8(RHandshake);
+    Out16(0x0301);                      // as the first ClientHello's record says, for old middleboxes
+    Out16(0);
+    int msg = outEnd;
+    Out8(HClientHello);
+    Out16(0);
+    Out8(0);
+    Out16(0x0303);
+    OutBytes(random, 0, 32);
+    Out8(32);
+    OutBytes(session, 0, 32);
+    Out16(4);
+    Out16((int)(aesFirst ? SuiteAes : SuiteChaCha));
+    Out16((int)(aesFirst ? SuiteChaCha : SuiteAes));
+    Out8(1);                            // compression: none
+    Out8(0);
+    int ext = outEnd;
+    Out16(0);
+    // server_name
+    Out16(0);
+    Out16(hostCount + 5);
+    Out16(hostCount + 3);
+    Out8(0);
+    Out16(hostCount);
+    OutBytes(host, 0, hostCount);
+    // supported_groups: X25519
+    Out16(10);
+    Out16(4);
+    Out16(2);
+    Out16(0x001D);
+    // signature_algorithms: for CertificateVerify, then those only certificates use
+    Out16(13);
+    Out16(20);
+    Out16(18);
+    Out16(0x0403);                      // ecdsa_secp256r1_sha256
+    Out16(0x0503);                      // ecdsa_secp384r1_sha384
+    Out16(0x0804);                      // rsa_pss_rsae_sha256
+    Out16(0x0805);
+    Out16(0x0806);
+    Out16(0x0807);                      // ed25519
+    Out16(0x0401);                      // rsa_pkcs1_sha256
+    Out16(0x0501);
+    Out16(0x0601);
+    // supported_versions: TLS 1.3
+    Out16(43);
+    Out16(3);
+    Out8(2);
+    Out16(0x0304);
+    // key_share: X25519
+    Out16(51);
+    Out16(38);
+    Out16(36);
+    Out16(0x001D);
+    Out16(32);
+    OutBytes(sharePublic, 0, 32);
+    if (cookieCount > 0) {
+        Out16(44);
+        Out16(cookieCount + 2);
+        Out16(cookieCount);
+        OutBytes(cookie, 0, cookieCount);
+    }
+    if (outLost || rec < 0 || outEnd > OutRoom) {
+        Fail(AInternalError);
+        return;
+    }
+    PutAt(ext, 2, outEnd - ext - 2);
+    PutAt(msg + 1, 3, outEnd - msg - 4);
+    PutAt(rec + 3, 2, outEnd - rec - 5);
+    int e = outEnd;
+    if (msg < 0 || e > OutRoom || msg > e) return;
+    int n = e - msg;
+    if (msg > OutRoom || n > OutRoom || msg + n > OutRoom) return;    // never
+    transcript.Add(output, msg, n);
+}
+
+// A record of type with count bytes of plaintext, made of the byte 1
+// (change_cipher_spec's only content).
+static void Plain(int type, int count) {
+    if (!Room(5 + count)) return;
+    Out8(type);
+    Out16(0x0303);
+    Out16(count);
+    for (int i = 0; i < count; i++) Out8(1);
+}
+
+// A record of inner type type carrying data[at .. at + count], sealed
+// when there are keys for it.
+static void Protected(int type, in byte[] data, int at, int count)
+    requires 0 <= at && at <= data.Length && 0 <= count && count <= data.Length && at + count <= data.Length
+{
+    if (count > RecordMost) return;
+    if (!wr.on) {
+        if (!Room(5 + count)) return;
+        Out8(type);
+        Out16(0x0303);
+        Out16(count);
+        OutBytes(data, at, count);
+        return;
+    }
+    if (!Room(count + Overhead)) return;
+    int rec = outEnd;
+    Out8(RApplicationData);
+    Out16(0x0303);
+    Out16(count + 17);
+    OutBytes(data, at, count);
+    Out8(type);
+    int inner = count + 1;
+    if (outLost || rec < 0 || rec > OutRoom || inner > OutRoom || rec + inner > OutRoom - 21) {
+        outLost = true;
+        return;
+    }
+    wr.Seal(ref output, rec, inner);
+    outEnd = rec + inner + 21;
+}
+
+// An alert of ours: level 2 (fatal) but for close_notify.
+static void SendAlert(int what) {
+    byte[2] a;
+    a[0] = (byte)(what == ACloseNotify ? 1 : 2);
+    a[1] = (byte)what;
+    Protected(RAlert, a, 0, 2);
+}
+
+// Whether n more bytes fit in output, what has gone moved out first.
+static bool Room(int n) {
+    Compact();
+    if (n < 0 || outEnd + n > OutRoom) {
+        outLost = true;
+        return false;
+    }
+    return true;
+}
+
+// What is still to go moved to output's start.
+static void Compact() {
+    int a = outAt;
+    int e = outEnd;
+    if (a <= 0) return;
+    if (a >= e || e > OutRoom) {
+        outAt = 0;
+        outEnd = 0;
+        return;
+    }
+    int rest = e - a;
+    if (a > OutRoom || rest > OutRoom || a + rest > OutRoom) return;  // never
+    for (int i = 0; i < rest; i++) output[i] = output[a + i];
+    outAt = 0;
+    outEnd = rest;
+}
+
+static void Out8(int v) {
+    int e = outEnd;
+    if (e < 0 || e >= OutRoom) {
+        outLost = true;
+        return;
+    }
+    output[e] = (byte)v;
+    outEnd = e + 1;
+}
+
+static void Out16(int v) {
+    Out8(v >> 8);
+    Out8(v);
+}
+
+static void OutBytes(in byte[] b, int at, int count) {
+    for (int i = 0; i < count; i++) {
+        int p = at + i;
+        if (p < 0 || p >= b.Length) {
+            outLost = true;
+            return;
+        }
+        Out8(b[p]);
+    }
+}
+
+// The number v in size bytes, high first, at output[at ..].
+static void PutAt(int at, int size, int v) {
+    for (int i = 0; i < size; i++) {
+        int p = at + i;
+        if (p < 0 || p >= OutRoom) return;
+        output[p] = (byte)(v >> (8 * (size - 1 - i)));
+    }
+}
+
+// ---- Ending
+
+// This side found the server broke the protocol: our alert, and the end.
+static void Fail(int what) {
+    FailAs(Ending.Failed, what);
+}
+
+static void FailAs(Ending why, int what) {
+    if (status != Status.Handshaking && status != Status.Open) return;
+    alert = what;
+    SendAlert(what);
+    End(why);
+}
+
+static void End(Ending why) {
+    if (ending == Ending.Not) ending = why;
+    status = Status.Closed;
+    appAt = 0;
+    appEnd = 0;
+    Wipe();
+}
+
+// The secrets forgotten.
+static void Wipe() {
+    for (int i = 0; i < 32; i++) {
+        share[i] = 0;
+        clientHs[i] = 0;
+        serverHs[i] = 0;
+        clientAp[i] = 0;
+        serverAp[i] = 0;
+    }
+    rd.Wipe();
+    wr.Wipe();
+}

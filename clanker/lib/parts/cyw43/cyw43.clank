@@ -1,0 +1,1108 @@
+// WiFi on the Raspberry Pi Pico 2 W: a driver for the Infineon CYW43439
+// beside its RP2350. The radio chip runs WiFi itself, on a firmware of
+// its own that this loads into it at every start (firmware/, with its
+// licence); the RP2350 talks to it over a bus of one data wire (gSPI: half
+// duplex, 32-bit words), and hands Ethernet frames to clanker's stack
+// (net.clank) and takes them from it.
+//
+// The board's wires to it:
+//
+//     23  WL_ON   its power
+//     24  WL_D    the data wire, both ways; also its "something happened" line
+//     25  WL_CS   held low for each exchange
+//     29  WL_CLK  the clock
+//
+// The bus is a PIO program (PIO2, machine 0): it shifts out as many bits
+// as it is told, turns the data wire around, and shifts in as many, at
+// 37.5 MHz (the processor's 150 MHz halved, and halved again by a bit's
+// two edges). Written from Infineon's description of the bus and from
+// embassy's cyw43 and cyw43-pio (MIT or Apache 2.0); the PIO program is
+// the one both use.
+
+namespace Wifi;
+
+const int PinPower = 23;
+const int PinData = 24;
+const int PinSelect = 25;
+const int PinClock = 29;
+const int BusMachine = 0;
+const uint RxEmpty = (uint)1 << (8 + BusMachine);      // in FSTAT
+const uint TxFull = (uint)1 << (16 + BusMachine);
+const uint Running = (uint)1 << BusMachine;             // in CTRL
+
+// The bus's functions: its own registers, the radio's backplane (its
+// memory and devices), and the WLAN function's frames.
+const uint FuncBus = 0;
+const uint FuncBackplane = 1;
+const uint FuncWlan = 2;
+
+// The bus function's registers.
+const uint BusControl = 0x0;
+const uint BusInterrupt = 0x04;         // 16 bits; a 1 written clears a bit
+const uint BusInterruptEnable = 0x06;   // 16 bits
+const uint BusStatus = 0x08;
+const uint BusTestRo = 0x14;            // reads 0xFEEDBEAD
+const uint BusTestRw = 0x18;
+const uint BusDelayF1 = 0x1D;           // padding bytes before a backplane read's data
+const uint TestWord = 0xFEEDBEAD;
+const uint TestPattern = 0x12345678;
+const int F1Padding = 4;                // words of it: 16 bytes, as BusSetup sets
+
+// The backplane function's registers.
+const uint Watermark = 0x10008;         // F2's
+const uint WindowLow = 0x1000A;
+const uint WindowMid = 0x1000B;
+const uint WindowHigh = 0x1000C;
+const uint ClockCsr = 0x1000E;
+const uint PullUp = 0x1000F;
+const uint AlpRequest = 0x08;
+const uint AlpReady = 0x40;
+const uint HtRequest = 0x10;
+const uint HtReady = 0x80;
+const uint WindowMask = 0x7FFF;         // a window is 32 KB of the backplane
+const uint Word32 = 0x8000;             // a backplane address with this is read or written 4 bytes at once
+
+// The radio's memory and devices on its backplane.
+const uint ChipCommon = 0x18000000;     // its first 16 bits: the chip's number
+const uint Sdiod = 0x18002000;          // the bus's side of the radio
+const uint Socsram = 0x18004000;
+const uint WlanCore = 0x18103000;       // the radio's processor's wrapper
+const uint SocsramCore = 0x18104000;    // its memory's wrapper
+const uint IoControl = 0x408;           // in a wrapper
+const uint ResetControl = 0x800;
+const uint RamBytes = 512 * 1024;
+const uint ChipNumber = 43439;
+
+// The status word's bits.
+const uint F2Ready = 0x20;
+
+// The radio's files (firmware/SOURCE.md): its firmware, and the board's settings.
+const byte[] Firmware = File("firmware/43439A0.bin");
+const byte[] Settings = File("firmware/nvram_rp2040.bin");
+
+static int busAt = -1;                  // where the program is in PIO2
+static uint status;                     // the last exchange's status word
+static uint busFailures;                // exchanges that didn't finish in a millisecond
+static uint exchangeStart;
+static bool exchangeFailed;
+static uint window = 0xAAAAAAAA;        // the backplane window set; none, at first
+
+// A command word: what an exchange does, on which function, where, and
+// how many bytes.
+static uint Command(bool write, uint func, uint address, uint bytes) {
+    return (write ? 0x80000000u : 0u) | 0x40000000u | (func & 3) << 28 | (address & 0x1FFFF) << 11 | (bytes & 0x7FF);
+}
+
+// Before the bus is set to 32-bit words, each word goes as two halves,
+// the high one second.
+static uint Swap16(uint x) {
+    return x << 16 | x >> 16;
+}
+
+// The bus's pins and program; the radio still off.
+static void BusOn() {
+    PinOut(PinPower);
+    PinLow(PinPower);
+    PinOut(PinSelect);
+    PinHigh(PinSelect);
+    // The data wire low while the radio powers up: that picks gSPI over SDIO.
+    PinOut(PinData);
+    PinLow(PinData);
+
+    int room = PioRoom(PIO2, 8);
+    busAt = -1;
+    if (room < 0 || room > 24) return;
+    busAt = room;
+    uint at = (uint)room;
+    PIO2.INSTR_MEM[room] = 0x6001;                  // lp:  out pins, 1      side 0
+    PIO2.INSTR_MEM[room + 1] = 0x1040 + at;         //      jmp x--, lp      side 1
+    PIO2.INSTR_MEM[room + 2] = 0xE080;              //      set pindirs, 0   side 0
+    PIO2.INSTR_MEM[room + 3] = 0xB042;              //      nop              side 1
+    PIO2.INSTR_MEM[room + 4] = 0x4001;              // lp2: in pins, 1       side 0
+    PIO2.INSTR_MEM[room + 5] = 0x1080 + at + 4;     //      jmp y--, lp2     side 1
+    PIO2.INSTR_MEM[room + 6] = 0x20A0;              //      wait 1 pin 0     side 0
+    PIO2.INSTR_MEM[room + 7] = 0xC000;              //      irq 0            side 0
+
+    PioDrives(PIO2, BusMachine, PinClock);
+    PADS_BANK0.GPIO[PinClock].Update(DRIVE: 3, SLEWFAST: true);
+    PioPin(PIO2, PinClock);
+    PIO2.INPUT_SYNC_BYPASS |= (uint)1 << PinData;
+    PIO2.SM[BusMachine].CLKDIV = (uint)2 << 16;
+    PIO2.SM[BusMachine].SHIFTCTRL.Write(AUTOPULL: true, AUTOPUSH: true, PULL_THRESH: 0, PUSH_THRESH: 0);
+    PIO2.SM[BusMachine].EXECCTRL.Write(WRAP_BOTTOM: at, WRAP_TOP: at + 7);
+    PIO2.SM[BusMachine].PINCTRL.Write(OUT_BASE: (uint)PinData, OUT_COUNT: 1, SET_BASE: (uint)PinData, SET_COUNT: 1,
+                                      IN_BASE: (uint)PinData, SIDESET_BASE: (uint)PinClock, SIDESET_COUNT: 1);
+}
+
+// The radio's power off and on again; then the data wire is the bus's.
+static void PowerUp() {
+    PinLow(PinPower);
+    DelayMs(20);
+    PinHigh(PinPower);
+    DelayMs(250);
+    PADS_BANK0.GPIO[PinData].Update(DRIVE: 3, SLEWFAST: true, SCHMITT: true, PUE: false, PDE: false);
+    PioPin(PIO2, PinData);
+    window = 0xAAAAAAAA;
+}
+
+// An exchange: Begin, then the words out with Put, then the words in with
+// Take, the status word last; End. Takes counts the words in before the
+// status word.
+static void Begin(int puts, int takes) {
+    PIO2.CTRL &= ~Running;
+    while ((PIO2.FSTAT & RxEmpty) == 0) { uint drop = PIO2.RXF[BusMachine]; }
+    PIO2.TXF[BusMachine] = (uint)(puts * 32 - 1);
+    PIO2.SM[BusMachine].INSTR = 0x80A0;             // pull block
+    PIO2.SM[BusMachine].INSTR = 0x6020;             // out x, 32
+    PIO2.TXF[BusMachine] = (uint)((takes + 1) * 32 - 1);
+    PIO2.SM[BusMachine].INSTR = 0x80A0;             // pull block
+    PIO2.SM[BusMachine].INSTR = 0x6040;             // out y, 32
+    PIO2.SM[BusMachine].INSTR = 0xE081;             // set pindirs, 1: the data wire out
+    PIO2.SM[BusMachine].INSTR = (uint)busAt;        // jmp lp
+    PinLow(PinSelect);
+    PIO2.CTRL |= Running;
+    exchangeStart = Ticks();
+    exchangeFailed = false;
+}
+
+static void Put(uint word) {
+    while ((PIO2.FSTAT & TxFull) != 0) {
+        if (Ticks() - exchangeStart > ClockHz / 1000) { exchangeFailed = true; return; }
+    }
+    PIO2.TXF[BusMachine] = word;
+}
+
+static uint Take() {
+    while ((PIO2.FSTAT & RxEmpty) != 0) {
+        if (Ticks() - exchangeStart > ClockHz / 1000) { exchangeFailed = true; return 0; }
+    }
+    return PIO2.RXF[BusMachine];
+}
+
+static void End() {
+    status = Take();
+    PinHigh(PinSelect);
+    PIO2.CTRL &= ~Running;
+    if (exchangeFailed) busFailures++;
+}
+
+// A register of the bus function, read and written while the bus still
+// takes 16-bit halves (before BusSetup).
+static uint ReadSwapped(uint func, uint address) {
+    Begin(1, 1);
+    Put(Swap16(Command(false, func, address, 4)));
+    uint v = Take();
+    End();
+    return Swap16(v);
+}
+
+static void WriteSwapped(uint func, uint address, uint value) {
+    Begin(2, 0);
+    Put(Swap16(Command(true, func, address, 4)));
+    Put(Swap16(value));
+    End();
+}
+
+// A register of one of the bus's functions, of 1, 2 or 4 bytes. The
+// backplane's come after padding.
+static uint Read(uint func, uint address, uint bytes) {
+    int padding = func == FuncBackplane ? F1Padding : 0;
+    Begin(1, padding + 1);
+    Put(Command(false, func, address, bytes));
+    for (int i = 0; i < padding; i++) Take();
+    uint v = Take();
+    End();
+    return bytes == 4 ? v : v & (((uint)1 << (int)(bytes * 8)) - 1);
+}
+
+static void Write(uint func, uint address, uint value, uint bytes) {
+    Begin(2, 0);
+    Put(Command(true, func, address, bytes));
+    Put(value);
+    End();
+}
+
+// The radio on and its bus set up: 32-bit words, little-endian, its
+// "something happened" line high when it is, a status word after every
+// exchange. 0 when it answered as it should; otherwise which check failed.
+static int BusSetup() {
+    if (busAt < 0) return 1;
+    PowerUp();
+    uint t0 = Micros();
+    while (ReadSwapped(FuncBus, BusTestRo) != TestWord) {
+        if (Micros() - t0 > 500000) return 1;
+    }
+    WriteSwapped(FuncBus, BusTestRw, TestPattern);
+    if (ReadSwapped(FuncBus, BusTestRw) != TestPattern) return 2;
+    // 32-bit words, high speed, its line high when something happened,
+    // a status word after every exchange, and 4 bytes of delay before a
+    // read's data (for the bus function's registers).
+    WriteSwapped(FuncBus, BusControl, 0x01 | 0x10 | 0x20 | 0x80 | (uint)0x4 << 8 | (uint)(0x01 | 0x02) << 16);
+    if (Read(FuncBus, BusTestRo, 4) != TestWord) return 3;
+    if (Read(FuncBus, BusTestRw, 4) != TestPattern) return 4;
+    Write(FuncBus, BusDelayF1, (uint)F1Padding * 4, 1);
+    // Its error bits cleared, and what it tells of: frames, and errors.
+    Write(FuncBus, BusInterrupt, 0x0001 | 0x0008 | 0x0010 | 0x0080, 1);
+    Write(FuncBus, BusInterruptEnable, 0x0002 | 0x0004 | 0x0008 | 0x0010 | 0x0020 | 0x0080, 2);
+    return 0;
+}
+
+// ---- the backplane ----
+
+static void SetWindow(uint address) {
+    uint w = address & ~WindowMask;
+    if ((w >> 24) != (window >> 24)) Write(FuncBackplane, WindowHigh, w >> 24, 1);
+    if (((w >> 16) & 0xFF) != ((window >> 16) & 0xFF)) Write(FuncBackplane, WindowMid, (w >> 16) & 0xFF, 1);
+    if (((w >> 8) & 0xFF) != ((window >> 8) & 0xFF)) Write(FuncBackplane, WindowLow, (w >> 8) & 0xFF, 1);
+    window = w;
+}
+
+static uint BpRead(uint address, uint bytes) {
+    SetWindow(address);
+    return Read(FuncBackplane, (address & WindowMask) | (bytes == 4 ? Word32 : 0), bytes);
+}
+
+static void BpWrite(uint address, uint value, uint bytes) {
+    SetWindow(address);
+    Write(FuncBackplane, (address & WindowMask) | (bytes == 4 ? Word32 : 0), value, bytes);
+}
+
+// Bytes of an array into the radio's memory, 64 at a time, none of the
+// 64 across a 4 KB page. address is a multiple of 4.
+static void BpWriteBytes(uint address, in byte[] data) {
+    int at = 0;
+    while (at < data.Length) {
+        int end = data.Length;
+        int most = at + 64;
+        if (most < end) end = most;
+        int page = at + (4096 - (int)(address & 4095));
+        if (page < end) end = page;
+        int n = end - at;
+        SetWindow(address);
+        Begin(1 + (n + 3) / 4, 0);
+        Put(Command(true, FuncBackplane, (address & WindowMask) | Word32, (uint)n));
+        int i = at;
+        while (i + 4 <= end) {
+            Put((uint)data[i] | (uint)data[i + 1] << 8 | (uint)data[i + 2] << 16 | (uint)data[i + 3] << 24);
+            i += 4;
+        }
+        if (i < end) {
+            uint w = 0;
+            int shift = 0;
+            while (i < end) {
+                w |= (uint)data[i] << shift;
+                shift += 8;
+                i++;
+            }
+            Put(w);
+        }
+        End();
+        address += (uint)n;
+        at = end;
+    }
+}
+
+// Whether 16 bytes of the radio's memory at address are data's at `at`.
+static bool BpSame(uint address, in byte[] data, int at)
+    requires 0 <= at && at <= data.Length - 16
+{
+    int last = at + 12;
+    for (int i = at; i <= last; i += 4) {
+        uint want = (uint)data[i] | (uint)data[i + 1] << 8 | (uint)data[i + 2] << 16 | (uint)data[i + 3] << 24;
+        if (BpRead(address + (uint)(i - at), 4) != want) return false;
+    }
+    return true;
+}
+
+// A core of the radio held in reset, as embassy's driver does it.
+static void CoreDisable(uint core) {
+    if ((BpRead(core + ResetControl, 1) & 1) != 0) return;
+    BpWrite(core + IoControl, 0, 1);
+    DelayMs(1);
+    BpWrite(core + ResetControl, 1, 1);
+    DelayMs(1);
+}
+
+// And let go of it, its clock on.
+static void CoreReset(uint core) {
+    CoreDisable(core);
+    BpWrite(core + IoControl, 0x2 | 0x1, 1);       // its clock forced on, and on
+    BpRead(core + IoControl, 1);
+    BpWrite(core + ResetControl, 0, 1);
+    DelayMs(1);
+    BpWrite(core + IoControl, 0x1, 1);
+    BpRead(core + IoControl, 1);
+    DelayMs(1);
+}
+
+static bool CoreUp(uint core) {
+    return (BpRead(core + IoControl, 1) & 0x3) == 0x1 && (BpRead(core + ResetControl, 1) & 1) == 0;
+}
+
+// Whether `bit` of a backplane register comes on within `ms`.
+static bool BpWait(uint register, uint bit, uint ms) {
+    uint t0 = Micros();
+    while ((Read(FuncBackplane, register, 1) & bit) == 0) {
+        if (Micros() - t0 > ms * 1000) return false;
+    }
+    return true;
+}
+
+static uint upload;             // microseconds the firmware took to load
+
+// The radio's firmware loaded and started: 0 when it runs and its WLAN
+// function takes frames; otherwise which step failed (10 and up; 1 to 4
+// are BusSetup's).
+static int Start() {
+    int r = BusSetup();
+    if (r != 0) return r;
+    // Its slow clock, to reach its memory.
+    Write(FuncBackplane, ClockCsr, AlpRequest, 1);
+    Write(FuncBackplane, Watermark, 0x10, 1);
+    if (Read(FuncBackplane, Watermark, 1) != 0x10) return 10;
+    if (!BpWait(ClockCsr, AlpReady, 100)) return 11;
+    Write(FuncBackplane, ClockCsr, 0, 1);
+    if (BpRead(ChipCommon, 2) != ChipNumber) return 12;
+
+    CoreDisable(WlanCore);
+    CoreDisable(SocsramCore);
+    CoreReset(SocsramCore);
+    BpWrite(Socsram + 0x10, 3, 4);                  // its memory's banks: as embassy sets them
+    BpWrite(Socsram + 0x44, 0, 4);
+
+    uint t0 = Micros();
+    BpWriteBytes(0, Firmware);
+    upload = Micros() - t0;
+    if (busFailures != 0) return 13;
+    int n = Firmware.Length;
+    if (!BpSame(0, Firmware, 0) || !BpSame((uint)(n / 3 & ~3), Firmware, n / 3 & ~3) ||
+        !BpSame((uint)(n - 16 & ~3), Firmware, n - 16 & ~3)) return 14;
+
+    // The settings at the end of its memory, and their length in words in
+    // the last word: twice, the second time inverted.
+    uint words = (uint)(Settings.Length + 3) / 4;
+    uint at = RamBytes - 4 - words * 4;
+    BpWriteBytes(at, Settings);
+    BpWrite(RamBytes - 4, ~words << 16 | words, 4);
+    if (BpRead(RamBytes - 4, 4) != (~words << 16 | words)) return 15;
+
+    CoreReset(WlanCore);
+    if (!CoreUp(WlanCore)) return 16;
+    if (!BpWait(ClockCsr, HtReady, 500)) return 17;
+    BpWrite(Sdiod + 0x24, 0xF0, 4);                 // what its firmware tells the host of: all of it
+    Write(FuncBus, BusInterruptEnable, 0x0020, 2);  // a frame waiting
+    Write(FuncBackplane, Watermark, 0x20, 1);
+    uint t1 = Micros();
+    while ((Read(FuncBus, BusStatus, 4) & F2Ready) == 0) {
+        if (Micros() - t1 > 1000000) return 18;
+    }
+    // Its pulls off, and its fast clock asked for.
+    Write(FuncBackplane, PullUp, 0, 1);
+    Read(FuncBackplane, PullUp, 1);
+    Write(FuncBackplane, ClockCsr, HtRequest, 1);
+    if (!BpWait(ClockCsr, HtReady, 500)) return 19;
+    return 0;
+}
+
+// ---- frames to and from its firmware ----
+//
+// Every frame on the WLAN function starts with an SDPCM header of 12
+// bytes: its length, the length inverted, a sequence number, a channel
+// (0 commands, 1 events, 2 Ethernet frames), and in the radio's frames how
+// far its sequence may go: a frame is sent only while there is credit.
+// A command (an "ioctl") has 16 bytes more: what it is, its data's length,
+// whether it reads or sets, and an id its answer comes back with.
+
+const int TxBytes = 2048;
+const int RxBytes = 2048;
+const int Sdpcm = 12;
+const int Payload = 28;                 // a command's data, after both headers
+const uint Get = 0;
+const uint Set = 2;
+const uint IoctlUp = 2;
+const uint IoctlGetVar = 262;
+const uint IoctlSetVar = 263;
+
+const byte[] Clm = File("firmware/43439A0_clm.bin");
+
+static byte[TxBytes] tx;
+static byte[RxBytes] rx;
+static uint sequence;                   // the next frame's, 0 to 255
+static uint sequenceMost;               // how far the radio lets it go
+static bool credited;                   // the radio has said so once
+static uint ioctlId;
+static bool answered;
+static uint answerStatus;
+static int answerAt;                    // where its data is in rx
+static uint framesIn;
+static uint framesDropped;
+static uint dropWhy;                    // which test the last dropped frame failed
+static uint dropWord;                   // and its first word
+
+static void TxPut16(int at, uint v)
+    requires 0 <= at && at <= TxBytes - 2
+{
+    tx[at] = (byte)v;
+    tx[at + 1] = (byte)(v >> 8);
+}
+
+static void TxPut32(int at, uint v)
+    requires 0 <= at && at <= TxBytes - 4
+{
+    tx[at] = (byte)v;
+    tx[at + 1] = (byte)(v >> 8);
+    tx[at + 2] = (byte)(v >> 16);
+    tx[at + 3] = (byte)(v >> 24);
+}
+
+static uint RxGet16(int at)
+    requires 0 <= at && at <= RxBytes - 2
+{
+    return (uint)rx[at] | (uint)rx[at + 1] << 8;
+}
+
+static uint RxGet32(int at)
+    requires 0 <= at && at <= RxBytes - 4
+{
+    return (uint)rx[at] | (uint)rx[at + 1] << 8 | (uint)rx[at + 2] << 16 | (uint)rx[at + 3] << 24;
+}
+
+// tx's first `length` bytes to the radio, as one frame, in whole words.
+static void Send(int length)
+    requires 0 < length && length <= TxBytes - 3
+{
+    int words = (length + 3) / 4;
+    Begin(1 + words, 0);
+    Put(Command(true, FuncWlan, 0, (uint)words * 4));
+    for (int i = 0; i < length; i += 4) {
+        Put((uint)tx[i] | (uint)tx[i + 1] << 8 | (uint)tx[i + 2] << 16 | (uint)tx[i + 3] << 24);
+    }
+    End();
+}
+
+// A frame of `length` bytes from the radio, into rx; what doesn't fit is
+// read and dropped.
+static void Fetch(int length)
+    requires 0 < length && length <= 2047
+{
+    int words = (length + 3) / 4;
+    Begin(1, words);
+    Put(Command(false, FuncWlan, 0, (uint)length));
+    // Exactly the words asked for: one more would take the status word
+    // that ends the exchange, and End would then wait out its timeout (it
+    // did, for 3 lengths in 4: a millisecond on most frames).
+    int limit = words * 4;
+    for (int i = 0; i < limit; i += 4) {
+        uint w = Take();
+        if (i <= RxBytes - 4) {
+            rx[i] = (byte)w;
+            rx[i + 1] = (byte)(w >> 8);
+            rx[i + 2] = (byte)(w >> 16);
+            rx[i + 3] = (byte)(w >> 24);
+        }
+    }
+    End();
+}
+
+// What a frame from the radio says: its credit, and a command's answer.
+static void Receive(int length)
+    requires 0 <= length && length <= 2047
+{
+    framesIn++;
+    if (length < Sdpcm || length > RxBytes) { framesDropped++; dropWhy = 1; return; }
+    uint size = RxGet16(0);
+    if ((size ^ RxGet16(2)) != 0xFFFF || (int)size > length) { framesDropped++; dropWhy = 2; return; }
+    int header = rx[7];
+    uint channel = (uint)rx[5] & 0xF;
+    if (channel < 3) {
+        uint most = rx[9];
+        // A jump of more than 64 is the radio's mistake: two more, then.
+        sequenceMost = ((most - sequence) & 0xFF) > 0x40 ? (sequence + 2) & 0xFF : most;
+        credited = true;
+    }
+    if (header < Sdpcm || header > (int)size) { framesDropped++; dropWhy = 3; return; }
+    if (channel == 0) {
+        if (header > RxBytes - 16 || header + 16 > (int)size) { framesDropped++; dropWhy = 4; return; }
+        if (RxGet16(header + 10) == ioctlId) {
+            answered = true;
+            answerStatus = RxGet32(header + 12);
+            answerAt = header + 16;
+        }
+    } else if (channel == 1) {
+        TakeEvent(header, (int)size);
+    } else if (channel == 2) {
+        dataHeader = header;
+        dataSize = (int)size;
+        dataWaiting = true;
+    }
+}
+
+static bool dataWaiting;                // an Ethernet frame is in rx,
+static int dataHeader;                  // its headers from here,
+static int dataSize;                    // and all of it this long
+
+// Reads a frame from the radio, if it has one, and takes in what it says.
+// False when there is none.
+static bool Fetched() {
+    dataWaiting = false;
+    // Between exchanges the radio holds the data line high while it has
+    // something for the host (Up enables that for a frame waiting): the
+    // bus is read only then, as embassy waits for the line. Reading its
+    // status all the time makes the radio slower to pass frames on.
+    if ((SIO.GPIO_IN & (uint)1 << PinData) == 0) return false;
+    uint s = Read(FuncBus, BusStatus, 4);
+    if ((s & 0x100) == 0) return false;
+    int length = (int)((s >> 9) & 0x7FF);
+    if (length == 0) return false;
+    Fetch(length);
+    Receive(length);
+    return true;
+}
+
+// The same, an Ethernet frame kept in `frame`. False when there was none.
+static bool Poll() {
+    if (!Fetched()) return false;
+    int h = dataHeader;
+    int s = dataSize;
+    if (dataWaiting && h >= 0 && s >= 0 && s <= RxBytes) TakeFrame(h, s, ref frame, ref frameCount);
+    else dataWaiting = false;
+    if (dataWaiting) frameReady = true;
+    return true;
+}
+
+// The same while a frame is being sent: an Ethernet frame is kept in
+// `pending`, not `frame`, which the stack may be reading.
+static bool PollSending() {
+    if (!Fetched()) return false;
+    int h = dataHeader;
+    int s = dataSize;
+    if (dataWaiting && h >= 0 && s >= 0 && s <= RxBytes) TakeFrame(h, s, ref pending, ref pendingCount);
+    else dataWaiting = false;
+    if (dataWaiting) pendingReady = true;
+    return true;
+}
+
+static bool HasCredit() {
+    return credited && sequence != sequenceMost && ((sequenceMost - sequence) & 0x80) == 0;
+}
+
+// A command, its data at tx[Payload] on: false if the radio didn't take
+// it or didn't answer within 300 ms, or answered with an error.
+static bool Ioctl(uint kind, uint command, int length)
+    requires 0 <= length && length <= TxBytes - 3 - Payload
+{
+    uint t0 = Micros();
+    while (!HasCredit()) {
+        if (Micros() - t0 > 300000) return false;
+        Poll();
+    }
+    int total = Payload + length;
+    TxPut16(0, (uint)total);
+    TxPut16(2, ~(uint)total);
+    tx[4] = (byte)sequence;
+    tx[5] = 0;                                      // the command channel
+    tx[6] = 0;
+    tx[7] = (byte)Sdpcm;
+    TxPut32(8, 0);
+    ioctlId = (ioctlId + 1) & 0xFFFF;
+    TxPut32(Sdpcm, command);
+    TxPut32(Sdpcm + 4, (uint)length);
+    TxPut16(Sdpcm + 8, kind);
+    TxPut16(Sdpcm + 10, ioctlId);
+    TxPut32(Sdpcm + 12, 0);
+    sequence = (sequence + 1) & 0xFF;
+    answered = false;
+    Send(total);
+    while (!answered) {
+        if (Micros() - t0 > 300000) return false;
+        Poll();
+    }
+    return answerStatus == 0;
+}
+
+// A variable's name at tx[Payload], with its zero; where its value goes.
+static int Name(in byte[] name)
+    requires name.Length <= 64
+{
+    for (int i = 0; i < name.Length; i++) tx[Payload + i] = name[i];
+    tx[Payload + name.Length] = 0;
+    return Payload + name.Length + 1;
+}
+
+static bool SetVar32(in byte[] name, uint value)
+    requires name.Length <= 64
+{
+    int at = Name(name);
+    TxPut32(at, value);
+    return Ioctl(Set, IoctlSetVar, at + 4 - Payload);
+}
+
+static bool SetVar64(in byte[] name, uint first, uint second)
+    requires name.Length <= 64
+{
+    int at = Name(name);
+    TxPut32(at, first);
+    TxPut32(at + 4, second);
+    return Ioctl(Set, IoctlSetVar, at + 8 - Payload);
+}
+
+// A variable read: its value's bytes are at rx[answerAt] on. `bytes` is
+// room for them.
+static bool GetVar(in byte[] name, int bytes)
+    requires name.Length <= 64
+    requires 0 <= bytes && bytes <= 1024
+{
+    int at = Name(name);
+    int length = at - Payload;
+    if (bytes > length) {
+        for (int i = at; i < Payload + bytes; i++) tx[i] = 0;
+        length = bytes;
+    }
+    return Ioctl(Get, IoctlGetVar, length);
+}
+
+static byte[6] mac;
+
+// The radio's country and power tables loaded, and its address read: 0
+// when done; otherwise which step failed (30 and up).
+static int Setup() {
+    // "clmload", then a header of 12 bytes (begin and end in one, of this
+    // handler's version; type 2, the tables; their length; no CRC), then them.
+    int at = Name("clmload");
+    TxPut16(at, 0x1000 | 0x2 | 0x4);
+    TxPut16(at + 2, 2);
+    TxPut32(at + 4, (uint)Clm.Length);
+    TxPut32(at + 8, 0);
+    for (int i = 0; i < Clm.Length; i++) tx[at + 12 + i] = Clm[i];
+    if (!Ioctl(Set, IoctlSetVar, at + 12 + Clm.Length - Payload)) return 30;
+    if (!GetVar("clmload_status", 4)) return 31;
+    int a = answerAt;
+    if (a < 0 || a > RxBytes - 4 || RxGet32(a) != 0) return 31;
+    if (!SetVar32("bus:txglom", 0)) return 32;
+    if (!SetVar32("apsta", 1)) return 33;
+    if (!GetVar("cur_etheraddr", 6)) return 34;
+    a = answerAt;
+    if (a < 0 || a > RxBytes - 6) return 34;
+    for (int i = 0; i < 6; i++) mac[i] = rx[a + i];
+    return 0;
+}
+
+// The LED on the Pico W and Pico 2 W: the radio's pin 0.
+static bool Led(bool on) {
+    return SetVar64("gpioout", 1, on ? 1u : 0u);
+}
+
+// ---- events ----
+//
+// The radio tells of what happens (a scan's results, a join's steps) in
+// frames on channel 1: a BDC header of 4 bytes (its last says how many
+// words more to skip), then an Ethernet header of type 0x886C, Broadcom's
+// header of 10 bytes, and the event of 48: its type, status and reason,
+// big-endian. Its data follows.
+
+const uint EventSetSsid = 0;
+const uint EventJoin = 1;
+const uint EventAuth = 3;
+const uint EventDeauth = 5;
+const uint EventAssoc = 7;
+const uint EventDisassoc = 11;
+const uint EventLink = 16;
+const uint EventPskSup = 46;
+const uint EventScanResult = 69;
+const uint StatusPartial = 8;           // a scan's result, and more to come
+const int EventBytes = 72;              // Ethernet, Broadcom's, the event's headers
+
+static uint RxGetBe16(int at)
+    requires 0 <= at && at <= RxBytes - 2
+{
+    return (uint)rx[at] << 8 | (uint)rx[at + 1];
+}
+
+static uint RxGetBe32(int at)
+    requires 0 <= at && at <= RxBytes - 4
+{
+    return (uint)rx[at] << 24 | (uint)rx[at + 1] << 16 | (uint)rx[at + 2] << 8 | (uint)rx[at + 3];
+}
+
+static uint events;
+static uint lastEvent = 0xFFFFFFFF;
+static uint lastStatus;
+static uint lastReason;
+static uint linkFlags;                  // the last LINK event's: bit 0, up
+static uint[8] recentType;              // the last 8 events: what,
+static uint[8] recentStatus;            // their status,
+static uint[8] recentWhen;              // and when (Micros)
+static uint recentAt;                   // how many there have been
+
+static void TakeEvent(int header, int size)
+    requires 0 <= header && 0 <= size && size <= RxBytes
+{
+    if (header > RxBytes - 4) { framesDropped++; dropWhy = 5; return; }
+    int at = header + 4 + rx[header + 3] * 4;
+    if (at > size - EventBytes) { framesDropped++; dropWhy = 6; dropWord = (uint)size | (uint)at << 16; return; }
+    if (RxGetBe16(at + 12) != 0x886C || rx[at + 19] != 0x00 || rx[at + 20] != 0x10 || rx[at + 21] != 0x18) {
+        framesDropped++; dropWhy = 7;
+        return;
+    }
+    int m = at + 24;
+    uint type = RxGetBe32(m + 4);
+    uint st = RxGetBe32(m + 8);
+    events++;
+    recentType[recentAt & 7] = type;
+    recentStatus[recentAt & 7] = st;
+    recentWhen[recentAt & 7] = Micros();
+    recentAt++;
+    lastEvent = type;
+    lastStatus = st;
+    lastReason = RxGetBe32(m + 12);
+    if (type == EventLink) linkFlags = RxGetBe16(m + 2);
+    if (joining) Joining(type, st, lastReason);
+    if (type == EventScanResult) TakeScan(at + EventBytes, size, st);
+}
+
+// ---- scanning ----
+
+const int Networks = 16;
+
+// A network a scan heard.
+struct Network {
+    public byte[32] Name;
+    public int NameLength;
+    public byte[6] Bssid;
+    public int Rssi;            // dBm: the strongest it was heard
+    public int Channel;
+    public bool Locked;         // WEP, WPA or WPA2: its capability's privacy bit
+}
+
+static Network[Networks] nets;
+static int networks;
+static bool scanning;
+
+// A scan's result: 12 bytes, then a network's record (little-endian).
+static void TakeScan(int at, int size, uint st)
+    requires 0 <= at && at <= RxBytes && 0 <= size && size <= RxBytes
+{
+    if (st != StatusPartial) {
+        scanning = false;
+        return;
+    }
+    int b = at + 12;
+    if (b > size - 124) return;
+    int nameLength = rx[b + 18];
+    if (nameLength > 32) return;
+    // Each network once, by its BSSID; the strongest it was heard.
+    int n = networks;
+    if (n < 0 || n > Networks) return;
+    int found = -1;
+    for (int k = 0; k < n; k++) {
+        int same = 0;
+        for (int j = 0; j < 6; j++) {
+            if (nets[k].Bssid[j] == rx[b + 8 + j]) same++;
+        }
+        if (same == 6) { found = k; break; }
+    }
+    int rssi = (short)RxGet16(b + 78);
+    if (found < 0) {
+        if (n >= Networks) return;
+        found = n;
+        networks = n + 1;
+    } else if (rssi <= nets[found].Rssi) {
+        return;
+    }
+    for (int j = 0; j < 6; j++) nets[found].Bssid[j] = rx[b + 8 + j];
+    for (int j = 0; j < nameLength; j++) nets[found].Name[j] = rx[b + 19 + j];
+    nets[found].NameLength = nameLength;
+    nets[found].Rssi = rssi;
+    nets[found].Channel = (int)(RxGet16(b + 72) & 0xFF);
+    nets[found].Locked = (RxGet16(b + 16) & 0x10) != 0;
+}
+
+// The rest of the radio's setup, before a scan or a join: the country
+// "XX" (the channels allowed everywhere), its events, and up. 0 when
+// done; otherwise which step failed (40 and up).
+static int Up() {
+    int at = Name("country");
+    tx[at] = 88; tx[at + 1] = 88; tx[at + 2] = 0; tx[at + 3] = 0;   // "XX"
+    TxPut32(at + 4, 0xFFFFFFFF);                                    // its newest revision
+    tx[at + 8] = 88; tx[at + 9] = 88; tx[at + 10] = 0; tx[at + 11] = 0;
+    if (!Ioctl(Set, IoctlSetVar, at + 12 - Payload)) return 40;
+    TxPut32(Payload, 0);
+    if (!Ioctl(Set, 64, 4)) return 41;                              // antenna diversity off
+    if (!SetVar32("ampdu_ba_wsize", 8)) return 42;
+    if (!SetVar32("ampdu_mpdu", 4)) return 43;
+    // Every event but a few that come often and are of no use here.
+    at = Name("bsscfg:event_msgs");
+    TxPut32(at, 0);
+    for (int i = 0; i < 24; i++) tx[at + 4 + i] = 0xFF;
+    tx[at + 4 + 40 / 8] &= (byte)~(1 << (40 % 8));     // radio
+    tx[at + 4 + 54 / 8] &= (byte)~(1 << (54 % 8));     // interface
+    tx[at + 4 + 44 / 8] &= (byte)~(1 << (44 % 8));     // probe requests
+    tx[at + 4 + 137 / 8] &= (byte)~(1 << (137 % 8));
+    tx[at + 4 + 71 / 8] &= (byte)~(1 << (71 % 8));     // probe responses
+    tx[at + 4 + 19 / 8] &= (byte)~(1 << (19 % 8));     // roaming
+    if (!Ioctl(Set, IoctlSetVar, at + 28 - Payload)) return 44;
+    if (!Ioctl(Set, IoctlUp, 0)) return 45;
+    TxPut32(Payload, 1);
+    if (!Ioctl(Set, 110, 4)) return 46;                             // 802.11g: auto
+    TxPut32(Payload, 0);
+    if (!Ioctl(Set, 142, 4)) return 47;                             // any band
+    return 0;
+}
+
+// A scan of every channel for networks: their names, strength and
+// channel in the net* arrays. False if the radio didn't take it, or
+// it didn't end within `ms`.
+static bool Scan(uint ms) {
+    networks = 0;
+    int at = Name("escan");
+    TxPut32(at, 1);                     // version
+    TxPut16(at + 4, 1);                 // start
+    TxPut16(at + 6, 1);                 // its id
+    TxPut32(at + 8, 0);                 // no name: every network
+    for (int i = 0; i < 32; i++) tx[at + 12 + i] = 0;
+    for (int i = 0; i < 6; i++) tx[at + 44 + i] = 0xFF;     // any BSSID
+    tx[at + 50] = 2;                    // any kind of network
+    tx[at + 51] = 0;                    // active: it asks
+    TxPut32(at + 52, 0xFFFFFFFF);       // probes, and the times: the radio's own
+    TxPut32(at + 56, 0xFFFFFFFF);
+    TxPut32(at + 60, 0xFFFFFFFF);
+    TxPut32(at + 64, 0xFFFFFFFF);
+    TxPut32(at + 68, 0);                // every channel
+    TxPut32(at + 72, 0);
+    scanning = true;
+    if (!Ioctl(Set, IoctlSetVar, at + 76 - Payload)) return false;
+    uint t0 = Micros();
+    while (scanning) {
+        if (Micros() - t0 > ms * 1000) return false;
+        Poll();
+    }
+    return true;
+}
+
+// ---- joining a network ----
+
+static byte[32] ssid;
+static int ssidLength;
+static byte[64] passphrase;
+static int passphraseLength;
+static bool joining;
+static int joined;                      // 0 not yet, 1 joined; -1 not found, -2 refused, -3 wrong password
+
+// The network's name and passphrase from a file of two lines (the name,
+// then the passphrase), as `const byte[] X = File(...)` gives it. False if
+// it isn't two lines of 1 to 32 and 8 to 63 bytes.
+static bool Credentials(in byte[] file) {
+    int i = 0;
+    int n = 0;
+    while (i < file.Length && file[i] != 10 && file[i] != 13) {
+        if (n < 32) ssid[n] = file[i];
+        n++;
+        i++;
+    }
+    ssidLength = n;
+    while (i < file.Length && (file[i] == 10 || file[i] == 13)) i++;
+    int p = 0;
+    while (i < file.Length && file[i] != 10 && file[i] != 13) {
+        if (p < 64) passphrase[p] = file[i];
+        p++;
+        i++;
+    }
+    passphraseLength = p;
+    return 1 <= n && n <= 32 && 8 <= p && p <= 63;
+}
+
+static uint joinTries;                  // the last Join's tries
+
+static void Joining(uint type, uint st, uint reason) {
+    if (type == EventSetSsid && st != 0) {
+        joined = st == 3 ? -1 : -2;
+        joining = false;
+    } else if (type == EventPskSup) {
+        if (st == 6) {
+            joined = 1;
+            joining = false;
+        } else if (!(st == 4 && reason == 0)) {
+            joined = -3;
+            joining = false;
+        }
+    } else if (type == EventAuth && st == 1) {
+        joined = -3;
+        joining = false;
+    }
+}
+
+// Joins the network Credentials named, with WPA2 (AES). 0 when joined;
+// 1 to 3 as `joined` says (not found, refused, wrong passphrase), 4 if it
+// took longer than `ms`; 50 and up if the radio didn't take a step.
+static int Join(uint ms) {
+    TxPut32(Payload, 4);
+    if (!Ioctl(Set, 134, 4)) return 50;                             // AES
+    if (!SetVar64("bsscfg:sup_wpa", 0, 1)) return 51;
+    if (!SetVar64("bsscfg:sup_wpa2_eapver", 0, 0xFFFFFFFF)) return 52;
+    if (!SetVar64("bsscfg:sup_wpa_tmo", 0, 2500)) return 53;
+    // The passphrase: its length, "a passphrase, not a key", 64 bytes.
+    int n = passphraseLength;
+    if (n < 0) return 54;
+    TxPut16(Payload, (uint)n);
+    TxPut16(Payload + 2, 1);
+    for (int i = 0; i < 64; i++) tx[Payload + 4 + i] = i < n ? passphrase[i] : (byte)0;
+    if (!Ioctl(Set, 268, 68)) return 54;
+    TxPut32(Payload, 1);
+    if (!Ioctl(Set, 20, 4)) return 55;                              // a network with an access point
+    TxPut32(Payload, 0);
+    if (!Ioctl(Set, 22, 4)) return 56;                              // open authentication; WPA2 after
+    if (!SetVar32("mfp", 1)) return 57;                             // protected management frames if it can
+    TxPut32(Payload, 0x80);
+    if (!Ioctl(Set, 165, 4)) return 58;                             // WPA2-PSK
+    int s = ssidLength;
+    if (s < 0) return 59;
+    uint t0 = Micros();
+    joinTries = 0;
+    while (true) {
+        TxPut32(Payload, (uint)s);
+        for (int i = 0; i < 32; i++) tx[Payload + 4 + i] = i < s ? ssid[i] : (byte)0;
+        joined = 0;
+        joining = true;
+        joinTries++;
+        if (!Ioctl(Set, 26, 36)) return 59;                         // go
+        while (joining) {
+            if (Micros() - t0 > ms * 1000) {
+                joining = false;
+                return 4;
+            }
+            Poll();
+        }
+        // An access point that still holds this radio's last session (a
+        // program that restarted without leaving) throws the new one out
+        // during the handshake (reason 14), once or twice: again, then, up
+        // to 5 tries in all. Measured: 1 to 3 tries on the user's network.
+        if (joined == -3 && lastReason == 14 && joinTries < 5) continue;
+        return joined == 1 ? 0 : -joined;
+    }
+}
+
+// ---- Ethernet frames ----
+//
+// A frame from the radio is kept in `frame` until the next comes; one to
+// it goes out as it is given, with no copy. Its headers: SDPCM's, two
+// bytes of padding (the radio wants them on frames, not on commands), and
+// a BDC header of 4 bytes (version 2).
+
+const int FrameBytes = 1514;
+static byte[FrameBytes] frame;
+static int frameCount;
+static bool frameReady;
+static byte[FrameBytes] pending;        // one that came while a frame was sent
+static int pendingCount;
+static bool pendingReady;
+static uint framesSent;
+static uint framesUnsent;               // no credit within 100 ms: dropped
+
+// The Ethernet frame in rx, into `into`. dataWaiting is false if it was
+// too short or too long.
+static void TakeFrame(int header, int size, ref byte[FrameBytes] into, ref int count)
+    requires 0 <= header && 0 <= size && size <= RxBytes
+{
+    dataWaiting = false;
+    if (header > RxBytes - 4) { framesDropped++; dropWhy = 8; return; }
+    int at = header + 4 + rx[header + 3] * 4;
+    int n = size - at;
+    if (n < 14 || n > FrameBytes) { framesDropped++; dropWhy = 9; return; }
+    int j = 0;
+    for (int i = at; i < size && j < FrameBytes; i++) {
+        into[j] = rx[i];
+        j++;
+    }
+    count = j;
+    dataWaiting = true;
+}
+
+static uint gather;                     // bytes waiting for a whole word
+static int gathered;
+
+static void PutByte(uint b) {
+    gather |= (b & 0xFF) << (gathered * 8);
+    gathered++;
+    if (gathered == 4) {
+        Put(gather);
+        gather = 0;
+        gathered = 0;
+    }
+}
+
+// b[at .. end] onto the bus, whole words where they can be.
+static void PutBytes(in byte[] b, int at, int end)
+    requires 0 <= at && at <= end && end <= b.Length
+{
+    int i = at;
+    while (gathered != 0 && i < end) {
+        PutByte(b[i]);
+        i++;
+    }
+    while (i <= end - 4) {
+        Put((uint)b[i] | (uint)b[i + 1] << 8 | (uint)b[i + 2] << 16 | (uint)b[i + 3] << 24);
+        i += 4;
+    }
+    while (i < end) {
+        PutByte(b[i]);
+        i++;
+    }
+}
+
+// A frame to the radio: head's first headCount bytes, then data[at .. end].
+static void SendFrame(in byte[] head, int headCount, in byte[] data, int at, int end)
+    requires 0 <= headCount && headCount <= head.Length
+    requires 0 <= at && at <= end && end <= data.Length
+{
+    int count = end - at;
+    if (headCount > FrameBytes || count > FrameBytes - headCount) {        // longer than Ethernet's longest
+        framesUnsent++;
+        return;
+    }
+    uint t0 = Micros();
+    while (!HasCredit()) {
+        if (Micros() - t0 > 100000) {
+            framesUnsent++;
+            return;
+        }
+        PollSending();
+    }
+    uint total = (uint)(Sdpcm + 2 + 4 + headCount + count);
+    Begin(1 + (int)(total + 3) / 4, 0);
+    Put(Command(true, FuncWlan, 0, (total + 3) & ~3u));
+    Put(total | ~total << 16);
+    Put(sequence | 2u << 8 | (uint)(Sdpcm + 2) << 24);    // the data channel; headers of 14 bytes
+    Put(0);
+    Put((uint)0x20 << 16);                                  // padding, then BDC: version 2
+    gather = 0;
+    gathered = 0;
+    PutByte(0);                                             // BDC's last two bytes
+    PutByte(0);
+    PutBytes(head, 0, headCount);
+    PutBytes(data, at, end);
+    while (gathered != 0) PutByte(0);
+    End();
+    sequence = (sequence + 1) & 0xFF;
+    framesSent++;
+}
+
+// The radio's power saving: 0 none (it listens all the time: least
+// latency), 1 it sleeps between beacons and wakes for every frame the
+// access point holds for it, 2 it sleeps, and stays awake a while after
+// each frame (the Pico SDK's and embassy's choice). False if the radio
+// didn't take it.
+static bool PowerSave(uint mode) {
+    TxPut32(Payload, mode);
+    return Ioctl(Set, 86, 4);
+}
+
+// Leaves the network, telling the access point. A program that stops
+// without this leaves its session in the access point, which then throws
+// the next join out once or twice (reason 14), and after many such
+// restarts doesn't answer this radio at all for a few minutes (measured:
+// "not found" while the network was in the scan at -46 dBm). False if the
+// radio didn't take it.
+static bool Leave() {
+    joined = 0;
+    return Ioctl(Set, 52, 0);
+}

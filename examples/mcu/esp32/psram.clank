@@ -1,0 +1,70 @@
+// A big array in the WROVER's external RAM: the primes below three
+// million, found with a sieve of 3 MB, far more than the chip's own RAM.
+//
+//     clanker build examples/mcu/esp32/psram.clank --board freenove-esp32-wrover --elf psram.elf
+//
+// For a WROVER module only: a WROOM has no external RAM (PSRAM), and on
+// one this program stops at its start and says so.
+//
+// `[External]` puts an array in the PSRAM. When a program has one, the
+// library sets the PSRAM up before Main and the startup code zeroes the
+// array, as it does the rest of RAM. The ESP32 shows 4 MB of it at once,
+// through its cache; ExternalSize is how much the module has, and
+// ExternalMapped how much of that the program can reach. Past that, the
+// array is an ordinary array: indexes are checked the same way, and it
+// goes to a `ref byte[]` parameter like any other.
+//
+// The sieve crosses out the multiples of each prime; what is left
+// uncrossed is prime. It runs twice on the first 100,000 numbers, once
+// in an array in the chip's own RAM and once in the external one, and
+// Micros times both: the difference is what reaching the PSRAM through
+// the cache costs. Then it runs on all 3,000,000 in the PSRAM. The
+// answers are 9,592 and 216,816 primes. The PSRAM runs
+// at 40 MHz on this chip.
+
+const int Small = 100000;
+const int Big = 3000000;
+
+static byte[Small] near;            // in the chip's RAM
+[External] static byte[Big] far;    // in the PSRAM
+
+// The numbers below `below` that are prime, with crossed[0 .. below] for
+// the work: 0 not crossed out yet, 1 crossed out. They start at 0.
+static uint Sieve(ref byte[] crossed, int below)
+    requires 0 <= below && below <= crossed.Length
+{
+    for (int i = 2; i * i < below; i++) {
+        if (crossed[i] != 0) continue;
+        for (int j = i * i; j < below; j += i) crossed[j] = 1;
+    }
+    uint count = 0;
+    for (int i = 2; i < below; i++) {
+        if (crossed[i] == 0) count++;
+    }
+    return count;
+}
+
+static void Clear(ref byte[] a, int count)
+    requires 0 <= count && count <= a.Length
+{
+    for (int i = 0; i < count; i++) a[i] = 0;
+}
+
+void Main() {
+    Print($"PSRAM: {ExternalSize() >> 20} MB, {ExternalMapped() >> 20} MB of it reachable\n");
+
+    uint t = Micros();
+    uint primes = Sieve(ref near, Small);
+    uint inRam = Micros() - t;
+    Print($"below {Small}: {primes} primes, {inRam} us in the chip's RAM\n");
+
+    t = Micros();
+    primes = Sieve(ref far, Small);
+    uint inPsram = Micros() - t;
+    Print($"below {Small}: {primes} primes, {inPsram} us in the PSRAM\n");
+
+    Clear(ref far, Small);
+    t = Micros();
+    primes = Sieve(ref far, Big);
+    Print($"below {Big}: {primes} primes, {(Micros() - t) / 1000} ms in the PSRAM\n");
+}

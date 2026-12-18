@@ -1,0 +1,7 @@
+// Where the RP2350's two SPIs are. The driver is the RP2 chips' own:
+// clanker/lib/arch/rp2/spi.clank.
+
+namespace Chip;
+
+Spi SPI0 at 0x40080000;
+Spi SPI1 at 0x40088000;

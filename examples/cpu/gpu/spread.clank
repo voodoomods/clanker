@@ -1,0 +1,92 @@
+// A race on group memory, and its fix: the two kernels of examples/gpu/race.clank,
+// run many times on the same numbers. The program counts the groups whose
+// answer is wrong.
+//
+//     clanker gpu build examples/gpu/race.clank --gpu sm_75 -o examples/cpu/gpu/race.co
+//     clanker cpu build examples/cpu/gpu/spread.clank -o spread
+//
+//     spread                  200 runs of each
+//     spread --runs 1000
+//
+// A count of 0 does not mean SpreadTooSoon is right: only that this card, with
+// these numbers, did not show its fault in these runs. race.co and race.json
+// are here already. It runs on an NVIDIA card, on Windows and Linux.
+
+using Gpu;
+
+const byte[] Code = File("race.co");
+const byte[] About = File("race.json");
+const int Groups = 4096;
+const int Many = Groups * 256;
+
+static float[Many] v;
+static float[Groups] got, zeros;
+static double[Groups] want;             // each group's spread, worked out here
+static byte[32] arg;
+
+int Runs() {
+    for (int a = 1; a + 1 < Args(); a++) {
+        int n = Min(Arg(a, ref arg), arg.Length);
+        if (Text.SameAt(arg, 0, n, "--runs")) {
+            int runs = 0;
+            n = Min(Arg(a + 1, ref arg), arg.Length);
+            if (Text.TryParseIntAt(arg, 0, n, out runs) && runs > 0) return runs;
+        }
+    }
+    return 200;
+}
+
+void Main() {
+    int runs = Runs();
+    uint seed = 2463534242u;            // numbers from 0 to 100, by xorshift
+    for (int i = 0; i < Many; i++) {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        v[i] = (float)(int)(seed >> 8) / 167772.16f;
+    }
+    for (int g = 0; g < Groups; g++) {
+        double mean = 0.0, s = 0.0;
+        for (int i = 0; i < 256; i++) mean += (double)v[g * 256 + i];
+        mean /= 256.0;
+        for (int i = 0; i < 256; i++) {
+            double d = (double)v[g * 256 + i] - mean;
+            s += d * d;
+        }
+        want[g] = s / 256.0;
+    }
+
+    Gpu.Open(0);
+    int program = Gpu.Program(Code, About);
+    int values = Gpu.Memory((long)Many * 4L), spread = Gpu.Memory((long)Groups * 4L);
+    Gpu.GiveFloats(values, v, Many);
+    Write(Gpu.name, 0, Gpu.nameN);
+    Print($": {runs} runs of {Groups} groups each\n");
+
+    for (int k = 0; k < 2; k++) {
+        int list = Gpu.List();
+        Gpu.Step(list, Gpu.Kernel(program, k == 0 ? "SpreadTooSoon" : "Spread"), Many, 1, 1);
+        Gpu.Array("v", values);
+        Gpu.Array("spread", spread);
+        int wrong = 0, runsWrong = 0;
+        for (int r = 0; r < runs; r++) {
+            Gpu.GiveFloats(spread, zeros, Groups);
+            Gpu.TakeFloats(spread, ref got, Groups);
+            if (!Gpu.Run(list)) {
+                Write(Gpu.why, 0, Gpu.whyN);
+                Print("\n");
+                Exit(1);
+            }
+            int bad = 0;
+            for (int g = 0; g < Groups; g++) {
+                double d = (double)got[g] - want[g];
+                if (!((d < 0.0 ? -d : d) <= 0.001 * want[g])) bad++;     // NaN is wrong too
+            }
+            wrong += bad;
+            if (bad > 0) runsWrong++;
+        }
+        Print(k == 0 ? "SpreadTooSoon  " : "Spread         ");
+        Print($"{wrong} wrong groups, in {runsWrong} of {runs} runs\n");
+    }
+    Gpu.Close();
+}

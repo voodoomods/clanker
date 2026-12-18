@@ -1,0 +1,201 @@
+// The ESP32-S3's first converter from a voltage to a number (ADC1), and
+// its temperature sensor.
+//
+// A reading is 12 bits. With the attenuation it starts with, 4,095 is
+// about 3.1 volts. The inputs are pins 1 to 10. The converter's zero is
+// found by AdcOn, which reads the chip's own ground as ESP-IDF does on a
+// chip with no numbers burnt in; ESP-IDF's further correction of a
+// reading into millivolts is not applied, so two chips differ by a few
+// percent. The registers, their bits and the order of the steps are
+// ESP-IDF 6.1's (soc/sens_reg.h, hal/adc_ll.h, hal/sar_ctrl_ll.h,
+// adc_oneshot_hal.c, adc_hal_common.c, hal/temperature_sensor_ll.h).
+
+namespace Chip;
+
+const int AdcBits = 12;
+
+registers SENS at 0x60008800 {
+    uint SAR_READER1_CTRL at 0x00 {
+        uint SAR1_CLK_DIV at 7:0;
+        bool SAR1_DATA_INV at 28;
+    }
+    uint SAR_MEAS1_CTRL2 at 0x0C {
+        uint MEAS1_DATA_SAR at 15:0;    // the reading
+        bool MEAS1_DONE_SAR at 16;
+        bool MEAS1_START_SAR at 17;     // written 1: convert
+        bool MEAS1_START_FORCE at 18;   // the program starts conversions
+        uint SAR1_EN_PAD at 30:19;      // one bit an input
+        bool SAR1_EN_PAD_FORCE at 31;   // the program chooses the input
+    }
+    uint SAR_MEAS1_MUX at 0x10 {
+        bool SAR1_DIG_FORCE at 31;      // the other controller has the converter
+    }
+    uint SAR_ATTEN1 at 0x14;            // two bits an input: 0 is no attenuation, 3 the most
+    uint SAR_POWER_XPD_SAR at 0x3C {
+        uint FORCE_XPD_SAR at 30:29;    // 3: powered
+    }
+    uint SAR_SLAVE_ADDR1 at 0x40 {
+        uint SARADC_MEAS_STATUS at 29:22;       // not 0: busy
+    }
+    uint SAR_TSENS_CTRL at 0x50 {
+        uint TSENS_OUT at 7:0;
+        bool TSENS_READY at 8;
+        bool TSENS_POWER_UP at 22;
+        bool TSENS_POWER_UP_FORCE at 23;
+        bool TSENS_DUMP_OUT at 24;      // written 1: read the sensor
+    }
+    uint SAR_TSENS_CTRL2 at 0x54 {
+        uint TSENS_XPD_FORCE at 13:12;
+    }
+    uint SAR_PERI_CLK_GATE_CONF at 0x104 {
+        bool TSENS_CLK_EN at 29;
+        bool SARADC_CLK_EN at 30;
+    }
+    uint SAR_PERI_RESET_CONF at 0x108 {
+        bool TSENS_RESET at 29;
+    }
+}
+
+static void AnalogOn() {
+    atomic {
+        RTC_CNTL.ANA_CONF.SAR_I2C_PU = true;
+        ANALOG.CONFIG.SAR_OFF = false;
+        ANALOG.CONFIG2.SAR_ON = true;
+    }
+}
+
+// The code the converter starts each conversion from, which is where its
+// zero is: one for each attenuation, 0 until it has been found.
+static uint[4] adcZero;
+static uint adcZeroNow = 4;     // the attenuation whose code the converter has
+
+static void AdcCode(uint code) {
+    RomAnalogWriteMask(0x69, 1, 1, 3, 0, code >> 8);
+    RomAnalogWriteMask(0x69, 1, 0, 7, 0, code & 0xFF);
+}
+
+// One conversion of the input chosen.
+static uint AdcConvert() {
+    while (SENS.SAR_SLAVE_ADDR1.SARADC_MEAS_STATUS != 0) { }
+    SENS.SAR_MEAS1_CTRL2.MEAS1_START_SAR = false;
+    SENS.SAR_MEAS1_CTRL2.MEAS1_START_SAR = true;
+    while (!SENS.SAR_MEAS1_CTRL2.MEAS1_DONE_SAR) { }
+    return SENS.SAR_MEAS1_CTRL2.MEAS1_DATA_SAR & 0xFFF;
+}
+
+// Finds the code for an attenuation: the converter's input is put to
+// ground inside the chip, and the code sought at which it just reads 0,
+// ten times; the least and the most are left out of the average. About
+// 130 conversions.
+static void AdcFindZero(uint attenuation)
+    requires attenuation < 4
+{
+    uint kept = SENS.SAR_ATTEN1;
+    SENS.SAR_ATTEN1 = kept & ~(uint)3 | attenuation;    // with no input chosen the chip takes input 0's
+    SENS.SAR_MEAS1_CTRL2.SAR1_EN_PAD = 0;
+    RomAnalogWriteMask(0x69, 1, 7, 5, 5, 1);
+    uint sum = 0;
+    uint least = 4096;
+    uint most = 0;
+    for (int n = 0; n < 10; n++) {
+        uint high = 4096;
+        uint low = 0;
+        uint code = 2048;
+        AdcCode(code);
+        uint read = AdcConvert();
+        while (high - low > 1) {
+            if (read == 0) high = code;
+            else low = code;
+            code = (high + low) / 2;
+            AdcCode(code);
+            read = AdcConvert();
+            if (high - low == 1) {
+                code++;
+                AdcCode(code);
+                read = AdcConvert();
+            }
+        }
+        sum += code;
+        if (code < least) least = code;
+        if (code > most) most = code;
+    }
+    RomAnalogWriteMask(0x69, 1, 7, 5, 5, 0);
+    SENS.SAR_ATTEN1 = kept;
+    uint rest = sum - least - most;
+    adcZero[(int)attenuation] = rest % 8 < 4 ? rest / 8 : rest / 8 + 1;
+    adcZeroNow = 4;
+}
+
+// The converter on, and its zero found for the attenuation the inputs
+// start with: 3 milliseconds.
+static void AdcOn() {
+    AnalogOn();
+    SENS.SAR_PERI_CLK_GATE_CONF.SARADC_CLK_EN = true;
+    SENS.SAR_POWER_XPD_SAR.FORCE_XPD_SAR = 3;
+    SENS.SAR_READER1_CTRL.Update(SAR1_CLK_DIV: 1, SAR1_DATA_INV: false);
+    SENS.SAR_MEAS1_MUX.SAR1_DIG_FORCE = false;
+    SENS.SAR_MEAS1_CTRL2.Update(MEAS1_START_FORCE: true, SAR1_EN_PAD_FORCE: true);
+    RomAnalogWriteMask(0x69, 1, 2, 6, 4, 4);            // its reference, as ESP-IDF sets it
+    AdcFindZero(3);
+}
+
+// The pin (1 to 10) is the converter's input and nothing else: no pull,
+// and nothing read of it as a pin.
+static void AdcPin(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    GPIO.ENABLE_W1TC = (uint)1 << pin;
+    atomic {
+        IO_MUX.PIN[pin].Update(MCU_SEL: 1, FUN_IE: false, FUN_WPU: false, FUN_WPD: false);
+    }
+}
+
+// How far a pin's voltage is brought down before it is converted, 0 to 3:
+// with 0 a reading of 4,095 is about 0.95 volts, with 3 (as it starts)
+// about 3.1. The first time an attenuation is asked for, its zero is
+// found: 3 milliseconds.
+static void AdcRange(int pin, uint attenuation)
+    requires 0 <= pin && pin < Pins
+    requires attenuation < 4
+{
+    if (adcZero[(int)attenuation] == 0) AdcFindZero(attenuation);
+    int at = (pin - 1) * 2;
+    atomic {
+        SENS.SAR_ATTEN1 = SENS.SAR_ATTEN1 & ~((uint)3 << at) | attenuation << at;
+    }
+}
+
+// A pin's voltage now: 0 to 4,095.
+static uint AdcRead(int pin)
+    requires 0 <= pin && pin < Pins
+{
+    uint attenuation = SENS.SAR_ATTEN1 >> (pin - 1) * 2 & 3;
+    if (attenuation != adcZeroNow) {
+        AdcCode(adcZero[(int)attenuation]);
+        adcZeroNow = attenuation;
+    }
+    SENS.SAR_MEAS1_CTRL2.SAR1_EN_PAD = (uint)1 << (pin - 1);
+    return AdcConvert();
+}
+
+// The chip's own temperature, in tenths of a degree Celsius, good from 10
+// below zero to 80. Without the correction burnt into each chip: a degree
+// or two off.
+static int AdcTemperature() {
+    if (!SENS.SAR_TSENS_CTRL.TSENS_POWER_UP) {
+        AnalogOn();
+        SENS.SAR_PERI_CLK_GATE_CONF.TSENS_CLK_EN = true;
+        SENS.SAR_PERI_RESET_CONF.TSENS_RESET = true;
+        SENS.SAR_PERI_RESET_CONF.TSENS_RESET = false;
+        SENS.SAR_TSENS_CTRL.TSENS_POWER_UP_FORCE = true;
+        SENS.SAR_TSENS_CTRL2.TSENS_XPD_FORCE = 1;
+        SENS.SAR_TSENS_CTRL.TSENS_POWER_UP = true;
+        RomAnalogWriteMask(0x69, 1, 6, 3, 0, 15);       // its range
+        Delay(300);
+    }
+    SENS.SAR_TSENS_CTRL.TSENS_DUMP_OUT = true;
+    for (int n = 0; n < 1000000 && !SENS.SAR_TSENS_CTRL.TSENS_READY; n++) { }
+    SENS.SAR_TSENS_CTRL.TSENS_DUMP_OUT = false;
+    int raw = (int)SENS.SAR_TSENS_CTRL.TSENS_OUT;
+    return (4386 * raw - 205200) / 1000;
+}

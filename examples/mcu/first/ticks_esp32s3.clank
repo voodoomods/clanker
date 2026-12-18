@@ -1,0 +1,40 @@
+// An interrupt on the ESP32-S3: the processor's timer counts milliseconds
+// while Main sleeps. The program of ticks.clank, for a processor that has
+// no tick that repeats by itself.
+//
+//     clanker build examples/mcu/first/ticks_esp32s3.clank --chip esp32s3 --elf ticks.elf
+//
+// The timer interrupts when the processor's cycle counter reaches the
+// number in Ccompare0. Writing that register takes the request back, and
+// the handler writes the next number: a millisecond after the last one,
+// not after now, so the count does not drift.
+//
+// OnTick is the handler: the attribute names the processor's interrupt
+// line. `ms` and `due` are used by the handler and by Main, and the
+// compiler sees that; there is nothing to mark on them.
+
+static uint ms;
+static uint due;
+
+[Interrupt(IrqTimer0)]
+void OnTick() {
+    due += ClockHz / 1000;
+    WriteCcompare0(due);
+    ms++;
+}
+
+void Main() {
+    Print("counting\n");
+    due = Ticks() + ClockHz / 1000;
+    WriteCcompare0(due);
+    InterruptOn(IrqTimer0);
+    for (uint shown = 1; shown <= 3; shown++) {
+        atomic {
+            while (ms < shown * 100) Wait();
+        }
+        PrintLong(shown * 100);
+        Print(" ms\n");
+    }
+    InterruptOff(IrqTimer0);
+    Print("@done\n");
+}

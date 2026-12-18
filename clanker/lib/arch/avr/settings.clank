@@ -1,0 +1,152 @@
+// Settings that outlast the power, on an ATmega: up to 30 numbers, each
+// under a key the program chooses, kept in the chip's EEPROM.
+//
+//     SettingsOn();
+//     uint level = SettingGet(KeyLevel, 50);   // 50 if never saved
+//     SettingSet(KeyLevel, level + 1);
+//     SettingsSave();
+//
+// The same functions as on the chips that keep settings in flash
+// (core/settings.clank), with a chip of 2 KB of RAM in mind: nothing is
+// held in memory. SettingSet writes the EEPROM itself, the bytes that
+// change and no others, and SettingsSave has only to wait for the last of
+// them.
+//
+// The power may fail at any moment. A setting is 9 bytes: a mark, the key
+// and the number. A new number goes to a free place first, whose mark is
+// written last; only then is the old place's mark taken back. So a key
+// has its old number or its new one, never a part of each. (If the power
+// fails between the two marks the key is there twice, and SettingsOn
+// takes one of them back.)
+//
+// They are the EEPROM's first 283 bytes (SettingsBytes): the rest is the
+// program's (eeprom.clank).
+
+namespace Chip;
+
+const int SettingsMost = 30;
+const int SettingsPlaces = 31;          // one more than the settings: a new number always has a free place
+const int SettingsBytes = 283;          // the mark, and 9 a place
+const uint SettingsMark = 0x32746553;   // "Set2"
+const byte SettingLive = 0xA5;
+
+static uint EepromWord(int at)
+    requires 0 <= at && at < EepromBytes - 3
+{
+    return (uint)EepromRead(at) | (uint)EepromRead(at + 1) << 8 | (uint)EepromRead(at + 2) << 16
+         | (uint)EepromRead(at + 3) << 24;
+}
+
+static void EepromWordWrite(int at, uint v)
+    requires 0 <= at && at < EepromBytes - 3
+{
+    EepromWrite(at, (byte)v);
+    EepromWrite(at + 1, (byte)(v >> 8));
+    EepromWrite(at + 2, (byte)(v >> 16));
+    EepromWrite(at + 3, (byte)(v >> 24));
+}
+
+// Where a place is.
+static int SettingAt(int place)
+    requires 0 <= place && place < SettingsPlaces
+{
+    return 4 + place * 9;
+}
+
+static bool SettingIs(int place, uint key)
+    requires 0 <= place && place < SettingsPlaces
+{
+    int at = SettingAt(place);
+    return EepromRead(at) == SettingLive && EepromWord(at + 1) == key;
+}
+
+// The first place with the key, or -1.
+static int SettingPlace(uint key) {
+    for (int place = 0; place < SettingsPlaces; place++) {
+        if (SettingIs(place, key)) return place;
+    }
+    return -1;
+}
+
+static void SettingFree(int place)
+    requires 0 <= place && place < SettingsPlaces
+{
+    EepromWrite(SettingAt(place), 0);
+}
+
+// How many settings there are.
+static int SettingsCount() {
+    int n = 0;
+    for (int place = 0; place < SettingsPlaces; place++) {
+        if (EepromRead(SettingAt(place)) == SettingLive) n++;
+    }
+    return n;
+}
+
+// Finds what was saved. False if nothing was: there are no settings then.
+// An EEPROM that never held settings (another program's bytes, or none)
+// is made empty of them.
+static bool SettingsOn() {
+    if (EepromWord(0) != SettingsMark) {
+        for (int place = 0; place < SettingsPlaces; place++) SettingFree(place);
+        EepromWordWrite(0, SettingsMark);
+        EepromFlush();
+        return false;
+    }
+    // A key that is there twice: the power failed between its two marks.
+    for (int place = 1; place < SettingsPlaces; place++) {
+        int at = SettingAt(place);
+        if (EepromRead(at) != SettingLive) continue;
+        uint key = EepromWord(at + 1);
+        for (int before = 0; before < place; before++) {
+            if (SettingIs(before, key)) {
+                SettingFree(place);
+                break;
+            }
+        }
+    }
+    EepromFlush();
+    return SettingsCount() != 0;
+}
+
+// The number under a key, or the number given if there is none.
+static uint SettingGet(uint key, uint otherwise) {
+    int place = SettingPlace(key);
+    if (place < 0) return otherwise;
+    return EepromWord(SettingAt(place) + 5);
+}
+
+// Whether there is a number under a key.
+static bool SettingHas(uint key) {
+    return SettingPlace(key) >= 0;
+}
+
+// Puts a number under a key. False if there are 30 other keys already.
+static bool SettingSet(uint key, uint value) {
+    int old = SettingPlace(key);
+    if (old >= 0 && EepromWord(SettingAt(old) + 5) == value) return true;
+    if (old < 0 && SettingsCount() >= SettingsMost) return false;
+    int free = 0;
+    while (free < SettingsPlaces - 1 && EepromRead(SettingAt(free)) == SettingLive) free++;
+    int at = SettingAt(free);
+    EepromWordWrite(at + 1, key);
+    EepromWordWrite(at + 5, value);
+    EepromWrite(at, SettingLive);
+    if (old >= 0) SettingFree(old);
+    return true;
+}
+
+// Takes a key and its number away.
+static void SettingDrop(uint key) {
+    for (int place = 0; place < SettingsPlaces; place++) {
+        if (SettingIs(place, key)) SettingFree(place);
+    }
+}
+
+// Waits until what was set is in the EEPROM. True: on this chip there is
+// nothing else to a save, and it is here so that a program written for
+// the others is right as it is.
+static bool SettingsSave() {
+    EepromFlush();
+    return true;
+}

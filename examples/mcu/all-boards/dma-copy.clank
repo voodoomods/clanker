@@ -1,0 +1,54 @@
+// Copying 8 KB with the chip's DMA, and with a loop, and how long each
+// takes.
+//
+//     clanker build examples/mcu/all-boards/dma-copy.clank --chip esp32s3 --elf dma-copy.elf
+//     clanker build examples/mcu/all-boards/dma-copy.clank --chip stm32h7 --elf dma-copy.elf
+//     clanker build examples/mcu/all-boards/dma-copy.clank --chip rp2350 --elf dma-copy.elf
+//
+// check: run s3 "the same"
+//
+// DMA is a device that moves memory while the processor does something
+// else. DmaCopy starts it on a channel and waits; DmaCopyStart starts it
+// and returns, and DmaBusy says when it is done. Either way the arrays are
+// the program's until then: the compiler won't let it change `from` or
+// read `to` while the copy may still be going.
+//
+// [Dma] puts an array in memory the DMA can reach. On the STM32H7 the
+// fastest memory, next to the processor, is out of the DMA's reach, so an
+// array without it would be where the DMA can't see it. On the other two
+// chips it changes nothing, and is there so the program is the same.
+//
+// The times are the chip's, run on the board. In an emulator they are the
+// emulator's and mean nothing. On the boards the loop is the faster, by
+// far: what DMA gives is the processor's time, not speed.
+// DmaCopyStart, then other work, then DmaBusy, is how a program spends it.
+
+[Dma] static byte[8192] from;
+[Dma] static byte[8192] to;
+
+static bool Same() {
+    for (int i = 0; i < from.Length; i++) {
+        if (to[i] != from[i]) return false;
+    }
+    return true;
+}
+
+void Main() {
+    for (int i = 0; i < from.Length; i++) from[i] = (byte)(i * 13);
+    DmaOn();
+
+    uint t0 = Micros();
+    bool done = DmaCopy(0, from, ref to);
+    uint dma = Micros() - t0;
+    if (!done || !Same()) {
+        Print("the DMA's copy is not the same\n");
+        return;
+    }
+
+    for (int i = 0; i < to.Length; i++) to[i] = 0;
+    t0 = Micros();
+    for (int i = 0; i < from.Length; i++) to[i] = from[i];
+    uint loop = Micros() - t0;
+
+    Print($"8 KB copied, the same: {dma} us by DMA, {loop} us by a loop\n");
+}

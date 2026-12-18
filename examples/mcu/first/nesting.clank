@@ -1,0 +1,73 @@
+// Two interrupts and their priorities: which one may interrupt the other,
+// and what turning interrupts off does.
+//
+//     clanker build examples/mcu/first/nesting.clank --chip stm32h7 --elf nesting.elf
+//     clanker build examples/mcu/first/nesting.clank --chip rp2350 --elf nesting.elf
+//
+// Neither interrupt has a device behind it here: the program asks for each
+// with InterruptPend. Lines 29 and 30 belong to devices the program leaves
+// off: two timers on the STM32H7, a timer compare and the clocks' own line
+// on the RP2350.
+
+const int Slow = 29;
+const int Quick = 30;
+
+static int order;       // what ran, a digit for each step: both handlers write it
+static int quickRuns;
+
+[Interrupt(Slow)]
+void OnSlow() {
+    order = order * 10 + 1;
+    InterruptPend(Quick);
+    Isb();                      // the request has arrived before the next line
+    order = order * 10 + 2;
+}
+
+[Interrupt(Quick)]
+void OnQuick() {
+    order = order * 10 + 7;
+    quickRuns++;
+}
+
+static void Try(in byte[] what, int quickLevel) {
+    order = 0;
+    InterruptPriority(Slow, 2);
+    InterruptPriority(Quick, quickLevel);
+    InterruptPend(Slow);
+    Isb();
+    Print(what);
+    PrintLong(order);
+    Print("\n");
+}
+
+void Main() {
+    InterruptOn(Slow);
+    InterruptOn(Quick);
+    // 172: the more urgent one ran in the middle of the other.
+    Try("more urgent: ", 1);
+    // 127: the less urgent one waited for the other to end.
+    Try("less urgent: ", 3);
+    // 127: so did one of the same level.
+    Try("as urgent: ", 2);
+
+    // With interrupts off a request waits, and is served when they are on.
+    InterruptsOff();
+    InterruptPend(Quick);
+    Isb();
+    int during = quickRuns;
+    InterruptsOn();
+    Isb();
+    Print("while off: ");
+    PrintLong(during);
+    Print(", once on: ");
+    PrintLong(quickRuns);
+    Print("\n");
+
+    // A line that is off is not served at all.
+    InterruptOff(Quick);
+    InterruptPend(Quick);
+    Isb();
+    Print("line off: ");
+    PrintLong(quickRuns);
+    Print("\n@done\n");
+}

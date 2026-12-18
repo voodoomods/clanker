@@ -1,0 +1,115 @@
+namespace Runtime;
+
+// clanker's runtime for `%` on a `float` or a `double`: what is left of x
+// after taking y away from it a whole number of times, with x's sign. No
+// processor has an instruction for it, so LLVM's code generator calls a
+// routine, by the C library's names: fmodf and fmod. They are written in
+// clanker, on the numbers' bits.
+//
+// The result is exact: nothing is rounded. x % 0, infinity % y and
+// anything with not-a-number give not-a-number; x % infinity is x.
+//
+// It takes one step for each power of two between x and y: a few for
+// numbers of like size, up to 277 for a float and 2,098 for a double at
+// the two ends of the range.
+//
+// Each is in a section of its own, so a firmware carries only the one it
+// calls. tests/cases/soft_fmod.clank checks them against a PC's.
+[Export("fmodf")]
+public static float FloatRemainder(float x, float y) {
+    uint bx = Bits(x);
+    uint by = Bits(y);
+    uint sign = bx & 0x80000000;
+    uint ax = bx & 0x7FFFFFFF;
+    uint ay = by & 0x7FFFFFFF;
+    int ex = (int)(ax >> 23);
+    int ey = (int)(ay >> 23);
+    if (ay == 0 || ex == 255 || ay > 0x7F800000) return FloatFromBits(0x7FC00000);
+    if (ax < ay) return x;
+    if (ax == ay) return FloatFromBits(sign);
+    // The digits of each, the leading 1 at bit 23.
+    uint mx = ax & 0x7FFFFF;
+    uint my = ay & 0x7FFFFF;
+    if (ex == 0) {
+        ex = 1;
+        while ((mx & 0x800000) == 0) {
+            mx <<= 1;
+            ex--;
+        }
+    } else {
+        mx |= 0x800000;
+    }
+    if (ey == 0) {
+        ey = 1;
+        while ((my & 0x800000) == 0) {
+            my <<= 1;
+            ey--;
+        }
+    } else {
+        my |= 0x800000;
+    }
+    while (ex > ey) {
+        if (mx >= my) mx -= my;
+        mx <<= 1;
+        ex--;
+    }
+    if (mx >= my) mx -= my;
+    if (mx == 0) return FloatFromBits(sign);
+    while ((mx & 0x800000) == 0) {
+        mx <<= 1;
+        ex--;
+    }
+    // Below the smallest normal float the digits move down; none is lost.
+    if (ex < 1) return FloatFromBits(sign | (mx >> (1 - ex)));
+    return FloatFromBits(sign | ((uint)ex << 23) | (mx & 0x7FFFFF));
+}
+
+[Export("fmod")]
+public static double DoubleRemainder(double x, double y) {
+    ulong one = 1;
+    ulong hidden = one << 52;
+    ulong infinity = (ulong)0x7FF << 52;
+    ulong bx = Bits(x);
+    ulong by = Bits(y);
+    ulong sign = bx & (one << 63);
+    ulong ax = bx & ~(one << 63);
+    ulong ay = by & ~(one << 63);
+    int ex = (int)(ax >> 52);
+    int ey = (int)(ay >> 52);
+    if (ay == 0 || ex == 2047 || ay > infinity) return DoubleFromBits((ulong)0xFFF << 51);
+    if (ax < ay) return x;
+    if (ax == ay) return DoubleFromBits(sign);
+    ulong mx = ax & (hidden - 1);
+    ulong my = ay & (hidden - 1);
+    if (ex == 0) {
+        ex = 1;
+        while ((mx & hidden) == 0) {
+            mx <<= 1;
+            ex--;
+        }
+    } else {
+        mx |= hidden;
+    }
+    if (ey == 0) {
+        ey = 1;
+        while ((my & hidden) == 0) {
+            my <<= 1;
+            ey--;
+        }
+    } else {
+        my |= hidden;
+    }
+    while (ex > ey) {
+        if (mx >= my) mx -= my;
+        mx <<= 1;
+        ex--;
+    }
+    if (mx >= my) mx -= my;
+    if (mx == 0) return DoubleFromBits(sign);
+    while ((mx & hidden) == 0) {
+        mx <<= 1;
+        ex--;
+    }
+    if (ex < 1) return DoubleFromBits(sign | (mx >> (1 - ex)));
+    return DoubleFromBits(sign | ((ulong)ex << 52) | (mx & (hidden - 1)));
+}

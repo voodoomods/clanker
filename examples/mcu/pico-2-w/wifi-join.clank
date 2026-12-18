@@ -1,0 +1,128 @@
+// Joining a WiFi network: the Pico 2 W's radio started, a WPA2 network
+// joined, an address from DHCP, and the gateway pinged.
+//
+//     clanker build examples/mcu/pico-2-w/wifi-join.clank ~/wifi/wifi.clank clanker/lib/parts/cyw43/cyw43.clank clanker/lib/parts/cyw43/link.clank clanker/lib/net/net.clank clanker/lib/net/udp.clank clanker/lib/net/dhcp.clank clanker/lib/net/dns.clank clanker/lib/net/tcp.clank --chip rp2350 --elf wifi-join.elf --uf2 wifi-join.uf2
+//
+// Nothing to wire. For the Pico 2 W only.
+//
+// The network's name and passphrase are not in the program. They are in
+// a file of two lines, the name and then the passphrase, kept away from
+// the code (here ~/wifi/wifi.txt), and a one-line source file beside it,
+// ~/wifi/wifi.clank, takes it into the firmware:
+//
+//     const byte[] WifiFile = File("wifi.txt");
+//
+// File's path is from the folder of the file it is written in. The build
+// line names that file with the program, so the secret is in the
+// firmware but never in a source file that is shared. (Anyone with the
+// firmware or the board can read it back.)
+//
+// The rest of the build line is the library this needs beyond the
+// chip's: the radio's driver (cyw43.clank, which loads the radio's own
+// firmware from beside it), link.clank, which hands the radio's frames
+// to the internet protocols and theirs to the radio, and those protocols
+// (clanker/lib/net/: net.clank for IP, ARP and ping, and UDP, DHCP, DNS
+// and TCP, which net.clank starts).
+//
+// Nothing in the library waits or calls back. The program calls
+// Link.Service often, with the time in milliseconds: it hands the
+// protocols each frame that came and runs their timers. Every wait below
+// is a loop around it with a time limit.
+//
+// Net.Start takes a seed, which port numbers and TCP's first numbers come
+// from: it is taken from the RP2350's random source, so that it differs
+// from one start to the next.
+//
+// The program leaves the network at the end (Wifi.Leave): an access point
+// that still holds a session from the last run throws the next join out
+// once or twice, and the driver tries again. Guard restarts the chip in
+// its USB mode if one step takes more than 16 seconds; when Main returns
+// the console goes to flash, and the next program loads with no button.
+
+static byte[24] noise;
+
+static uint Ms() {
+    return (uint)(Uptime() / 1000);
+}
+
+static void PrintIp(uint a) {
+    Print($"{a >> 24}.{(a >> 16) & 255}.{(a >> 8) & 255}.{a & 255}");
+}
+
+static string JoinFailure(int why) {
+    switch (why) {
+        case 1: return "the network wasn't found";
+        case 2: return "the network refused this radio";
+        case 3: return "the passphrase is wrong";
+        case 4: return "no answer in time";
+        default: return "the radio didn't take a step";
+    }
+}
+
+// The radio on and the network joined. False, and why printed, if not.
+static bool Join() {
+    Wifi.BusOn();
+    int step = Wifi.Start();
+    if (step == 0) step = Wifi.Setup();
+    if (step == 0) step = Wifi.Up();
+    if (step != 0) {
+        Print($"the radio didn't start: step {step}\n");
+        return false;
+    }
+    if (!Wifi.Credentials(WifiFile)) {
+        Print("the WiFi file isn't two lines: a name of 1 to 32 bytes, a passphrase of 8 to 63\n");
+        return false;
+    }
+    Guard(16000);
+    int r = Wifi.Join(14000);
+    if (r != 0) {
+        Print($"not joined: {JoinFailure(r)} ({r})\n");
+        return false;
+    }
+    return true;
+}
+
+// An address from DHCP, within 12 seconds.
+static bool Address() {
+    uint seed = Micros();
+    if (Entropy(ref noise, 0)) seed = (uint)noise[0] | (uint)noise[1] << 8 | (uint)noise[2] << 16 | (uint)noise[3] << 24;
+    Net.Start(Wifi.mac, seed);
+    Net.DhcpStart();
+    uint t0 = Ms();
+    while (!Net.DhcpBound() && Ms() - t0 < 12000) Link.Service(Ms());
+    return Net.DhcpBound();
+}
+
+// Four pings to the gateway, a second apart at most each.
+static void Pings() {
+    for (uint k = 1; k <= 4; k++) {
+        uint t0 = Micros();
+        while (!Net.Ping(Net.gateway, k) && Micros() - t0 < 1000000) Link.Service(Ms());
+        bool came = false;
+        while (!came && Micros() - t0 < 1000000) {
+            Link.Service(Ms());
+            if (Net.Pinged(out uint from, out uint number)) came = number == k;
+        }
+        if (came) Print($"ping {k}: {(Micros() - t0) / 1000} ms\n");
+        else Print($"ping {k}: no answer\n");
+    }
+}
+
+void Main() {
+    Guard(16000);
+    if (!Join()) return;
+    Print("joined\n");
+    Guard(16000);
+    if (Address()) {
+        Print("address ");
+        PrintIp(Net.address);
+        Print(", gateway ");
+        PrintIp(Net.gateway);
+        Print("\n");
+        Guard(16000);
+        Pings();
+    } else {
+        Print("no address from DHCP\n");
+    }
+    Wifi.Leave();
+}

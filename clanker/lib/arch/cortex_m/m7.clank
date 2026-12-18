@@ -1,0 +1,64 @@
+// The Cortex-M7's caches. The sequences are ARM's (CMSIS, core_cm7.h:
+// SCB_EnableICache and SCB_EnableDCache), barrier for barrier. The registers
+// are in cortex_m/core.clank, with the rest of the core's.
+
+namespace Core;
+
+static void InstructionCacheOn() {
+    if (SCB.CCR.IC) return;
+    Dsb();
+    Isb();
+    SCB.ICIALLU = 0;
+    Dsb();
+    Isb();
+    SCB.CCR.IC = true;
+    Dsb();
+    Isb();
+}
+
+static void DataCacheOn() {
+    if (SCB.CCR.DC) return;
+    SCB.CSSELR = 0;             // the level 1 data cache
+    Dsb();
+    uint shape = SCB.CCSIDR;
+    uint set = (shape >> 13) & 0x7FFF;      // the last set's number
+    uint lastWay = (shape >> 3) & 0x3FF;
+    while (true) {
+        uint way = lastWay;
+        while (true) {
+            SCB.DCISW = ((set << 5) & 0x3FE0) | ((way << 30) & 0xC0000000);
+            if (way == 0) break;
+            way--;
+        }
+        if (set == 0) break;
+        set--;
+    }
+    Dsb();
+    SCB.CCR.DC = true;
+    Dsb();
+    Isb();
+}
+
+// What the data cache holds of these bytes goes to memory, so that a
+// device reads what the program stored. A line of the cache is 32 bytes.
+static void CacheStore(uint at, uint count) {
+    if (count == 0 || !SCB.CCR.DC) return;
+    uint end = at + count;
+    Dsb();
+    for (uint line = at & 0xFFFFFFE0; line < end; line += 32) SCB.DCCMVAC = line;
+    Dsb();
+    Isb();
+}
+
+// The same, and the cache then forgets them, so that the program reads
+// what a device puts there. It forgets whole lines: an array a device
+// fills while the program does other things is a [Dma] one, which has its
+// lines to itself.
+static void CacheForget(uint at, uint count) {
+    if (count == 0 || !SCB.CCR.DC) return;
+    uint end = at + count;
+    Dsb();
+    for (uint line = at & 0xFFFFFFE0; line < end; line += 32) SCB.DCCIMVAC = line;
+    Dsb();
+    Isb();
+}

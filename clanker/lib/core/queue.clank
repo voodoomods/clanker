@@ -1,0 +1,58 @@
+// A queue of bytes between an interrupt handler and the rest of the
+// program: one side puts bytes in, the other takes them out in the same
+// order. It holds 256.
+//
+// The queue is an ordinary struct, and the compiler does the rest.
+// In a handler that shares it with the program only,
+// `rx.Put(b)` is written plainly: the program can't run in the middle of
+// a handler. In the program, a call is inside `atomic { }`, where no
+// handler can run in the middle of it:
+//
+//     static ByteQueue rx;
+//
+//     [Interrupt(IrqUart0)]
+//     void OnByte() { rx.Put((byte)UART0.DR); }
+//
+//     byte b;
+//     bool got;
+//     atomic { got = rx.Take(out b); }
+//
+// Outside one the compiler refuses the call, and says so.
+
+namespace Shared;
+
+global using Shared;        // a program names what is here without `Shared.`
+
+struct ByteQueue {
+    byte[256] room;
+    uint put;               // how many bytes were ever put in
+    uint taken;             // and how many taken out: the difference is what it holds
+
+    // False, and the byte is dropped, when the queue is full.
+    public bool Put(byte b) {
+        if (put - taken == 256) return false;
+        room[put & 255] = b;
+        put++;
+        return true;
+    }
+
+    // False when the queue is empty; `b` is then 0.
+    public bool Take(out byte b) {
+        if (put == taken) {
+            b = 0;
+            return false;
+        }
+        b = room[taken & 255];
+        taken++;
+        return true;
+    }
+
+    // How many bytes it holds.
+    public uint Count() {
+        return put - taken;
+    }
+
+    public void Clear() {
+        taken = put;
+    }
+}

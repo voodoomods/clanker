@@ -1,0 +1,11 @@
+// y = a * x + y, a million times at once: each item of the grid does one.
+//
+//     clanker gpu build examples/gpu/saxpy.clank --gpu bc-250 -o saxpy.co
+
+[Kernel(64)]
+void Saxpy(float a, in float[] x, ref float[] y)
+    requires x.Length >= Items() && y.Length >= Items()
+{
+    int i = Item();
+    y[i] = a * x[i] + y[i];
+}

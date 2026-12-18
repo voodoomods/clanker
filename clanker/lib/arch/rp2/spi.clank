@@ -1,0 +1,121 @@
+// The SPI of Raspberry Pi's RP2 chips (the RP2040 and the RP2350 have the
+// same block, twice each), as the side that gives the clock. A chip's own
+// spi.clank says where its two are: SPI0 and SPI1.
+//
+// Eight bits at a time, the most significant first. The device's select
+// line is a pin of the program's (PinOut, PinLow, PinHigh). The clock is
+// the system's (ClockHz) divided by an even number and by 1 to 256: half
+// of it down to a 65,024th. The registers, their bits and the sums are
+// the Pico SDK's (hardware/regs/spi.h, hardware_spi/spi.c).
+
+namespace Chip;
+
+registers Spi {
+    uint CR0 at 0x00 {
+        uint DSS at 3:0;        // bits a time, less 1
+        bool SPO at 6;          // the clock rests high
+        bool SPH at 7;          // read on the clock's second edge
+        uint SCR at 15:8;       // the second divider, less 1
+    }
+    uint CR1 at 0x04 {
+        bool LBM at 0;          // what goes out comes back in, inside the chip
+        bool SSE at 1;          // on
+    }
+    uint DR at 0x08;
+    uint SR at 0x0C {
+        bool TFE at 0;          // nothing left to send
+        bool TNF at 1;          // room for a byte to send
+        bool RNE at 2;          // a byte has come in
+        bool BSY at 4;          // sending or receiving
+    }
+    uint CPSR at 0x10;          // the first divider: even, 2 to 254
+    uint DMACR at 0x24;         // bit 0: a DMA channel takes what comes in; bit 1: one gives what goes out
+}
+
+// On, at the fastest clock that is not over hz (SpiHz says which), in
+// mode 0: the clock rests low and a bit is read on its first edge.
+static void SpiOn(Spi s, uint hz) {
+    s.CR1 = 0;
+    uint first = 2;
+    while (first < 254 && (ulong)ClockHz >= (ulong)first * 256 * hz) first += 2;
+    uint second = 256;
+    while (second > 1 && ClockHz / (first * (second - 1)) <= hz) second--;
+    s.CPSR = first;
+    s.CR0.Write(DSS: 7, SCR: second - 1);
+    s.CR1.SSE = true;
+}
+
+static void SpiOff(Spi s) {
+    while (s.SR.BSY) { }
+    s.CR1.SSE = false;
+}
+
+// The clock it has.
+static uint SpiHz(Spi s) {
+    return ClockHz / (s.CPSR * (s.CR0.SCR + 1));
+}
+
+// The mode, 0 to 3: 2 and 3 rest the clock high, 1 and 3 read a bit on its
+// second edge.
+static void SpiMode(Spi s, int mode) {
+    while (s.SR.BSY) { }
+    s.CR1.SSE = false;
+    s.CR0.Update(SPO: (mode & 2) != 0, SPH: (mode & 1) != 0);
+    s.CR1.SSE = true;
+}
+
+// The three pins, from those the chip gives this SPI: SPI0 has pins 0 to
+// 7 and 16 to 23, SPI1 8 to 15 and 24 to 29; of every four in a row the
+// first is the input, the third the clock, the fourth the output.
+static void SpiPins(Spi s, int clock, int output, int input)
+    requires 0 <= clock && clock < Pins
+    requires 0 <= output && output < Pins
+    requires 0 <= input && input < Pins
+{
+    PinTo(clock, PinFunction.Spi);
+    PinTo(output, PinFunction.Spi);
+    PinTo(input, PinFunction.Spi);
+}
+
+// With the loop on, what the SPI sends comes back in inside the chip, and
+// its input pin is not listened to.
+static void SpiLoop(Spi s, bool on) {
+    while (s.SR.BSY) { }
+    s.CR1.LBM = on;
+}
+
+// One byte out, and the one that came in meanwhile.
+static byte SpiByte(Spi s, byte b) {
+    while (!s.SR.TNF) { }
+    s.DR = b;
+    while (!s.SR.RNE) { }
+    return (byte)s.DR;
+}
+
+// Sends the first array while filling the second with what comes in: as
+// many bytes as the shorter has. Up to 8 bytes are on their way at a time.
+static void SpiSwap(Spi s, in byte[] send, ref byte[] take) {
+    int n = send.Length < take.Length ? send.Length : take.Length;
+    int sent = 0;
+    int got = 0;
+    while (got < n) {
+        if (sent < n && sent - got < 8 && s.SR.TNF) {
+            s.DR = send[sent];
+            sent++;
+        }
+        if (s.SR.RNE) {
+            take[got] = (byte)s.DR;
+            got++;
+        }
+    }
+}
+
+// Sends every byte; what comes in meanwhile is dropped.
+static void SpiSend(Spi s, in byte[] bytes) {
+    for (int i = 0; i < bytes.Length; i++) SpiByte(s, bytes[i]);
+}
+
+// Fills the array with what comes in while as many zeros go out.
+static void SpiTake(Spi s, ref byte[] into) {
+    for (int i = 0; i < into.Length; i++) into[i] = SpiByte(s, 0);
+}

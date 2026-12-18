@@ -1,0 +1,2247 @@
+{
+ "gpu": "sm_75",
+ "kernels": [
+  {
+   "name": "Llm.Mat4",
+   "group": [
+    32,
+    1
+   ],
+   "params": [
+    {
+     "name": "wide",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "blocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "xblocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "words",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scales",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "x",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "sums",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Mat4Dots",
+   "group": [
+    32,
+    1
+   ],
+   "params": [
+    {
+     "name": "wide",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "blocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "xblocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "words",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scales",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "ints",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "sums",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Mat8",
+   "group": [
+    32,
+    1
+   ],
+   "params": [
+    {
+     "name": "wide",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "blocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "xblocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "words",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scales",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "x",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "sums",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Mat8Dots",
+   "group": [
+    32,
+    1
+   ],
+   "params": [
+    {
+     "name": "wide",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "blocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "xblocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "words",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scales",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "ints",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "sums",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Ahead",
+   "group": [
+    32
+   ],
+   "params": [
+    {
+     "name": "upto",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "words",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "none",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Norm",
+   "group": [
+    256,
+    1
+   ],
+   "params": [
+    {
+     "name": "embd",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "tall",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "dots",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "eps",
+     "type": "float",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "weight",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "h",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "x",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "ints",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "sums",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Gate",
+   "group": [
+    32,
+    1
+   ],
+   "params": [
+    {
+     "name": "ff",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "tall",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "dots",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "x",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "ints",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "sums",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Keep",
+   "group": [
+    32,
+    1
+   ],
+   "params": [
+    {
+     "name": "heads",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "few",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "size",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "ctx",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "tall",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "neighbours",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "state",
+     "type": "int[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "bias",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "turns",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "queries",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "keys",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "values",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Score",
+   "group": [
+    32,
+    1,
+    1
+   ],
+   "params": [
+    {
+     "name": "heads",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "few",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "size",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "ctx",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "keyrows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "state",
+     "type": "int[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "queries",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "keys",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scores",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Score4",
+   "group": [
+    128,
+    1,
+    1
+   ],
+   "params": [
+    {
+     "name": "heads",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "few",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "size",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "ctx",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "keyrows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "state",
+     "type": "int[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "queries",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "keys",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scores",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Share",
+   "group": [
+    256,
+    1,
+    1
+   ],
+   "params": [
+    {
+     "name": "heads",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "ctx",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "past",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "state",
+     "type": "int[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scores",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Blend",
+   "group": [
+    256,
+    1,
+    1
+   ],
+   "params": [
+    {
+     "name": "heads",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "few",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "size",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "ctx",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "pairs",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "dots",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "state",
+     "type": "int[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scores",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "values",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "x",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "ints",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "sums",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Blend4",
+   "group": [
+    1024,
+    1,
+    1
+   ],
+   "params": [
+    {
+     "name": "heads",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "few",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "size",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "ctx",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "pairs",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "dots",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "state",
+     "type": "int[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scores",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "values",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "x",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "ints",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "sums",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Mat4Many",
+   "group": [
+    32,
+    1,
+    1
+   ],
+   "params": [
+    {
+     "name": "wide",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "blocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "tiles",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "words",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scales",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "packed",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Mat4Sixteen",
+   "group": [
+    32,
+    1,
+    1
+   ],
+   "params": [
+    {
+     "name": "wide",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "blocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "tiles",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "words",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scales",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "packed",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Mat8Many",
+   "group": [
+    32,
+    1,
+    1
+   ],
+   "params": [
+    {
+     "name": "wide",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "blocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "tiles",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "words",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scales",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "packed",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.Mat8Sixteen",
+   "group": [
+    32,
+    1,
+    1
+   ],
+   "params": [
+    {
+     "name": "wide",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "blocks",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "tiles",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "words",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scales",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "packed",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.NormMany",
+   "group": [
+    64,
+    1
+   ],
+   "params": [
+    {
+     "name": "embd",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "tall",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "eps",
+     "type": "float",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "weight",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "h",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "packed",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.GateMany",
+   "group": [
+    32,
+    1
+   ],
+   "params": [
+    {
+     "name": "ff",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "tall",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "packed",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.KeepMany",
+   "group": [
+    32,
+    1
+   ],
+   "params": [
+    {
+     "name": "heads",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "few",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "size",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "ctx",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "tall",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "neighbours",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "state",
+     "type": "int[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "bias",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "turns",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "queries",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "keys",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    },
+    {
+     "name": "values",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.PickMany",
+   "group": [
+    64
+   ],
+   "params": [
+    {
+     "name": "embd",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "slices",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "tall",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "rows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "state",
+     "type": "int[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "parts",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "h",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.ScoreMany",
+   "group": [
+    32,
+    1,
+    1
+   ],
+   "params": [
+    {
+     "name": "heads",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "few",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "size",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "ctx",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "share",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "keyrows",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "asked",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "state",
+     "type": "int[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "queries",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "keys",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scores",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  },
+  {
+   "name": "Llm.BlendMany",
+   "group": [
+    32,
+    1,
+    1
+   ],
+   "params": [
+    {
+     "name": "heads",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "few",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "size",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "ctx",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "share",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "pairs",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "asked",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "together",
+     "type": "int",
+     "size": 4,
+     "array": false,
+     "readonly": true
+    },
+    {
+     "name": "state",
+     "type": "int[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "scores",
+     "type": "float[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "values",
+     "type": "uint[]",
+     "size": 4,
+     "array": true,
+     "readonly": true
+    },
+    {
+     "name": "packed",
+     "type": "ushort[]",
+     "size": 2,
+     "array": true,
+     "readonly": false
+    }
+   ]
+  }
+ ],
+ "places": [
+  [
+   "kernels.clank",
+   84,
+   1
+  ],
+  [
+   "kernels.clank",
+   65,
+   3
+  ],
+  [
+   "kernels.clank",
+   126,
+   1
+  ],
+  [
+   "kernels.clank",
+   97,
+   3
+  ],
+  [
+   "kernels.clank",
+   150,
+   1
+  ],
+  [
+   "kernels.clank",
+   131,
+   3
+  ],
+  [
+   "kernels.clank",
+   182,
+   1
+  ],
+  [
+   "kernels.clank",
+   154,
+   3
+  ],
+  [
+   "kernels.clank",
+   195,
+   1
+  ],
+  [
+   "kernels.clank",
+   190,
+   3
+  ],
+  [
+   "kernels.clank",
+   378,
+   1
+  ],
+  [
+   "kernels.clank",
+   395,
+   1
+  ],
+  [
+   "kernels.clank",
+   397,
+   1
+  ],
+  [
+   "kernels.clank",
+   398,
+   1
+  ],
+  [
+   "kernels.clank",
+   272,
+   1
+  ],
+  [
+   "kernels.clank",
+   273,
+   1
+  ],
+  [
+   "kernels.clank",
+   274,
+   1
+  ],
+  [
+   "kernels.clank",
+   275,
+   1
+  ],
+  [
+   "kernels.clank",
+   324,
+   3
+  ],
+  [
+   "kernels.clank",
+   441,
+   3
+  ],
+  [
+   "kernels.clank",
+   293,
+   1
+  ],
+  [
+   "kernels.clank",
+   309,
+   1
+  ],
+  [
+   "kernels.clank",
+   310,
+   1
+  ],
+  [
+   "kernels.clank",
+   314,
+   1
+  ],
+  [
+   "kernels.clank",
+   435,
+   3
+  ],
+  [
+   "kernels.clank",
+   483,
+   1
+  ],
+  [
+   "kernels.clank",
+   490,
+   1
+  ],
+  [
+   "kernels.clank",
+   494,
+   1
+  ],
+  [
+   "kernels.clank",
+   495,
+   3
+  ],
+  [
+   "kernels.clank",
+   495,
+   1
+  ],
+  [
+   "kernels.clank",
+   458,
+   3
+  ],
+  [
+   "kernels.clank",
+   459,
+   1
+  ],
+  [
+   "kernels.clank",
+   460,
+   1
+  ],
+  [
+   "kernels.clank",
+   474,
+   3
+  ],
+  [
+   "kernels.clank",
+   520,
+   1
+  ],
+  [
+   "kernels.clank",
+   500,
+   3
+  ],
+  [
+   "kernels.clank",
+   574,
+   1
+  ],
+  [
+   "kernels.clank",
+   575,
+   1
+  ],
+  [
+   "kernels.clank",
+   530,
+   3
+  ],
+  [
+   "kernels.clank",
+   586,
+   1
+  ],
+  [
+   "kernels.clank",
+   590,
+   1
+  ],
+  [
+   "kernels.clank",
+   591,
+   1
+  ],
+  [
+   "kernels.clank",
+   595,
+   1
+  ],
+  [
+   "kernels.clank",
+   582,
+   3
+  ],
+  [
+   "kernels.clank",
+   620,
+   1
+  ],
+  [
+   "kernels.clank",
+   633,
+   3
+  ],
+  [
+   "kernels.clank",
+   602,
+   3
+  ],
+  [
+   "kernels.clank",
+   664,
+   1
+  ],
+  [
+   "kernels.clank",
+   665,
+   1
+  ],
+  [
+   "kernels.clank",
+   683,
+   3
+  ],
+  [
+   "kernels.clank",
+   640,
+   3
+  ],
+  [
+   "kernels.clank",
+   890,
+   1
+  ],
+  [
+   "kernels.clank",
+   891,
+   1
+  ],
+  [
+   "kernels.clank",
+   723,
+   3
+  ],
+  [
+   "kernels.clank",
+   797,
+   1
+  ],
+  [
+   "kernels.clank",
+   760,
+   3
+  ],
+  [
+   "kernels.clank",
+   802,
+   3
+  ],
+  [
+   "kernels.clank",
+   873,
+   1
+  ],
+  [
+   "kernels.clank",
+   836,
+   3
+  ],
+  [
+   "kernels.clank",
+   963,
+   3
+  ],
+  [
+   "kernels.clank",
+   966,
+   3
+  ],
+  [
+   "kernels.clank",
+   932,
+   1
+  ],
+  [
+   "kernels.clank",
+   934,
+   3
+  ],
+  [
+   "kernels.clank",
+   937,
+   1
+  ],
+  [
+   "kernels.clank",
+   949,
+   1
+  ],
+  [
+   "kernels.clank",
+   953,
+   1
+  ],
+  [
+   "kernels.clank",
+   907,
+   1
+  ],
+  [
+   "kernels.clank",
+   958,
+   3
+  ],
+  [
+   "kernels.clank",
+   986,
+   3
+  ],
+  [
+   "kernels.clank",
+   975,
+   3
+  ],
+  [
+   "kernels.clank",
+   976,
+   3
+  ],
+  [
+   "kernels.clank",
+   981,
+   3
+  ],
+  [
+   "kernels.clank",
+   1030,
+   1
+  ],
+  [
+   "kernels.clank",
+   1031,
+   1
+  ],
+  [
+   "kernels.clank",
+   1033,
+   1
+  ],
+  [
+   "kernels.clank",
+   1036,
+   1
+  ],
+  [
+   "kernels.clank",
+   1037,
+   1
+  ],
+  [
+   "kernels.clank",
+   1041,
+   1
+  ],
+  [
+   "kernels.clank",
+   1042,
+   1
+  ],
+  [
+   "kernels.clank",
+   1046,
+   1
+  ],
+  [
+   "kernels.clank",
+   1047,
+   1
+  ],
+  [
+   "kernels.clank",
+   1020,
+   3
+  ],
+  [
+   "kernels.clank",
+   1059,
+   1
+  ],
+  [
+   "kernels.clank",
+   1054,
+   3
+  ],
+  [
+   "kernels.clank",
+   1086,
+   1
+  ],
+  [
+   "kernels.clank",
+   1095,
+   1
+  ],
+  [
+   "kernels.clank",
+   1102,
+   1
+  ],
+  [
+   "kernels.clank",
+   1104,
+   1
+  ],
+  [
+   "kernels.clank",
+   1067,
+   3
+  ],
+  [
+   "kernels.clank",
+   1140,
+   1
+  ],
+  [
+   "kernels.clank",
+   1141,
+   1
+  ],
+  [
+   "kernels.clank",
+   1154,
+   1
+  ],
+  [
+   "kernels.clank",
+   1157,
+   1
+  ],
+  [
+   "kernels.clank",
+   1112,
+   3
+  ]
+ ]
+}

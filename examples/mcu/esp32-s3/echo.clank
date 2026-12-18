@@ -1,0 +1,60 @@
+// Type to the board: it echoes what you type, and at Enter answers with
+// the line in capitals and how long it is.
+//
+//     clanker build examples/mcu/esp32-s3/echo.clank --chip esp32s3 --elf echo.elf
+//
+// The console is UART 0, the port marked UART on the board, at 115,200
+// bits a second; any serial terminal does (PuTTY, screen, VS Code's serial
+// monitor, `python -m serial.tools.miniterm COM5 115200`).
+//
+// The UART's interrupt takes each byte as it arrives and puts it in a
+// queue; Main takes them out. A ByteQueue holds 256 bytes, and is shared
+// by the handler and Main: in Main every call on it is inside
+// `atomic { }`, where the handler can't run in the middle of it. Without
+// that the compiler refuses the call.
+//
+// A character in single quotes is its byte: '\r' is Enter's, 8 and 127
+// are Backspace's. Text.ToUpper gives a letter's capital.
+
+static ByteQueue typed;
+
+[Interrupt(IrqUart0)]
+void OnConsole() {
+    byte b;
+    while (UartTake(UART0, out b)) typed.Put(b);
+    uint errors = UartErrors(UART0);
+}
+
+static byte[64] line;
+static int length;
+
+static void Answer() {
+    Print("\n> ");
+    for (int i = 0; i < length; i++) line[i] = Text.ToUpper(line[i]);
+    Write(line, 0, length);
+    Print($" ({length} letters)\n");
+    length = 0;
+}
+
+void Main() {
+    UartListen(UART0);
+    Print("type something and press Enter\n");
+    while (true) {
+        byte b;
+        atomic {
+            while (!typed.Take(out b)) Wait();      // asleep until a byte has come
+        }
+        if (b == '\r' || b == '\n') {
+            if (length > 0) Answer();
+        } else if (b == 8 || b == 127) {
+            if (length > 0) {
+                length--;
+                Print("\x08 \x08");             // back, a space over the letter, back again
+            }
+        } else if (length < line.Length) {
+            line[length] = b;
+            length++;
+            UartSend(UART0, b);
+        }
+    }
+}

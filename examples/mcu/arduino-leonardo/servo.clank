@@ -1,0 +1,49 @@
+// A hobby servo, driven by pulses timed in microseconds: the arm sweeps
+// from one end to the other and back.
+//
+// Wire the servo's signal (yellow or white) to pin 9, its ground (brown or
+// black) to GND, and its power (red) to 5 V. A small servo such as an
+// SG90 can run from the board's 5 V while it is on USB; a larger one
+// needs a supply of its own, its ground joined to the board's.
+//
+//     clanker build examples/mcu/arduino-leonardo/servo.clank --board arduino-leonardo --elf servo.elf
+//
+// A servo reads the width of a pulse, sent about every 20 milliseconds:
+// 1,000 microseconds is one end, 2,000 the other, 1,500 the middle. There
+// is no PWM in the library for this chip yet, so the program makes the
+// pulse itself: the pin high, Delay for the width, the pin low.
+//
+// Delay counts timer 1, half a microsecond a count. What could make the
+// pulse long is an interrupt in the middle of it, and on a Leonardo there
+// are some: the USB console answers the computer in two handlers. The
+// pulse is in an `atomic` block, so none runs until it ends; they wait at
+// most 2 milliseconds, which the USB doesn't mind. The 18 milliseconds
+// between pulses are outside the block, and an interrupt there only
+// moves the next pulse a little, which a servo doesn't mind.
+//
+// `width` is a `ushort`: 2,000 fits, and on this processor two bytes are
+// half the work of four.
+
+const int Servo = D9;
+const ushort Least = 1000;          // microseconds: one end
+const ushort Most = 2000;           // the other
+const ushort Speed = 10;            // microseconds more or less each pulse
+
+void Main() {
+    PinOut(Servo);
+    ushort width = 1500;
+    bool up = true;
+    while (true) {
+        atomic {
+            PinHigh(Servo);
+            Delay(width);
+            PinLow(Servo);
+        }
+        DelayMs(18);
+        if (up) width += Speed; else width -= Speed;
+        if (width >= Most || width <= Least) {
+            up = !up;
+            Print($"turned at {width} us\n");
+        }
+    }
+}

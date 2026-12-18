@@ -1,0 +1,117 @@
+// Files: reading and writing files on a computer, the same on Windows and Linux.
+//
+//     using Files;
+//
+//     static byte[65536] part;
+//
+//     void Main() {
+//         long f = Files.Open("notes.txt");
+//         if (f < 0) { Print("no such file\n"); Exit(1); }
+//         int n = Files.Get(f, 0, ref part, 0, part.Length);     // from the file's byte 0 on
+//         Files.Close(f);
+//     }
+//
+// A file is a number, -1 for none. Reading says where in the file it starts,
+// so there is no place to keep in mind, and a file of any size is read in
+// parts. Names are UTF-8 on both systems, at most 4,000 bytes.
+//
+// files_windows.clank and files_linux.clank are the two systems' parts.
+
+namespace Files;
+
+const int MostPath = 4000;
+
+// The file of this name, to read: -1 when it isn't there or may not be read.
+static long Open(in byte[] path) { return FileSys.OpenRead(path, 0, path.Length); }
+
+// The same with the name in path[at .. at + n].
+static long OpenPart(in byte[] path, int at, int n) {
+    if (!Inside(path, at, n)) return -1;
+    return FileSys.OpenRead(path, at, n);
+}
+
+// A file of this name to write, empty, whatever was there: -1 when it can't be made.
+static long Create(in byte[] path) { return FileSys.OpenWrite(path, 0, path.Length); }
+
+static long CreatePart(in byte[] path, int at, int n) {
+    if (!Inside(path, at, n)) return -1;
+    return FileSys.OpenWrite(path, at, n);
+}
+
+// How many bytes it has; -1: it can't be asked.
+static long Size(long file) { return file < 0 ? -1 : FileSys.SizeOf(file); }
+
+// Up to count bytes from the file's byte `from` on, into[at ..]: how many came, fewer only
+// at the file's end; -1 when reading failed.
+static int Get(long file, long from, ref byte[] into, int at, int count) {
+    if (file < 0 || from < 0 || !Inside(into, at, count)) return -1;
+    int got = 0;
+    while (got < count) {
+        int n = FileSys.ReadAt(file, from + (long)got, ref into, at + got, count - got);
+        if (n < 0) return -1;
+        if (n == 0) break;
+        got += n;
+    }
+    return got;
+}
+
+// count bytes of from[at ..] at the file's end: false when not all of them went.
+static bool Put(long file, in byte[] from, int at, int count) {
+    if (file < 0 || !Inside(from, at, count)) return false;
+    int done = 0;
+    while (done < count) {
+        int n = FileSys.Append(file, from, at + done, count - done);
+        if (n <= 0) return false;
+        done += n;
+    }
+    return true;
+}
+
+static void Close(long file) {
+    if (file >= 0) FileSys.Shut(file);
+}
+
+// ---- what is in a folder ----
+
+static bool listing;
+
+// Begins going through a folder's files. False: there is no such folder.
+static bool List(in byte[] folder, int at, int n) {
+    if (listing) FileSys.ListEnd();
+    listing = Inside(folder, at, n) && FileSys.ListStart(folder, at, n);
+    return listing;
+}
+
+// The next one's name, without its folder, into `name`: its length, 0 when there are no more. A name
+// longer than the array is passed over. `folder`: whether it is a folder itself.
+static int Next(ref byte[] name, out bool folder) {
+    folder = false;
+    while (listing) {
+        bool is = false;
+        int n = FileSys.ListNext(ref name, out is);
+        if (n == 0) {
+            FileSys.ListEnd();
+            listing = false;
+            return 0;
+        }
+        if (n < 0 || (n == 1 && name[0] == '.') || (n == 2 && name[0] == '.' && name[1] == '.')) continue;
+        folder = is;
+        return n;
+    }
+    return 0;
+}
+
+// The folder the person's own files are in (C:\Users\..., /home/...), into `path`: its length, 0 for none.
+static int Home(ref byte[] path) {
+    int n = FileSys.HomeFolder(ref path);
+    return n > path.Length ? 0 : Max(n, 0);
+}
+
+// The system's own window to choose a file, if it has one the library can open (Windows): the name's
+// length, 0 when nothing was chosen. `kind`: what the files are called, and `ending` theirs ("gguf").
+static int Ask(in byte[] title, in byte[] kind, in byte[] ending, ref byte[] path) {
+    int n = FileSys.AskFile(title, kind, ending, ref path);
+    return n > path.Length ? 0 : Max(n, 0);
+}
+
+static bool Inside(in byte[] a, int at, int n) { return at >= 0 && n >= 0 && at <= a.Length && n <= a.Length - at; }

@@ -1,0 +1,299 @@
+// The STM32H743: its clock, and what the firmware's startup code calls
+// before the program's Main.
+//
+// The clock is the one ST's own library sets when asked for 400 MHz from
+// the chip's internal oscillator (HAL_PWREx_ConfigSupply, HAL_RCC_OscConfig
+// and HAL_RCC_ClockConfig, and before them SystemInit): the same registers
+// end with the same values. What is left out is what those do for cases
+// that are not this one.
+
+namespace Chip;
+
+using Core;
+using Console;
+global using Chip;          // a program names what is here without `Chip.`
+
+const uint ClockHz = 400000000;     // the processor's clock after Boot
+const uint TimerHz = 200000000;     // what the timers count at after Boot: twice their bus's clock
+const uint BusHz = 100000000;       // the clock of the buses the UARTs and the like are on
+const uint RttBase = 0x20000000;    // the console's memory: the start of the DTCM RAM
+const int PriorityBits = 4;         // 16 levels of interrupt priority
+const int IrqMost = 150;         // the chip's interrupt lines are 0 to 149
+
+// Interrupt lines, as [Interrupt(...)] and InterruptOn take them.
+const int IrqTim2 = 28;
+const int IrqAlarm = 50;            // the alarm (AlarmIn, AlarmEvery): timer 5's line
+
+registers PWR at 0x58024800 {
+    uint CSR1 at 0x04 {
+        bool ACTVOSRDY at 13;   // the supply is ready
+    }
+    uint CR3 at 0x0C {          // which supply the core has
+        bool BYPASS at 0;
+        bool LDOEN at 1;        // the internal regulator
+        bool SCUEN at 2;
+    }
+    uint D3CR at 0x18 {
+        bool VOSRDY at 13;      // the core's voltage is the one asked for
+        uint VOS at 15:14;      // the core's voltage: 3 is the highest
+    }
+}
+
+// What a clock can come from.
+enum ClockSource : byte { Hsi, Csi, Hse, Pll1 }
+
+registers RCC at 0x58024400 {
+    uint CR at 0x00 {
+        bool HSION at 0;        // the chip's own 64 MHz oscillator
+        bool HSIRDY at 2;
+        bool PLL1ON at 24;
+        bool PLL1RDY at 25;
+    }
+    uint CFGR at 0x10 {
+        ClockSource SW at 2:0;  // the system clock's source
+        ClockSource SWS at 5:3; // the one in use
+    }
+    uint D1CFGR at 0x18 {       // dividers: 8 and up halve, 4 and up for the buses
+        uint HPRE at 3:0;       // AHB
+        uint D1PPRE at 6:4;     // APB3
+        uint D1CPRE at 11:8;    // the processor
+    }
+    uint D2CFGR at 0x1C {
+        uint D2PPRE1 at 6:4;    // APB1
+        uint D2PPRE2 at 10:8;   // APB2
+    }
+    uint D3CFGR at 0x20 {
+        uint D3PPRE at 6:4;     // APB4
+    }
+    uint PLLCKSELR at 0x28 {
+        ClockSource PLLSRC at 1:0;      // the PLLs' source
+        uint DIVM1 at 9:4;      // PLL1's first divider
+    }
+    uint PLLCFGR at 0x2C {
+        bool PLL1FRACEN at 0;   // PLL1's fraction is used
+        bool PLL1VCOSEL at 1;   // the narrow oscillator range
+        uint PLL1RGE at 3:2;    // PLL1's input: 3 is 8 to 16 MHz
+        bool DIVP1EN at 16;     // PLL1's three outputs
+        bool DIVQ1EN at 17;
+        bool DIVR1EN at 18;
+    }
+    uint PLL1DIVR at 0x30 {     // each is the number less 1
+        uint N at 8:0;          // PLL1's multiplier
+        uint P at 15:9;         // and its three output dividers
+        uint Q at 22:16;
+        uint R at 30:24;
+    }
+    uint PLL1FRACR at 0x34 {
+        uint FRACN1 at 15:3;
+    }
+    uint D3CCIPR at 0x58 {
+        uint ADCSEL at 17:16;   // the converters' clock: 2 is the chip's own oscillator
+    }
+    uint AHB1ENR at 0xD8 {
+        bool DMA1EN at 0;       // the first DMA
+        bool ADC12EN at 5;      // converters 1 and 2
+    }
+    uint AHB3ENR at 0xD4 {
+        bool FMCEN at 12;       // the memory controller's clock
+    }
+    uint AHB4ENR at 0xE0;       // the ports' clocks: bit 0 is port A's
+    uint APB1LENR at 0xE8 {
+        bool TIM2EN at 0;       // timer 2's clock
+        bool TIM3EN at 1;
+        bool TIM4EN at 2;
+        bool TIM5EN at 3;       // timer 5's
+        bool SPI2EN at 14;
+        bool SPI3EN at 15;
+        bool USART2EN at 17;
+        bool USART3EN at 18;
+        bool UART4EN at 19;
+        bool UART5EN at 20;
+        bool I2C1EN at 21;
+        bool I2C2EN at 22;
+        bool I2C3EN at 23;
+        bool DAC12EN at 29;
+        bool UART7EN at 30;
+        bool UART8EN at 31;
+    }
+    uint APB2ENR at 0xF0 {
+        bool TIM1EN at 0;
+        bool TIM8EN at 1;
+        bool USART1EN at 4;
+        bool USART6EN at 5;
+        bool SPI1EN at 12;
+    }
+    uint APB4ENR at 0xF4 {
+        bool SYSCFGEN at 1;     // the clock of what says which port a pin interrupt is from
+    }
+}
+
+// A timer: what the code here and the examples use of one.
+registers Timer {
+    uint CR1 at 0x00 {
+        bool CEN at 0;          // it counts
+        bool ARPE at 7;         // a new ARR waits for the period to end
+    }
+    uint CR2 at 0x04 {
+        uint MMS at 6:4;        // what it sends the other timers: 2 its updates, 4 to 7 its channel 1 to 4's PWM
+    }
+    uint SMCR at 0x08 {
+        uint SMS at 2:0;        // 0 counts its clock; 3 an encoder on inputs 1 and 2; 7 counts the edges TS chooses
+        uint TS at 6:4;         // 0 to 3 another timer; 5 input 1; 6 input 2
+    }
+    uint DIER at 0x0C {
+        bool UIE at 0;          // an update interrupts
+        bool CC1IE at 1;        // the count reaching CCR1 interrupts
+    }
+    uint SR at 0x10 {
+        bool UIF at 0;          // an update happened; writing 0 takes it back
+        bool CC1IF at 1;        // the count reached CCR1; writing 0 takes it back
+    }
+    uint EGR at 0x14 {
+        bool UG at 0;           // makes an update happen now
+        bool CC1G at 1;         // makes "the count reached CCR1" happen now
+    }
+    uint CCMR1 at 0x18;         // channels 1 and 2, a byte each: 0x68 PWM, 0x01 an input from its own pin
+    uint CCMR2 at 0x1C;         // channels 3 and 4
+    uint CCER at 0x20;          // four bits a channel: 1 it is on; 2, 8 an input's edge (2 falls, 10 both)
+    uint CNT at 0x24;           // the count
+    uint PSC at 0x28;           // counts once every PSC + 1 ticks
+    uint ARR at 0x2C;           // the count after which it starts again from 0: an update
+    uint CCR1 at 0x34;          // a count to compare with
+    uint CCR2 at 0x38;
+    uint CCR3 at 0x3C;
+    uint CCR4 at 0x40;
+    uint BDTR at 0x44 {
+        bool MOE at 15;         // timers 1 and 8: their outputs reach the pins
+    }
+}
+
+// Timers 2 and 5: 32-bit counts at TimerHz.
+Timer TIM1 at 0x40010000;
+Timer TIM2 at 0x40000000;
+Timer TIM3 at 0x40000400;
+Timer TIM4 at 0x40000800;
+Timer TIM8 at 0x40010400;
+Timer TIM5 at 0x40000C00;
+
+registers FLASH at 0x52002000 {
+    uint ACR at 0x00 {
+        uint LATENCY at 3:0;    // cycles a read of flash waits
+    }
+}
+
+registers FMC at 0x52004000 {
+    uint BTCR1 at 0x00;
+}
+
+registers DBGMCU at 0x5C001000 {
+    uint IDCODE at 0x00 {
+        uint REV_ID at 31:16;   // the chip's revision: 0x1003 is Y, 0x2003 V
+    }
+    uint CR at 0x04 {
+        bool DBGSLEEP_D1 at 0;  // the probe reaches the chip while it sleeps,
+        bool DBGSTOP_D1 at 1;   // is stopped,
+        bool DBGSTBY_D1 at 2;   // or is in standby
+        bool D1DBGCKEN at 21;   // the debug clocks
+        bool D3DBGCKEN at 22;
+    }
+}
+
+// The compiler's own, about the cores: how many the
+// program's tasks run on, and the one this runs on. (One, and 0.)
+extern int Cores();
+extern int ThisCore();
+
+static bool clockOk;
+
+// Whether Boot reached 400 MHz. If not, the processor is still on the
+// 64 MHz it starts with, and ClockHz is wrong.
+static bool ClockOk() {
+    return clockOk;
+}
+
+// 64 MHz from the internal oscillator, divided by 4, times 50, divided by
+// 2: 400 MHz for the processor, 200 MHz for the buses, 100 MHz for the
+// peripherals. Each wait gives up after a while, as ST's do.
+static bool ClockTo400MHz() {
+    // The supply: the internal regulator, at the voltage this speed needs.
+    PWR.CR3.Update(BYPASS: false, LDOEN: true, SCUEN: false);
+    for (int n = 0; n < 100000 && !PWR.CSR1.ACTVOSRDY; n++) { }
+    PWR.D3CR.VOS = 3;
+    for (int n = 0; n < 100000 && !PWR.D3CR.VOSRDY; n++) { }
+
+    // PLL1, off while it is set up.
+    RCC.CR.PLL1ON = false;
+    for (int n = 0; n < 100000 && RCC.CR.PLL1RDY; n++) { }
+    RCC.PLLCKSELR.Update(PLLSRC: ClockSource.Hsi, DIVM1: 4);        // from the oscillator, divided by 4
+    RCC.PLL1DIVR.Write(N: 50 - 1, P: 2 - 1, Q: 8 - 1, R: 2 - 1);
+    RCC.PLLCFGR.PLL1FRACEN = false;                                 // no fraction while it changes
+    RCC.PLL1FRACR.FRACN1 = 0;
+    RCC.PLLCFGR.PLL1RGE = 3;                                        // its input is 8 to 16 MHz
+    RCC.PLLCFGR.PLL1VCOSEL = false;                                 // the wide oscillator range
+    RCC.PLLCFGR.DIVP1EN = true;                                     // its three outputs on
+    RCC.PLLCFGR.DIVQ1EN = true;
+    RCC.PLLCFGR.DIVR1EN = true;
+    RCC.PLLCFGR.PLL1FRACEN = true;
+    RCC.CR.PLL1ON = true;
+    for (int n = 0; n < 100000 && !RCC.CR.PLL1RDY; n++) { }
+    if (!RCC.CR.PLL1RDY) return false;
+
+    // The dividers first, then the switch to PLL1, then flash as fast as
+    // the new clock allows: until here a read of flash waits seven cycles,
+    // which is what the chip starts with and is safe at any speed.
+    RCC.D1CFGR.D1PPRE = 4;
+    RCC.D2CFGR.D2PPRE1 = 4;
+    RCC.D2CFGR.D2PPRE2 = 4;
+    RCC.D3CFGR.D3PPRE = 4;
+    RCC.D1CFGR.HPRE = 8;
+    RCC.D1CFGR.D1CPRE = 0;
+    RCC.CFGR.SW = ClockSource.Pll1;
+    for (int n = 0; n < 100000 && RCC.CFGR.SWS != ClockSource.Pll1; n++) { }
+    if (RCC.CFGR.SWS != ClockSource.Pll1) return false;
+    FLASH.ACR.LATENCY = 2;
+    return true;
+}
+
+// What the startup code calls before Main.
+static void Boot() {
+    ConsoleOn();
+    // The memory controller's first bank is on after reset and the
+    // processor may read ahead into it; ST turns it off, and so does this.
+    if (!RCC.AHB3ENR.FMCEN) {
+        RCC.AHB3ENR.FMCEN = true;
+        FMC.BTCR1 = 0x000030D2;
+        RCC.AHB3ENR.FMCEN = false;
+    }
+    // The debug probe stays able to reach the chip while it sleeps.
+    DBGMCU.CR.Update(DBGSLEEP_D1: true, DBGSTOP_D1: true, DBGSTBY_D1: true, D1DBGCKEN: true, D3DBGCKEN: true);
+    clockOk = ClockTo400MHz();
+    InstructionCacheOn();
+    DataCacheOn();
+    CycleCounterOn();
+    TimeOn();
+}
+
+// The end of a program that has nothing left to do, and what the startup
+// code calls when Main returns: the chip sleeps, and its interrupts go on
+// being handled. The console stays readable by the probe.
+static void Finish() {
+    while (true) Wait();
+}
+
+// The line number in what a failed check prints (Console.StopAt). Through
+// PrintLong, which a program that prints a number has already.
+static void StopLine(int line) { PrintLong(line); }
+
+// PrintInt and PrintUInt go through PrintLong too (Console): a firmware
+// that prints whole numbers then carries one routine for them, not one
+// for 32 bits and one for 64.
+const bool DecimalsByLong = true;
+
+// For the chips with two cores (print.clank's StopAt asks): there is no
+// other core here.
+static void OtherStill() { }
+
+// Where Fault ends: the program stops where it is, for a probe to look at.
+static void Halt() {
+    while (true) { }
+}
