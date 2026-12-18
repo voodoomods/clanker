@@ -1,0 +1,5812 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A TLS 1.3 handshake over WiFi, against mbedTLS and embedded-tls; MQTT over TLS.">
+      
+      
+        <meta name="author" content="VoodooMods">
+      
+      
+        <link rel="canonical" href="https://clankerlang.dev/benchmarks/tls/">
+      
+      
+        <link rel="prev" href="../crypto/">
+      
+      
+        <link rel="next" href="../vectors/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/img/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+    
+    
+  <title>TLS | Clanker language</title>
+
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+  
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=IBM+Plex+Sans:300,300i,400,400i,700,700i%7CIBM+Plex+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"IBM Plex Sans";--md-code-font:"IBM Plex Mono"}</style>
+      
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,800&display=swap">
+
+    
+      <link rel="stylesheet" href="../../assets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <meta property="og:type" content="website">
+  
+  <meta property="og:title" content="TLS | Clanker language">
+  <meta property="og:description" content="A TLS 1.3 handshake over WiFi, against mbedTLS and embedded-tls; MQTT over TLS.">
+  
+  <meta property="og:image" content="https://clankerlang.dev/assets/img/social.png">
+  <meta name="twitter:card" content="summary_large_image">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#tls-13-and-mqtt-over-tls" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+        <aside class="md-banner">
+          <div class="md-banner__inner md-grid md-typeset">
+            
+            
+  
+    Clanker is an alpha: the language and its library still change.
+    <a href="../../resources/limitations/">What works today</a>
+  
+
+          </div>
+          
+        </aside>
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Clanker" class="md-header__button md-logo" aria-label="Clanker" data-md-component="logo">
+      
+  <img src="../../assets/img/clanker-badge-96.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Clanker
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              TLS 1.3 and MQTT over TLS
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../learn/install/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Download
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../mcu/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  MCUs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../fpga/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  FPGAs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../gpu/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  GPUs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../cpu/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  CPUs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../learn/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Learn
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Benchmarks
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Clanker" class="md-nav__button md-logo" aria-label="Clanker" data-md-component="logo">
+      
+  <img src="../../assets/img/clanker-badge-96.png" alt="logo">
+
+    </a>
+    Clanker
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../learn/install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Download
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../mcu/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCUs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    MCUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../mcu/boards/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first program
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Your first program
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/esp32-s3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32-S3
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/pico-2-w/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Raspberry Pi Pico 2 W
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/stm32h7/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    STM32H7
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/esp32/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/rp2040/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    RP2040
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/nrf52840/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    nRF52840 (nice!nano)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/esp32-p4/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32-P4
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/esp8266/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP8266
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/arduino-uno/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino Uno
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/arduino-leonardo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino Leonardo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/ch32v003/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CH32V003
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/no-board/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Without a board
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/console/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reading the console
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/registers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Registers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/interrupts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interrupts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/your-board/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add your own board
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../examples/mcu/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/first/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    First programs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/all-boards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Every board
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/esp32-s3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32-S3
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/pico-2-w/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pico 2 W
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/stm32h7/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    STM32H7
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/xiao-esp32s3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    XIAO ESP32-S3 Sense
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/esp32/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/rp2040/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pico and CANBed Dual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/arduino-uno/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino Uno and Nano
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/arduino-leonardo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino Leonardo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/ch32v003/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CH32V003
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../fpga/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FPGAs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    FPGAs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fpga/first-circuit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first circuit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fpga/boards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FPGA boards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fpga/language/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A program as a circuit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fpga/timing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Work over several clocks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fpga/checked/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How a circuit is checked
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/fpga/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../gpu/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GPUs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    GPUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gpu/first-kernel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first kernel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gpu/fast/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What makes a kernel fast
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gpu/from-a-program/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Kernels from a program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gpu/language-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A language model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../cpu/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CPUs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    CPUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cpu/first-program/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cpu/gui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Windows and pictures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cpu/sound/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sound
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cpu/files/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/cpu/gui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programs with windows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/cpu/gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A program and its kernels
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/cpu/llm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Talking to a language model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../learn/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Learn
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Learn
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../learn/editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../tour/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The tour
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7_3" id="__nav_7_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    The tour
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/01-hello/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Hello
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/02-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/03-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/04-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/05-structs-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Structs and enums
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/06-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/07-checks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/08-next/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Where next
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../coming-from/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7_4" id="__nav_7_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Coming from
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../coming-from/c/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../coming-from/rust/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../coming-from/csharp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C#
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../coming-from/arduino/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../coming-from/verilog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verilog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    All examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../resources/faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8" id="__nav_8_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Benchmarks
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_8_2" id="__nav_8_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCUs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    MCUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../language/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The language
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../size/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Firmware size
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../drivers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Drivers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../network/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Network
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../crypto/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cryptography
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    TLS
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    TLS
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#tls-handshake-chacha" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS 1.3 handshake over WiFi, TLS_CHACHA20_POLY1305_SHA256
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-handshake-aes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS 1.3 handshake over WiFi, TLS_AES_128_GCM_SHA256
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-bytes-in-chacha" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS over WiFi, 256 KB to the Pico, ChaCha20-Poly1305
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-bytes-in-aes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS over WiFi, 256 KB to the Pico, AES-128-GCM
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-bytes-out-chacha" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS over WiFi, 256 KB from the Pico, ChaCha20-Poly1305
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-bytes-out-aes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS over WiFi, 256 KB from the Pico, AES-128-GCM
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-flash" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS client firmware over WiFi: flash, whole firmware
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-flash-added" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS client over WiFi: flash added by TLS
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-ram" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS client firmware over WiFi: RAM, whole firmware
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-ram-added" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS client over WiFi: RAM added by TLS
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-heap" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS client over WiFi: heap, most in use
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mqtt-connect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MQTT over WiFi: connect, from Connect to CONNACK
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mqtt-round-trip" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MQTT over WiFi: a 64-byte QoS 0 message there and back
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mqtt-bulk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MQTT over WiFi: 200 messages of 1,000 bytes and one at QoS 1 (201 KB)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vectors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Vectors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../camera-ai/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Camera and AI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../small-chips/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Small chips
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_8_3" id="__nav_8_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FPGAs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    FPGAs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fpga/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Against Verilog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_8_4" id="__nav_8_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GPUs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    GPUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Against CUDA and HIP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A language model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_8_5" id="__nav_8_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CPUs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    CPUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Against clang and gcc
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../reference/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_9" id="__nav_9_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/files-and-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Files and names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Types and values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expressions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/statements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Statements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions and parameters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/structs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Structs and methods
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays and spans
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/text/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Text and strings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/json-and-rest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    JSON and REST
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enums
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/registers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Registers and devices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/attributes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Attributes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/interrupts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interrupts and sharing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/atomic/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Atomic
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/checks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Checks and requires
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/references/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    References and aliasing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/program/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A firmware's life
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/c/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mixing with C
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9_22" >
+        
+          
+          <label class="md-nav__link" for="__nav_9_22" id="__nav_9_22_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    About
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_9_22_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9_22">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    About
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../resources/limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../resources/whitepaper/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    White paper
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../resources/changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../resources/language-changes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How the language changes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contributing/style/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Writing the docs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#tls-handshake-chacha" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS 1.3 handshake over WiFi, TLS_CHACHA20_POLY1305_SHA256
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-handshake-aes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS 1.3 handshake over WiFi, TLS_AES_128_GCM_SHA256
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-bytes-in-chacha" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS over WiFi, 256 KB to the Pico, ChaCha20-Poly1305
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-bytes-in-aes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS over WiFi, 256 KB to the Pico, AES-128-GCM
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-bytes-out-chacha" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS over WiFi, 256 KB from the Pico, ChaCha20-Poly1305
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-bytes-out-aes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS over WiFi, 256 KB from the Pico, AES-128-GCM
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-flash" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS client firmware over WiFi: flash, whole firmware
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-flash-added" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS client over WiFi: flash added by TLS
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-ram" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS client firmware over WiFi: RAM, whole firmware
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-ram-added" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS client over WiFi: RAM added by TLS
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tls-heap" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TLS client over WiFi: heap, most in use
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mqtt-connect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MQTT over WiFi: connect, from Connect to CONNACK
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mqtt-round-trip" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MQTT over WiFi: a 64-byte QoS 0 message there and back
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mqtt-bulk" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MQTT over WiFi: 200 messages of 1,000 bytes and one at QoS 1 (201 KB)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="tls-13-and-mqtt-over-tls">TLS 1.3 and MQTT over TLS<a class="headerlink" href="#tls-13-and-mqtt-over-tls" title="Permanent link">&para;</a></h1>
+<p>clanker's TLS 1.3 client on the Pico 2 W over WiFi, against mbedTLS 3.6.6's on the Pico SDK and embedded-tls 0.19 on Embassy: handshake time, bytes a second, flash and RAM; then MQTT over TLS, measured for clanker alone.</p>
+<p>Of the 22 rows on this page that have another side, clanker is ahead in <strong>10</strong>, level in <strong>5</strong> and behind in <strong>7</strong>. 48 rows have clanker alone: nothing else was measured.
+Each row is judged against the best of the other sides. <a href="../#how-to-read-them">How to read these pages</a>.</p>
+<p class="ck-ran">Last run <time datetime="2026-12-12">12 December 2026</time>. Each chart says when its own rows were run.</p>
+
+<ul class="ck-legend" aria-label="What the colours are"><li><i class="ck-key--clanker"></i>clanker</li><li><i class="ck-key--c"></i>C</li><li><i class="ck-key--rust"></i>Rust</li><li><i class="ck-key--lib"></i>an open library in C</li></ul>
+<div class="ck-filter" role="group" aria-label="Which rows to show"><button type="button" class="ck-filter__b ck-filter__b--on" data-show="all">All rows</button><button type="button" class="ck-filter__b" data-show="ahead">Clanker ahead</button><button type="button" class="ck-filter__b" data-show="level">Level</button><button type="button" class="ck-filter__b" data-show="behind">Clanker behind</button></div>
+
+<h2 id="tls-handshake-chacha">TLS 1.3 handshake over WiFi, TLS_CHACHA20_POLY1305_SHA256<a class="headerlink" href="#tls-handshake-chacha" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">milliseconds, median of 12 to 30 handshakes (ms): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>Pico 2 W over WiFi, built for speed</span><span class="ck-pill ck-pill--ahead">clanker ahead 6.4x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 147.6 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:15.5%"></span></span><span class="ck-bar__value">147.6</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 949.3 ms"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">949.3</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>Pico 2 W over WiFi, built for size</span><span class="ck-pill ck-pill--ahead">clanker ahead 5.8x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 164.8 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:17.3%"></span></span><span class="ck-bar__value">164.8</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 951.5 ms"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">951.5</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Every row.</strong> embedded-tls has no ChaCha20.</p>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> embedded-tls has AES-128-GCM and a P-256 key share only, so its handshake is not the same one: two P-256 multiplications where the others do two X25519 steps. clanker&#x27;s and mbedTLS&#x27;s code runs from RAM, Embassy&#x27;s from flash. A chain of three P-256 certificates; clanker&#x27;s chain check is about half its handshake.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>ms</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Pico 2 W over WiFi, built for speed</td><td>clanker</td><td>147.6</td><td><code>| clanker | -O2 | **147.6 ms** | **152.1 ms** | 76.5 ms |</code></td></tr><tr><td>Pico 2 W over WiFi, built for speed</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>949.3</td><td><code>| mbedTLS | -O2 | 949.3 ms | 953.6 ms | |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>clanker</td><td>164.8</td><td><code>| clanker | -Os | **164.8 ms** | **168.1 ms** | 84.5 ms |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>951.5</td><td><code>| mbedTLS | -Os | 951.5 ms | 952.7 ms | |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="tls-handshake-aes">TLS 1.3 handshake over WiFi, TLS_AES_128_GCM_SHA256<a class="headerlink" href="#tls-handshake-aes" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">milliseconds, median of 12 to 30 handshakes (ms): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>Pico 2 W over WiFi, built for speed</span><span class="ck-pill ck-pill--ahead">clanker ahead 2.5x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 152.1 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:16.0%"></span></span><span class="ck-bar__value">152.1</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 953.6 ms"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">953.6</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 382.7 ms"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:40.1%"></span></span><span class="ck-bar__value">382.7</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>Pico 2 W over WiFi, built for size</span><span class="ck-pill ck-pill--ahead">clanker ahead 2.5x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 168.1 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:17.6%"></span></span><span class="ck-bar__value">168.1</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 952.7 ms"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">952.7</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 415.5 ms"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:43.6%"></span></span><span class="ck-bar__value">415.5</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> embedded-tls has AES-128-GCM and a P-256 key share only, so its handshake is not the same one: two P-256 multiplications where the others do two X25519 steps. clanker&#x27;s and mbedTLS&#x27;s code runs from RAM, Embassy&#x27;s from flash. A chain of three P-256 certificates; clanker&#x27;s chain check is about half its handshake.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>ms</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Pico 2 W over WiFi, built for speed</td><td>clanker</td><td>152.1</td><td><code>| clanker | -O2 | **147.6 ms** | **152.1 ms** | 76.5 ms |</code></td></tr><tr><td>Pico 2 W over WiFi, built for speed</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>953.6</td><td><code>| mbedTLS | -O2 | 949.3 ms | 953.6 ms | |</code></td></tr><tr><td>Pico 2 W over WiFi, built for speed</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>382.7</td><td><code>| embedded-tls (P-256 share) | -O3 | - | 382.7 ms | |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>clanker</td><td>168.1</td><td><code>| clanker | -Os | **164.8 ms** | **168.1 ms** | 84.5 ms |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>952.7</td><td><code>| mbedTLS | -Os | 951.5 ms | 952.7 ms | |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>415.5</td><td><code>| embedded-tls (P-256 share) | -Os | - | 415.5 ms | |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="tls-bytes-in-chacha">TLS over WiFi, 256 KB to the Pico, ChaCha20-Poly1305<a class="headerlink" href="#tls-bytes-in-chacha" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="higher">
+<p class="ck-chart__metric">KB/s, median of the runs (KB/s): higher is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Pico 2 W over WiFi, built for speed</span><span class="ck-pill ck-pill--behind">clanker behind 27%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 223 KB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:78.5%"></span></span><span class="ck-bar__value">223</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 284 KB/s"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">284</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>Pico 2 W over WiFi, built for size</span><span class="ck-pill ck-pill--ahead">clanker ahead 2.2x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 369 KB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">369</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 170 KB/s"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:46.1%"></span></span><span class="ck-bar__value">170</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Every row.</strong> Median of the runs; the write-up gives each range. embedded-tls has no ChaCha20.</p>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> The air sets these: the same firmware moved 109 KB/s in one round and 395 in another, and no side is ahead of another by more than its own spread, except that embedded-tls takes data in slowest and sends far slower with its default flushing. embedded-tls has AES-128-GCM and a P-256 key share only, so its handshake is not the same one: two P-256 multiplications where the others do two X25519 steps. clanker&#x27;s and mbedTLS&#x27;s code runs from RAM, Embassy&#x27;s from flash.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>KB/s</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Pico 2 W over WiFi, built for speed</td><td>clanker</td><td>223</td><td><code>| clanker | -O2 | ChaCha20 | 223 (109 to 395) | 312 (166 to 433) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for speed</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>284</td><td><code>| mbedTLS | -O2 | ChaCha20 | 284 (255 to 346) | 387 (304 to 424) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>clanker</td><td>369</td><td><code>| clanker | -Os | ChaCha20 | 369 (347 to 391) | 525 (522 to 528) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>170</td><td><code>| mbedTLS | -Os | ChaCha20 | 170 (115 to 274) | 350 (344 to 423) |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="tls-bytes-in-aes">TLS over WiFi, 256 KB to the Pico, AES-128-GCM<a class="headerlink" href="#tls-bytes-in-aes" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="higher">
+<p class="ck-chart__metric">KB/s, median of the runs (KB/s): higher is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>Pico 2 W over WiFi, built for speed</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 257 KB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">257</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 256 KB/s"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.6%"></span></span><span class="ck-bar__value">256</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 134 KB/s"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:52.1%"></span></span><span class="ck-bar__value">134</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>Pico 2 W over WiFi, built for size</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 241 KB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">241</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 237 KB/s"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:98.3%"></span></span><span class="ck-bar__value">237</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 168 KB/s"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:69.7%"></span></span><span class="ck-bar__value">168</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Every row.</strong> Median of the runs; the write-up gives each range.</p>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> The air sets these: the same firmware moved 109 KB/s in one round and 395 in another, and no side is ahead of another by more than its own spread, except that embedded-tls takes data in slowest and sends far slower with its default flushing. embedded-tls has AES-128-GCM and a P-256 key share only, so its handshake is not the same one: two P-256 multiplications where the others do two X25519 steps. clanker&#x27;s and mbedTLS&#x27;s code runs from RAM, Embassy&#x27;s from flash.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>KB/s</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Pico 2 W over WiFi, built for speed</td><td>clanker</td><td>257</td><td><code>| clanker | -O2 | AES-GCM | 257 (113 to 306) | 323 (137 to 471) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for speed</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>256</td><td><code>| mbedTLS | -O2 | AES-GCM | 256 (122 to 270) | 218 (80 to 267) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for speed</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>134</td><td><code>| embedded-tls | -O3 | AES-GCM | 134 (62 to 186) | 261 (226 to 273) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>clanker</td><td>241</td><td><code>| clanker | -Os | AES-GCM | 241 (234 to 244) | 353 (323 to 379) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>237</td><td><code>| mbedTLS | -Os | AES-GCM | 237 (231 to 266) | 262 (222 to 287) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>168</td><td><code>| embedded-tls | -Os | AES-GCM | 168 (111 to 170) | 188 (134 to 230) |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="tls-bytes-out-chacha">TLS over WiFi, 256 KB from the Pico, ChaCha20-Poly1305<a class="headerlink" href="#tls-bytes-out-chacha" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="higher">
+<p class="ck-chart__metric">KB/s, median of the runs (KB/s): higher is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Pico 2 W over WiFi, built for speed</span><span class="ck-pill ck-pill--behind">clanker behind 24%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 312 KB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:80.6%"></span></span><span class="ck-bar__value">312</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 387 KB/s"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">387</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>Pico 2 W over WiFi, built for size</span><span class="ck-pill ck-pill--ahead">clanker ahead 1.5x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 525 KB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">525</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 350 KB/s"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:66.7%"></span></span><span class="ck-bar__value">350</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Every row.</strong> Median of the runs; the write-up gives each range. embedded-tls has no ChaCha20.</p>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> The air sets these: the same firmware moved 109 KB/s in one round and 395 in another, and no side is ahead of another by more than its own spread, except that embedded-tls takes data in slowest and sends far slower with its default flushing. embedded-tls has AES-128-GCM and a P-256 key share only, so its handshake is not the same one: two P-256 multiplications where the others do two X25519 steps. clanker&#x27;s and mbedTLS&#x27;s code runs from RAM, Embassy&#x27;s from flash.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>KB/s</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Pico 2 W over WiFi, built for speed</td><td>clanker</td><td>312</td><td><code>| clanker | -O2 | ChaCha20 | 223 (109 to 395) | 312 (166 to 433) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for speed</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>387</td><td><code>| mbedTLS | -O2 | ChaCha20 | 284 (255 to 346) | 387 (304 to 424) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>clanker</td><td>525</td><td><code>| clanker | -Os | ChaCha20 | 369 (347 to 391) | 525 (522 to 528) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>350</td><td><code>| mbedTLS | -Os | ChaCha20 | 170 (115 to 274) | 350 (344 to 423) |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="tls-bytes-out-aes">TLS over WiFi, 256 KB from the Pico, AES-128-GCM<a class="headerlink" href="#tls-bytes-out-aes" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="higher">
+<p class="ck-chart__metric">KB/s, median of the runs (KB/s): higher is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>Pico 2 W over WiFi, built for speed</span><span class="ck-pill ck-pill--ahead">clanker ahead 24%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 323 KB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">323</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 218 KB/s"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:67.5%"></span></span><span class="ck-bar__value">218</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 261 KB/s"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:80.8%"></span></span><span class="ck-bar__value">261</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19, its default flushing: 51 KB/s"><span class="ck-bar__name">embedded-tls 0.19, its default flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:15.8%"></span></span><span class="ck-bar__value">51</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>Pico 2 W over WiFi, built for size</span><span class="ck-pill ck-pill--ahead">clanker ahead 35%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 353 KB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">353</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 262 KB/s"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:74.2%"></span></span><span class="ck-bar__value">262</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 188 KB/s"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:53.3%"></span></span><span class="ck-bar__value">188</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19, its default flushing: 49 KB/s"><span class="ck-bar__name">embedded-tls 0.19, its default flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:13.9%"></span></span><span class="ck-bar__value">49</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Every row.</strong> Median of the runs; the write-up gives each range.</p>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> The air sets these: the same firmware moved 109 KB/s in one round and 395 in another, and no side is ahead of another by more than its own spread, except that embedded-tls takes data in slowest and sends far slower with its default flushing. embedded-tls has AES-128-GCM and a P-256 key share only, so its handshake is not the same one: two P-256 multiplications where the others do two X25519 steps. clanker&#x27;s and mbedTLS&#x27;s code runs from RAM, Embassy&#x27;s from flash.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>KB/s</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Pico 2 W over WiFi, built for speed</td><td>clanker</td><td>323</td><td><code>| clanker | -O2 | AES-GCM | 257 (113 to 306) | 323 (137 to 471) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for speed</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>218</td><td><code>| mbedTLS | -O2 | AES-GCM | 256 (122 to 270) | 218 (80 to 267) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for speed</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>261</td><td><code>| embedded-tls | -O3 | AES-GCM | 134 (62 to 186) | 261 (226 to 273) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for speed</td><td>embedded-tls 0.19, its default flushing</td><td>51</td><td><code>takes data in slowest, and with its default flush it sends at 51 KB/s</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>clanker</td><td>353</td><td><code>| clanker | -Os | AES-GCM | 241 (234 to 244) | 353 (323 to 379) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>262</td><td><code>| mbedTLS | -Os | AES-GCM | 237 (231 to 266) | 262 (222 to 287) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>188</td><td><code>| embedded-tls | -Os | AES-GCM | 168 (111 to 170) | 188 (134 to 230) |</code></td></tr><tr><td>Pico 2 W over WiFi, built for size</td><td>embedded-tls 0.19, its default flushing</td><td>49</td><td><code>(`-O3`) and 49 (`-Os`), one 4 KB record for each round trip</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="tls-flash">TLS client firmware over WiFi: flash, whole firmware<a class="headerlink" href="#tls-flash" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">bytes (bytes): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>Pico 2 W, built for speed</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 385,758 bytes"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:82.6%"></span></span><span class="ck-bar__value">385,758</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 388,068 bytes"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:83.1%"></span></span><span class="ck-bar__value">388,068</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 467,036 bytes"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">467,036</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>Pico 2 W, built for size</span><span class="ck-pill ck-pill--ahead">clanker ahead 25%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 309,570 bytes"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:77.0%"></span></span><span class="ck-bar__value">309,570</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 387,356 bytes"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:96.3%"></span></span><span class="ck-bar__value">387,356</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 402,096 bytes"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">402,096</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Every row.</strong> embedded-tls built at opt-level 3 and s beside the others&#x27; -O2 and -Os.</p>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> Against the same side&#x27;s WiFi firmware; the radio&#x27;s firmware, about 230 KB, is in both. RAM is every RAM section, code copied there included: clanker&#x27;s and mbedTLS&#x27;s code runs from RAM, Embassy&#x27;s from flash. mbedTLS also takes a heap (shown on its own).</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>bytes</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Pico 2 W, built for speed</td><td>clanker</td><td>385,758</td><td><code>| clanker | -O2 | 385,758 | 110,282 | 243,444 | 148,016 | 0 |</code></td></tr><tr><td>Pico 2 W, built for speed</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>388,068</td><td><code>| mbedTLS | -O2 | 388,068 | 74,248 | 240,704 | 89,484 | 28,677 |</code></td></tr><tr><td>Pico 2 W, built for speed</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>467,036</td><td><code>| embedded-tls | -O3 | 467,036 | 83,564 | 65,816 | 34,480 | 0 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>clanker</td><td>309,570</td><td><code>| clanker | -Os | 309,570 | **52,138** | 167,288 | 89,872 | 0 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>387,356</td><td><code>| mbedTLS | -Os | 387,356 | 73,804 | 239,988 | 89,036 | 28,673 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>402,096</td><td><code>| embedded-tls | -Os | 402,096 | 58,368 | 65,836 | 34,488 | 0 |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="tls-flash-added">TLS client over WiFi: flash added by TLS<a class="headerlink" href="#tls-flash-added" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">bytes (bytes): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Pico 2 W, built for speed</span><span class="ck-pill ck-pill--behind">clanker behind 49%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 110,282 bytes"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">110,282</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 74,248 bytes"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:67.3%"></span></span><span class="ck-bar__value">74,248</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 83,564 bytes"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:75.8%"></span></span><span class="ck-bar__value">83,564</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>Pico 2 W, built for size</span><span class="ck-pill ck-pill--ahead">clanker ahead 12%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 52,138 bytes"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:70.6%"></span></span><span class="ck-bar__value">52,138</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 73,804 bytes"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">73,804</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 58,368 bytes"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:79.1%"></span></span><span class="ck-bar__value">58,368</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Every row.</strong> embedded-tls built at opt-level 3 and s beside the others&#x27; -O2 and -Os.</p>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> Against the same side&#x27;s WiFi firmware; the radio&#x27;s firmware, about 230 KB, is in both. RAM is every RAM section, code copied there included: clanker&#x27;s and mbedTLS&#x27;s code runs from RAM, Embassy&#x27;s from flash. mbedTLS also takes a heap (shown on its own).</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>bytes</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Pico 2 W, built for speed</td><td>clanker</td><td>110,282</td><td><code>| clanker | -O2 | 385,758 | 110,282 | 243,444 | 148,016 | 0 |</code></td></tr><tr><td>Pico 2 W, built for speed</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>74,248</td><td><code>| mbedTLS | -O2 | 388,068 | 74,248 | 240,704 | 89,484 | 28,677 |</code></td></tr><tr><td>Pico 2 W, built for speed</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>83,564</td><td><code>| embedded-tls | -O3 | 467,036 | 83,564 | 65,816 | 34,480 | 0 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>clanker</td><td>52,138</td><td><code>| clanker | -Os | 309,570 | **52,138** | 167,288 | 89,872 | 0 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>73,804</td><td><code>| mbedTLS | -Os | 387,356 | 73,804 | 239,988 | 89,036 | 28,673 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>58,368</td><td><code>| embedded-tls | -Os | 402,096 | 58,368 | 65,836 | 34,488 | 0 |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="tls-ram">TLS client firmware over WiFi: RAM, whole firmware<a class="headerlink" href="#tls-ram" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">bytes (bytes): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Pico 2 W, built for speed</span><span class="ck-pill ck-pill--behind">clanker behind 3.7x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 243,444 bytes"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">243,444</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 240,704 bytes"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:98.9%"></span></span><span class="ck-bar__value">240,704</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 65,816 bytes"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:27.0%"></span></span><span class="ck-bar__value">65,816</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Pico 2 W, built for size</span><span class="ck-pill ck-pill--behind">clanker behind 2.5x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 167,288 bytes"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:69.7%"></span></span><span class="ck-bar__value">167,288</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 239,988 bytes"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">239,988</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 65,836 bytes"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:27.4%"></span></span><span class="ck-bar__value">65,836</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Every row.</strong> embedded-tls built at opt-level 3 and s beside the others&#x27; -O2 and -Os.</p>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> Against the same side&#x27;s WiFi firmware; the radio&#x27;s firmware, about 230 KB, is in both. RAM is every RAM section, code copied there included: clanker&#x27;s and mbedTLS&#x27;s code runs from RAM, Embassy&#x27;s from flash. mbedTLS also takes a heap (shown on its own).</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>bytes</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Pico 2 W, built for speed</td><td>clanker</td><td>243,444</td><td><code>| clanker | -O2 | 385,758 | 110,282 | 243,444 | 148,016 | 0 |</code></td></tr><tr><td>Pico 2 W, built for speed</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>240,704</td><td><code>| mbedTLS | -O2 | 388,068 | 74,248 | 240,704 | 89,484 | 28,677 |</code></td></tr><tr><td>Pico 2 W, built for speed</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>65,816</td><td><code>| embedded-tls | -O3 | 467,036 | 83,564 | 65,816 | 34,480 | 0 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>clanker</td><td>167,288</td><td><code>| clanker | -Os | 309,570 | **52,138** | 167,288 | 89,872 | 0 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>239,988</td><td><code>| mbedTLS | -Os | 387,356 | 73,804 | 239,988 | 89,036 | 28,673 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>65,836</td><td><code>| embedded-tls | -Os | 402,096 | 58,368 | 65,836 | 34,488 | 0 |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="tls-ram-added">TLS client over WiFi: RAM added by TLS<a class="headerlink" href="#tls-ram-added" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">bytes (bytes): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Pico 2 W, built for speed</span><span class="ck-pill ck-pill--behind">clanker behind 4.3x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 148,016 bytes"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">148,016</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 89,484 bytes"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:60.5%"></span></span><span class="ck-bar__value">89,484</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 34,480 bytes"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:23.3%"></span></span><span class="ck-bar__value">34,480</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Pico 2 W, built for size</span><span class="ck-pill ck-pill--behind">clanker behind 2.6x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 89,872 bytes"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">89,872</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 89,036 bytes"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.1%"></span></span><span class="ck-bar__value">89,036</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 34,488 bytes"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:38.4%"></span></span><span class="ck-bar__value">34,488</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Every row.</strong> embedded-tls built at opt-level 3 and s beside the others&#x27; -O2 and -Os.</p>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> Against the same side&#x27;s WiFi firmware; the radio&#x27;s firmware, about 230 KB, is in both. RAM is every RAM section, code copied there included: clanker&#x27;s and mbedTLS&#x27;s code runs from RAM, Embassy&#x27;s from flash. mbedTLS also takes a heap (shown on its own).</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>bytes</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Pico 2 W, built for speed</td><td>clanker</td><td>148,016</td><td><code>| clanker | -O2 | 385,758 | 110,282 | 243,444 | 148,016 | 0 |</code></td></tr><tr><td>Pico 2 W, built for speed</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>89,484</td><td><code>| mbedTLS | -O2 | 388,068 | 74,248 | 240,704 | 89,484 | 28,677 |</code></td></tr><tr><td>Pico 2 W, built for speed</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>34,480</td><td><code>| embedded-tls | -O3 | 467,036 | 83,564 | 65,816 | 34,480 | 0 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>clanker</td><td>89,872</td><td><code>| clanker | -Os | 309,570 | **52,138** | 167,288 | 89,872 | 0 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>89,036</td><td><code>| mbedTLS | -Os | 387,356 | 73,804 | 239,988 | 89,036 | 28,673 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>34,488</td><td><code>| embedded-tls | -Os | 402,096 | 58,368 | 65,836 | 34,488 | 0 |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="tls-heap">TLS client over WiFi: heap, most in use<a class="headerlink" href="#tls-heap" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">bytes (bytes): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>Pico 2 W, built for speed</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 0 bytes"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:0.6%"></span></span><span class="ck-bar__value">0</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 28,677 bytes"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">28,677</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 0 bytes"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:0.6%"></span></span><span class="ck-bar__value">0</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>Pico 2 W, built for size</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 0 bytes"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:0.6%"></span></span><span class="ck-bar__value">0</span></div><div class="ck-bar ck-bar--lib" title="mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP): 28,673 bytes"><span class="ck-bar__name">mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">28,673</span></div><div class="ck-bar ck-bar--rust" title="embedded-tls 0.19 (on Embassy), Relaxed flushing: 0 bytes"><span class="ck-bar__name">embedded-tls 0.19 (on Embassy), Relaxed flushing</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:0.6%"></span></span><span class="ck-bar__value">0</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Every row.</strong> embedded-tls built at opt-level 3 and s beside the others&#x27; -O2 and -Os.</p>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> Against the same side&#x27;s WiFi firmware; the radio&#x27;s firmware, about 230 KB, is in both. RAM is every RAM section, code copied there included: clanker&#x27;s and mbedTLS&#x27;s code runs from RAM, Embassy&#x27;s from flash. mbedTLS also takes a heap (shown on its own).</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>bytes</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Pico 2 W, built for speed</td><td>clanker</td><td>0</td><td><code>| clanker | -O2 | 385,758 | 110,282 | 243,444 | 148,016 | 0 |</code></td></tr><tr><td>Pico 2 W, built for speed</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>28,677</td><td><code>| mbedTLS | -O2 | 388,068 | 74,248 | 240,704 | 89,484 | 28,677 |</code></td></tr><tr><td>Pico 2 W, built for speed</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>0</td><td><code>| embedded-tls | -O3 | 467,036 | 83,564 | 65,816 | 34,480 | 0 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>clanker</td><td>0</td><td><code>| clanker | -Os | 309,570 | **52,138** | 167,288 | 89,872 | 0 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>mbedTLS 3.6.6 (TLS 1.3 client, on the Pico SDK&#x27;s lwIP)</td><td>28,673</td><td><code>| mbedTLS | -Os | 387,356 | 73,804 | 239,988 | 89,036 | 28,673 |</code></td></tr><tr><td>Pico 2 W, built for size</td><td>embedded-tls 0.19 (on Embassy), Relaxed flushing</td><td>0</td><td><code>| embedded-tls | -Os | 402,096 | 58,368 | 65,836 | 34,488 | 0 |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="mqtt-connect">MQTT over WiFi: connect, from Connect to CONNACK<a class="headerlink" href="#mqtt-connect" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">milliseconds, chain check included (ms): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for speed, connection 1 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 34.6 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">34.6</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for speed, connection 2 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 29.9 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">29.9</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>ChaCha20, built for speed, connection 1 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 175.6 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">175.6</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>ChaCha20, built for speed, connection 2 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 195.0 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">195.0</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>AES-GCM, built for speed, connection 1 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 174.0 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">174.0</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>AES-GCM, built for speed, connection 2 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 234.0 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">234.0</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for size, connection 1 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 37.9 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">37.9</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for size, connection 2 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 35.9 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">35.9</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>ChaCha20, built for size, connection 1 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 402.8 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">402.8</span></div></div><p class="ck-row__note">The first ChaCha20 connection built for size was slow throughout; its repeat was not.</p></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>ChaCha20, built for size, connection 2 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 205.7 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">205.7</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>AES-GCM, built for size, connection 1 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 209.4 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">209.4</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>AES-GCM, built for size, connection 2 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 190.8 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">190.8</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> Clanker only: lwIP&#x27;s MQTT over mbedTLS and a Rust MQTT client over embedded-tls were not measured, so nothing is compared. Mosquitto 2.0.18 in WSL behind a relay on the computer, which adds the computer&#x27;s loopback to every round trip. TLS adds 140 to 200 ms to a connect, 76.5 ms (speed) or 84.5 ms (size) of it the chain check.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>ms</th><th>The write-up's line</th></tr></thead><tbody><tr><td>plain, built for speed, connection 1 of 2</td><td>clanker</td><td>34.6</td><td><code>| plain, built for speed | 34.6 / 29.9 ms | - | 3.7 / 5.0 ms | 1,345 / 1,000 ms |</code></td></tr><tr><td>plain, built for speed, connection 2 of 2</td><td>clanker</td><td>29.9</td><td><code>| plain, built for speed | 34.6 / 29.9 ms | - | 3.7 / 5.0 ms | 1,345 / 1,000 ms |</code></td></tr><tr><td>ChaCha20, built for speed, connection 1 of 2</td><td>clanker</td><td>175.6</td><td><code>| ChaCha20, built for speed | 175.6 / 195.0 ms | 76.6 / 76.5 ms | 4.8 / 4.9 ms | 407 / 463 ms |</code></td></tr><tr><td>ChaCha20, built for speed, connection 2 of 2</td><td>clanker</td><td>195.0</td><td><code>| ChaCha20, built for speed | 175.6 / 195.0 ms | 76.6 / 76.5 ms | 4.8 / 4.9 ms | 407 / 463 ms |</code></td></tr><tr><td>AES-GCM, built for speed, connection 1 of 2</td><td>clanker</td><td>174.0</td><td><code>| AES-GCM, built for speed | 174.0 / 234.0 ms | 76.5 / 76.5 ms | 5.3 / 5.7 ms | 515 / 747 ms |</code></td></tr><tr><td>AES-GCM, built for speed, connection 2 of 2</td><td>clanker</td><td>234.0</td><td><code>| AES-GCM, built for speed | 174.0 / 234.0 ms | 76.5 / 76.5 ms | 5.3 / 5.7 ms | 515 / 747 ms |</code></td></tr><tr><td>plain, built for size, connection 1 of 2</td><td>clanker</td><td>37.9</td><td><code>| plain, built for size | 37.9 / 35.9 ms | - | 5.0 / 6.4 ms | 1,362 / 544 ms |</code></td></tr><tr><td>plain, built for size, connection 2 of 2</td><td>clanker</td><td>35.9</td><td><code>| plain, built for size | 37.9 / 35.9 ms | - | 5.0 / 6.4 ms | 1,362 / 544 ms |</code></td></tr><tr><td>ChaCha20, built for size, connection 1 of 2</td><td>clanker</td><td>402.8</td><td><code>| ChaCha20, built for size | 402.8 / 205.7 ms | 84.5 / 84.5 ms | 30.5 / 4.7 ms | 409 / 463 ms |</code></td></tr><tr><td>ChaCha20, built for size, connection 2 of 2</td><td>clanker</td><td>205.7</td><td><code>| ChaCha20, built for size | 402.8 / 205.7 ms | 84.5 / 84.5 ms | 30.5 / 4.7 ms | 409 / 463 ms |</code></td></tr><tr><td>AES-GCM, built for size, connection 1 of 2</td><td>clanker</td><td>209.4</td><td><code>| AES-GCM, built for size | 209.4 / 190.8 ms | 84.5 / 84.5 ms | 6.0 / 5.3 ms | 517 / 554 ms |</code></td></tr><tr><td>AES-GCM, built for size, connection 2 of 2</td><td>clanker</td><td>190.8</td><td><code>| AES-GCM, built for size | 209.4 / 190.8 ms | 84.5 / 84.5 ms | 6.0 / 5.3 ms | 517 / 554 ms |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="mqtt-round-trip">MQTT over WiFi: a 64-byte QoS 0 message there and back<a class="headerlink" href="#mqtt-round-trip" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">milliseconds, median of 50 (ms): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for speed, connection 1 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 3.7 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">3.7</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for speed, connection 2 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 5.0 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">5.0</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>ChaCha20, built for speed, connection 1 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 4.8 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">4.8</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>ChaCha20, built for speed, connection 2 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 4.9 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">4.9</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>AES-GCM, built for speed, connection 1 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 5.3 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">5.3</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>AES-GCM, built for speed, connection 2 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 5.7 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">5.7</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for size, connection 1 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 5.0 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">5.0</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for size, connection 2 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 6.4 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">6.4</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>ChaCha20, built for size, connection 1 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 30.5 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">30.5</span></div></div><p class="ck-row__note">The first ChaCha20 connection built for size was slow throughout; its repeat was not.</p></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>ChaCha20, built for size, connection 2 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 4.7 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">4.7</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>AES-GCM, built for size, connection 1 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 6.0 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">6.0</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>AES-GCM, built for size, connection 2 of 2 <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 5.3 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">5.3</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> Clanker only: lwIP&#x27;s MQTT over mbedTLS and a Rust MQTT client over embedded-tls were not measured, so nothing is compared. Mosquitto 2.0.18 in WSL behind a relay on the computer, which adds the computer&#x27;s loopback to every round trip. The air sets these; TLS is inside the spread between runs.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>ms</th><th>The write-up's line</th></tr></thead><tbody><tr><td>plain, built for speed, connection 1 of 2</td><td>clanker</td><td>3.7</td><td><code>| plain, built for speed | 34.6 / 29.9 ms | - | 3.7 / 5.0 ms | 1,345 / 1,000 ms |</code></td></tr><tr><td>plain, built for speed, connection 2 of 2</td><td>clanker</td><td>5.0</td><td><code>| plain, built for speed | 34.6 / 29.9 ms | - | 3.7 / 5.0 ms | 1,345 / 1,000 ms |</code></td></tr><tr><td>ChaCha20, built for speed, connection 1 of 2</td><td>clanker</td><td>4.8</td><td><code>| ChaCha20, built for speed | 175.6 / 195.0 ms | 76.6 / 76.5 ms | 4.8 / 4.9 ms | 407 / 463 ms |</code></td></tr><tr><td>ChaCha20, built for speed, connection 2 of 2</td><td>clanker</td><td>4.9</td><td><code>| ChaCha20, built for speed | 175.6 / 195.0 ms | 76.6 / 76.5 ms | 4.8 / 4.9 ms | 407 / 463 ms |</code></td></tr><tr><td>AES-GCM, built for speed, connection 1 of 2</td><td>clanker</td><td>5.3</td><td><code>| AES-GCM, built for speed | 174.0 / 234.0 ms | 76.5 / 76.5 ms | 5.3 / 5.7 ms | 515 / 747 ms |</code></td></tr><tr><td>AES-GCM, built for speed, connection 2 of 2</td><td>clanker</td><td>5.7</td><td><code>| AES-GCM, built for speed | 174.0 / 234.0 ms | 76.5 / 76.5 ms | 5.3 / 5.7 ms | 515 / 747 ms |</code></td></tr><tr><td>plain, built for size, connection 1 of 2</td><td>clanker</td><td>5.0</td><td><code>| plain, built for size | 37.9 / 35.9 ms | - | 5.0 / 6.4 ms | 1,362 / 544 ms |</code></td></tr><tr><td>plain, built for size, connection 2 of 2</td><td>clanker</td><td>6.4</td><td><code>| plain, built for size | 37.9 / 35.9 ms | - | 5.0 / 6.4 ms | 1,362 / 544 ms |</code></td></tr><tr><td>ChaCha20, built for size, connection 1 of 2</td><td>clanker</td><td>30.5</td><td><code>| ChaCha20, built for size | 402.8 / 205.7 ms | 84.5 / 84.5 ms | 30.5 / 4.7 ms | 409 / 463 ms |</code></td></tr><tr><td>ChaCha20, built for size, connection 2 of 2</td><td>clanker</td><td>4.7</td><td><code>| ChaCha20, built for size | 402.8 / 205.7 ms | 84.5 / 84.5 ms | 30.5 / 4.7 ms | 409 / 463 ms |</code></td></tr><tr><td>AES-GCM, built for size, connection 1 of 2</td><td>clanker</td><td>6.0</td><td><code>| AES-GCM, built for size | 209.4 / 190.8 ms | 84.5 / 84.5 ms | 6.0 / 5.3 ms | 517 / 554 ms |</code></td></tr><tr><td>AES-GCM, built for size, connection 2 of 2</td><td>clanker</td><td>5.3</td><td><code>| AES-GCM, built for size | 209.4 / 190.8 ms | 84.5 / 84.5 ms | 6.0 / 5.3 ms | 517 / 554 ms |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="mqtt-bulk">MQTT over WiFi: 200 messages of 1,000 bytes and one at QoS 1 (201 KB)<a class="headerlink" href="#mqtt-bulk" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">milliseconds to the PUBACK (ms): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></p>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for speed, connection 1 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 349 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">349</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for speed, connection 2 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 399 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">399</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for speed, connection 3 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 399 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">399</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for speed, connection 4 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 520 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">520</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, ChaCha20, built for speed, connection 1 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 401 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">401</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, ChaCha20, built for speed, connection 2 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 434 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">434</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, ChaCha20, built for speed, connection 3 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 443 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">443</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, ChaCha20, built for speed, connection 4 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 509 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">509</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, AES-GCM, built for speed, connection 1 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 575 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">575</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, AES-GCM, built for speed, connection 2 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 583 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">583</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, AES-GCM, built for speed, connection 3 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 691 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">691</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, AES-GCM, built for speed, connection 4 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 722 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">722</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for size, connection 1 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 385 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">385</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for size, connection 2 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 469 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">469</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for size, connection 3 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 504 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">504</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>plain, built for size, connection 4 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 541 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">541</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, ChaCha20, built for size, connection 1 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 399 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">399</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, ChaCha20, built for size, connection 2 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 437 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">437</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, ChaCha20, built for size, connection 3 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 446 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">446</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, ChaCha20, built for size, connection 4 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 642 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">642</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, AES-GCM, built for size, connection 1 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 668 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">668</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, AES-GCM, built for size, connection 2 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 705 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">705</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, AES-GCM, built for size, connection 3 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 710 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">710</span></div></div></div>
+<div class="ck-row" data-verdict="only"><div class="ck-row__label"><span>TLS, AES-GCM, built for size, connection 4 of the 4 listed <small>Pico 2 W (RP2350)</small></span><span class="ck-pill ck-pill--only">clanker only</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 771 ms"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">771</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Every row.</strong> The write-up lists the four connections of each kind in rising order, not in the order they ran.</p>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> Clanker only: lwIP&#x27;s MQTT over mbedTLS and a Rust MQTT client over embedded-tls were not measured, so nothing is compared. Mosquitto 2.0.18 in WSL behind a relay on the computer, which adds the computer&#x27;s loopback to every round trip. With MQTT&#x27;s fix that turns Nagle&#x27;s rule off on plain connections (TLS connections never hit the hold); the table before the fix is superseded.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage5/README.md</code>; measured 2026-12-12.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>ms</th><th>The write-up's line</th></tr></thead><tbody><tr><td>plain, built for speed, connection 1 of the 4 listed</td><td>clanker</td><td>349</td><td><code>| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |</code></td></tr><tr><td>plain, built for speed, connection 2 of the 4 listed</td><td>clanker</td><td>399</td><td><code>| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |</code></td></tr><tr><td>plain, built for speed, connection 3 of the 4 listed</td><td>clanker</td><td>399</td><td><code>| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |</code></td></tr><tr><td>plain, built for speed, connection 4 of the 4 listed</td><td>clanker</td><td>520</td><td><code>| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |</code></td></tr><tr><td>TLS, ChaCha20, built for speed, connection 1 of the 4 listed</td><td>clanker</td><td>401</td><td><code>| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |</code></td></tr><tr><td>TLS, ChaCha20, built for speed, connection 2 of the 4 listed</td><td>clanker</td><td>434</td><td><code>| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |</code></td></tr><tr><td>TLS, ChaCha20, built for speed, connection 3 of the 4 listed</td><td>clanker</td><td>443</td><td><code>| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |</code></td></tr><tr><td>TLS, ChaCha20, built for speed, connection 4 of the 4 listed</td><td>clanker</td><td>509</td><td><code>| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |</code></td></tr><tr><td>TLS, AES-GCM, built for speed, connection 1 of the 4 listed</td><td>clanker</td><td>575</td><td><code>| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |</code></td></tr><tr><td>TLS, AES-GCM, built for speed, connection 2 of the 4 listed</td><td>clanker</td><td>583</td><td><code>| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |</code></td></tr><tr><td>TLS, AES-GCM, built for speed, connection 3 of the 4 listed</td><td>clanker</td><td>691</td><td><code>| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |</code></td></tr><tr><td>TLS, AES-GCM, built for speed, connection 4 of the 4 listed</td><td>clanker</td><td>722</td><td><code>| built for speed | 349, 399, 399, 520 ms | 401, 434, 443, 509 ms | 575, 583, 691, 722 ms |</code></td></tr><tr><td>plain, built for size, connection 1 of the 4 listed</td><td>clanker</td><td>385</td><td><code>| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |</code></td></tr><tr><td>plain, built for size, connection 2 of the 4 listed</td><td>clanker</td><td>469</td><td><code>| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |</code></td></tr><tr><td>plain, built for size, connection 3 of the 4 listed</td><td>clanker</td><td>504</td><td><code>| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |</code></td></tr><tr><td>plain, built for size, connection 4 of the 4 listed</td><td>clanker</td><td>541</td><td><code>| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |</code></td></tr><tr><td>TLS, ChaCha20, built for size, connection 1 of the 4 listed</td><td>clanker</td><td>399</td><td><code>| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |</code></td></tr><tr><td>TLS, ChaCha20, built for size, connection 2 of the 4 listed</td><td>clanker</td><td>437</td><td><code>| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |</code></td></tr><tr><td>TLS, ChaCha20, built for size, connection 3 of the 4 listed</td><td>clanker</td><td>446</td><td><code>| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |</code></td></tr><tr><td>TLS, ChaCha20, built for size, connection 4 of the 4 listed</td><td>clanker</td><td>642</td><td><code>| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |</code></td></tr><tr><td>TLS, AES-GCM, built for size, connection 1 of the 4 listed</td><td>clanker</td><td>668</td><td><code>| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |</code></td></tr><tr><td>TLS, AES-GCM, built for size, connection 2 of the 4 listed</td><td>clanker</td><td>705</td><td><code>| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |</code></td></tr><tr><td>TLS, AES-GCM, built for size, connection 3 of the 4 listed</td><td>clanker</td><td>710</td><td><code>| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |</code></td></tr><tr><td>TLS, AES-GCM, built for size, connection 4 of the 4 listed</td><td>clanker</td><td>771</td><td><code>| built for size | 385, 469, 504, 541 ms | 399, 437, 446, 642 ms | 668, 705, 710, 771 ms |</code></td></tr></tbody></table></div></details>
+</div>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../crypto/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Cryptography">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Cryptography
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../vectors/" class="md-footer__link md-footer__link--next" aria-label="Next: Vectors">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Vectors
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      © 2026 VoodooMods. The names of chips, boards and their makers are trademarks of their owners. Clanker is not affiliated with or endorsed by any of them.
+    </div>
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.footer", "navigation.instant", "navigation.tracking", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../../assets/extra.js"></script>
+      
+    
+  </body>
+</html>

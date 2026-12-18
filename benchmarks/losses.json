@@ -1,0 +1,74 @@
+[
+ {
+  "area": "size",
+  "group": "firmware-flash-vs-c",
+  "row": "STM32H7, built for speed",
+  "text": "A bare firmware built for speed is larger than C's: 12,512 bytes against 5,476 on the STM32H7. Built for size it is smaller."
+ },
+ {
+  "area": "tls",
+  "group": "tls-ram-added",
+  "row": "Pico 2 W, built for speed",
+  "text": "The TLS client keeps room for whole 16 KB records, so it adds the most RAM of the three clients."
+ },
+ {
+  "area": "crypto",
+  "group": "x509-stack",
+  "row": "Pico 2 W, built for speed",
+  "text": "Checking a certificate chain uses 8 KB of stack. mbedTLS uses 2 KB of stack and a heap; clanker has no heap."
+ },
+ {
+  "area": "camera-ai",
+  "group": "ai-whole-model",
+  "row": "Pedestrian (114 layers)",
+  "text": "Espressif's ESP-DL, with hand-written assembly, runs the pedestrian detector faster than clanker's int8 inference."
+ },
+ {
+  "area": "language",
+  "group": "runtime-esp32s3-double-speed",
+  "row": "`double - double`",
+  "text": "Double arithmetic in software on the ESP32-S3 is slower than GCC's libgcc for add, subtract and compare."
+ },
+ {
+  "area": "network",
+  "group": "wifi-tcp-in",
+  "row": "Pico 2 W",
+  "text": "TCP over WiFi on the Pico 2 W is behind the Pico SDK's lwIP in both directions (and ahead of Embassy)."
+ },
+ {
+  "area": "language",
+  "group": "kernels-rp2040-own",
+  "row": "mandel_f32",
+  "text": "On the RP2040, which has no float unit, the two float kernels are 1.4 and 1.6 times as slow as C on the Pico SDK: its float routines are hand-written assembly in the chip's ROM, clanker's are written in clanker."
+ },
+ {
+  "area": "small-chips",
+  "group": "nrf52840-flash",
+  "row": "hello: one line on the console; clanker -Os",
+  "text": "On the nRF52840 three small firmwares are 1.6 to 1.9 times the size of the least C that does the same (built for size), and 2.4 to 2.8 times built for speed. That C has no SDK under it, no checks and no report of where a program stopped; where clanker's bytes go was not taken apart."
+ },
+ {
+  "area": "language",
+  "group": "kernels-esp32p4-own",
+  "row": "sieve",
+  "text": "On the ESP32-P4 clanker leaves the chip at 200 MHz where ESP-IDF runs it at 400, so C on ESP-IDF finishes five of the eight kernels sooner. Counted in cycles clanker is behind in two: sieve by 16% and mandel_f32 by 2%."
+ },
+ {
+  "area": "fpga",
+  "group": "fpga-cyclone4-logic",
+  "row": "median",
+  "text": "As a circuit on the Cyclone IV, a median filter takes 224 logic elements from clanker's synthesis and 201 from Quartus's. And clanker's clock rate is behind the best Verilog flow's on five of fourteen circuits there."
+ },
+ {
+  "area": "cpu",
+  "group": "cpu-unseen-cortex-a76",
+  "row": "imatmul_i32",
+  "text": "On computers, a product of whole-number matrices: gcc's is the fastest on all four processors, by most on the Core 7, and clanker's is level with clang's."
+ },
+ {
+  "area": "gpu",
+  "group": "gpu-bc250",
+  "row": "life",
+  "text": "On the AMD BC-250 two of the ten kernels, life and mandel, are slower than in HIP, AMD's own language for it."
+ }
+]

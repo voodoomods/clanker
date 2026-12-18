@@ -1,0 +1,1015 @@
+{
+ "area": "gpu",
+ "title": "Graphics cards, against CUDA and HIP",
+ "intro": "Ten kernels, each written once in clanker and once in the card maker's own language, run in turns on the same card with the same data. One clanker source runs on all three cards. Clanker's checks are on, and every answer was checked against a third implementation.",
+ "groups": [
+  {
+   "id": "gpu-rtx5060",
+   "title": "NVIDIA RTX 5060 Laptop: ten kernels against CUDA",
+   "metric": "time on the card for one run",
+   "unit": "µs",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "maker",
+     "name": "CUDA",
+     "kind": "cuda"
+    }
+   ],
+   "rows": [
+    {
+     "label": "mandel",
+     "board": "rtx5060",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 1202.7,
+       "shown": "1,202.7",
+       "quote": "| mandel | 1,202.7 | 1,201.3 | 1.00 | 14.5% |",
+       "spread": 0.143
+      },
+      "clanker": {
+       "v": 1201.3,
+       "shown": "1,201.3",
+       "quote": "| mandel | 1,202.7 | 1,201.3 | 1.00 | 14.5% |",
+       "spread": 0.1452
+      }
+     },
+     "source": "bench/gpu/results/rtx5060.md",
+     "run": "bench/gpu/results/rtx5060.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "sha256",
+     "board": "rtx5060",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 1600.2,
+       "shown": "1,600.2",
+       "quote": "| sha256 | 1,600.2 | 1,493.2 | 0.93 | 10.0% |",
+       "spread": 0.0264
+      },
+      "clanker": {
+       "v": 1493.2,
+       "shown": "1,493.2",
+       "quote": "| sha256 | 1,600.2 | 1,493.2 | 0.93 | 10.0% |",
+       "spread": 0.0997
+      }
+     },
+     "source": "bench/gpu/results/rtx5060.md",
+     "run": "bench/gpu/results/rtx5060.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "matmul",
+     "board": "rtx5060",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 2441.4,
+       "shown": "2,441.4",
+       "quote": "| matmul | 2,441.4 | 2,378.9 | 0.97 | 162.2% |",
+       "spread": 0.0568
+      },
+      "clanker": {
+       "v": 2378.9,
+       "shown": "2,378.9",
+       "quote": "| matmul | 2,441.4 | 2,378.9 | 0.97 | 162.2% |",
+       "spread": 1.6224
+      }
+     },
+     "source": "bench/gpu/results/rtx5060.md",
+     "run": "bench/gpu/results/rtx5060.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "saxpy",
+     "board": "rtx5060",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 3091.3,
+       "shown": "3,091.3",
+       "quote": "| saxpy | 3,091.3 | 2,979.6 | 0.96 | 101.0% |",
+       "spread": 1.0096
+      },
+      "clanker": {
+       "v": 2979.6,
+       "shown": "2,979.6",
+       "quote": "| saxpy | 3,091.3 | 2,979.6 | 0.96 | 101.0% |",
+       "spread": 0.0443
+      }
+     },
+     "source": "bench/gpu/results/rtx5060.md",
+     "run": "bench/gpu/results/rtx5060.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "life",
+     "board": "rtx5060",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 3078.0,
+       "shown": "3,078.0",
+       "quote": "| life | 3,078.0 | 3,013.0 | 0.98 | 7.5% |",
+       "spread": 0.0404
+      },
+      "clanker": {
+       "v": 3013.0,
+       "shown": "3,013.0",
+       "quote": "| life | 3,078.0 | 3,013.0 | 0.98 | 7.5% |",
+       "spread": 0.0755
+      }
+     },
+     "source": "bench/gpu/results/rtx5060.md",
+     "run": "bench/gpu/results/rtx5060.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "sum_groups",
+     "board": "rtx5060",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 3695.5,
+       "shown": "3,695.5",
+       "quote": "| sum_groups | 3,695.5 | 3,539.5 | 0.96 | 10.0% |",
+       "spread": 0.0998
+      },
+      "clanker": {
+       "v": 3539.5,
+       "shown": "3,539.5",
+       "quote": "| sum_groups | 3,695.5 | 3,539.5 | 0.96 | 10.0% |",
+       "spread": 0.0941
+      }
+     },
+     "source": "bench/gpu/results/rtx5060.md",
+     "run": "bench/gpu/results/rtx5060.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "blur",
+     "board": "rtx5060",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 3683.5,
+       "shown": "3,683.5",
+       "quote": "| blur | 3,683.5 | 3,700.7 | 1.00 | 8.6% |",
+       "spread": 0.085
+      },
+      "clanker": {
+       "v": 3700.7,
+       "shown": "3,700.7",
+       "quote": "| blur | 3,683.5 | 3,700.7 | 1.00 | 8.6% |",
+       "spread": 0.0856
+      }
+     },
+     "source": "bench/gpu/results/rtx5060.md",
+     "run": "bench/gpu/results/rtx5060.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "nbody",
+     "board": "rtx5060",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 4931.4,
+       "shown": "4,931.4",
+       "quote": "| nbody | 4,931.4 | 3,981.9 | 0.81 | 9.3% |",
+       "spread": 0.0748
+      },
+      "clanker": {
+       "v": 3981.9,
+       "shown": "3,981.9",
+       "quote": "| nbody | 4,931.4 | 3,981.9 | 0.81 | 9.3% |",
+       "spread": 0.0933
+      }
+     },
+     "source": "bench/gpu/results/rtx5060.md",
+     "run": "bench/gpu/results/rtx5060.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "histogram",
+     "board": "rtx5060",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 10529.5,
+       "shown": "10,529.5",
+       "quote": "| histogram | 10,529.5 | 10,506.3 | 1.00 | 6.7% |",
+       "spread": 0.0668
+      },
+      "clanker": {
+       "v": 10506.3,
+       "shown": "10,506.3",
+       "quote": "| histogram | 10,529.5 | 10,506.3 | 1.00 | 6.7% |",
+       "spread": 0.0218
+      }
+     },
+     "source": "bench/gpu/results/rtx5060.md",
+     "run": "bench/gpu/results/rtx5060.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "matmul_group",
+     "board": "rtx5060",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 11698.4,
+       "shown": "11,698.4",
+       "quote": "| matmul_group | 11,698.4 | 11,859.4 | 1.01 | 4.2% |",
+       "spread": 0.0425
+      },
+      "clanker": {
+       "v": 11859.4,
+       "shown": "11,859.4",
+       "quote": "| matmul_group | 11,698.4 | 11,859.4 | 1.01 | 4.2% |",
+       "spread": 0.019
+      }
+     },
+     "source": "bench/gpu/results/rtx5060.md",
+     "run": "bench/gpu/results/rtx5060.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    }
+   ],
+   "caveat": "A laptop's card, whose clocks move: only nbody's rounds lie apart from CUDA's. The rest says \"not behind\", and no more."
+  },
+  {
+   "id": "gpu-gtx1650s",
+   "title": "NVIDIA GTX 1650 SUPER: ten kernels against CUDA",
+   "metric": "time on the card for one run",
+   "unit": "µs",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "maker",
+     "name": "CUDA",
+     "kind": "cuda"
+    }
+   ],
+   "rows": [
+    {
+     "label": "mandel",
+     "board": "gtx1650s",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 2981.9,
+       "shown": "2,981.9",
+       "quote": "| mandel | 2,981.9 | 2,952.8 | 0.99 | 2.5% |",
+       "spread": 0.0224
+      },
+      "clanker": {
+       "v": 2952.8,
+       "shown": "2,952.8",
+       "quote": "| mandel | 2,981.9 | 2,952.8 | 0.99 | 2.5% |",
+       "spread": 0.0249
+      }
+     },
+     "source": "bench/gpu/results/gtx1650s.md",
+     "run": "bench/gpu/results/gtx1650s.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "sha256",
+     "board": "gtx1650s",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 3063.7,
+       "shown": "3,063.7",
+       "quote": "| sha256 | 3,063.7 | 3,059.7 | 1.00 | 1.1% |",
+       "spread": 0.0085
+      },
+      "clanker": {
+       "v": 3059.7,
+       "shown": "3,059.7",
+       "quote": "| sha256 | 3,063.7 | 3,059.7 | 1.00 | 1.1% |",
+       "spread": 0.0112
+      }
+     },
+     "source": "bench/gpu/results/gtx1650s.md",
+     "run": "bench/gpu/results/gtx1650s.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "matmul",
+     "board": "gtx1650s",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 8887.6,
+       "shown": "8,887.6",
+       "quote": "| matmul | 8,887.6 | 9,017.0 | 1.01 | 24.8% |",
+       "spread": 0.2482
+      },
+      "clanker": {
+       "v": 9017.0,
+       "shown": "9,017.0",
+       "quote": "| matmul | 8,887.6 | 9,017.0 | 1.01 | 24.8% |",
+       "spread": 0.2369
+      }
+     },
+     "source": "bench/gpu/results/gtx1650s.md",
+     "run": "bench/gpu/results/gtx1650s.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "saxpy",
+     "board": "gtx1650s",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 4809.2,
+       "shown": "4,809.2",
+       "quote": "| saxpy | 4,809.2 | 4,755.1 | 0.99 | 1.8% |",
+       "spread": 0.018
+      },
+      "clanker": {
+       "v": 4755.1,
+       "shown": "4,755.1",
+       "quote": "| saxpy | 4,809.2 | 4,755.1 | 0.99 | 1.8% |",
+       "spread": 0.0178
+      }
+     },
+     "source": "bench/gpu/results/gtx1650s.md",
+     "run": "bench/gpu/results/gtx1650s.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "life",
+     "board": "gtx1650s",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 9506.9,
+       "shown": "9,506.9",
+       "quote": "| life | 9,506.9 | 9,450.0 | 0.99 | 26.1% |",
+       "spread": 0.2608
+      },
+      "clanker": {
+       "v": 9450.0,
+       "shown": "9,450.0",
+       "quote": "| life | 9,506.9 | 9,450.0 | 0.99 | 26.1% |",
+       "spread": 0.2591
+      }
+     },
+     "source": "bench/gpu/results/gtx1650s.md",
+     "run": "bench/gpu/results/gtx1650s.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "sum_groups",
+     "board": "gtx1650s",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 7346.7,
+       "shown": "7,346.7",
+       "quote": "| sum_groups | 7,346.7 | 7,395.3 | 1.01 | 0.1% |",
+       "spread": 0.0015
+      },
+      "clanker": {
+       "v": 7395.3,
+       "shown": "7,395.3",
+       "quote": "| sum_groups | 7,346.7 | 7,395.3 | 1.01 | 0.1% |",
+       "spread": 0.0003
+      }
+     },
+     "source": "bench/gpu/results/gtx1650s.md",
+     "run": "bench/gpu/results/gtx1650s.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "blur",
+     "board": "gtx1650s",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 12702.8,
+       "shown": "12,702.8",
+       "quote": "| blur | 12,702.8 | 12,671.5 | 1.00 | 24.7% |",
+       "spread": 0.2468
+      },
+      "clanker": {
+       "v": 12671.5,
+       "shown": "12,671.5",
+       "quote": "| blur | 12,702.8 | 12,671.5 | 1.00 | 24.7% |",
+       "spread": 0.247
+      }
+     },
+     "source": "bench/gpu/results/gtx1650s.md",
+     "run": "bench/gpu/results/gtx1650s.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "nbody",
+     "board": "gtx1650s",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 11750.8,
+       "shown": "11,750.8",
+       "quote": "| nbody | 11,750.8 | 11,991.7 | 1.02 | 17.7% |",
+       "spread": 0.1769
+      },
+      "clanker": {
+       "v": 11991.7,
+       "shown": "11,991.7",
+       "quote": "| nbody | 11,750.8 | 11,991.7 | 1.02 | 17.7% |",
+       "spread": 0.1641
+      }
+     },
+     "source": "bench/gpu/results/gtx1650s.md",
+     "run": "bench/gpu/results/gtx1650s.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "histogram",
+     "board": "gtx1650s",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 19125.8,
+       "shown": "19,125.8",
+       "quote": "| histogram | 19,125.8 | 19,105.2 | 1.00 | 0.6% |",
+       "spread": 0.0062
+      },
+      "clanker": {
+       "v": 19105.2,
+       "shown": "19,105.2",
+       "quote": "| histogram | 19,125.8 | 19,105.2 | 1.00 | 0.6% |",
+       "spread": 0.0061
+      }
+     },
+     "source": "bench/gpu/results/gtx1650s.md",
+     "run": "bench/gpu/results/gtx1650s.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "matmul_group",
+     "board": "gtx1650s",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 29090.4,
+       "shown": "29,090.4",
+       "quote": "| matmul_group | 29,090.4 | 29,554.2 | 1.02 | 2.2% |",
+       "spread": 0.0116
+      },
+      "clanker": {
+       "v": 29554.2,
+       "shown": "29,554.2",
+       "quote": "| matmul_group | 29,090.4 | 29,554.2 | 1.02 | 2.2% |",
+       "spread": 0.0218
+      }
+     },
+     "source": "bench/gpu/results/gtx1650s.md",
+     "run": "bench/gpu/results/gtx1650s.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    }
+   ],
+   "caveat": "Four kernels' rounds fall at two levels 18 to 26% apart, for both sides together. Why was not measured."
+  },
+  {
+   "id": "gpu-bc250",
+   "title": "AMD BC-250: ten kernels against HIP",
+   "metric": "time on the card for one run",
+   "unit": "µs",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "maker",
+     "name": "HIP",
+     "kind": "hip"
+    }
+   ],
+   "rows": [
+    {
+     "label": "mandel",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 2337.5,
+       "shown": "2,337.5",
+       "quote": "| mandel | 2,337.5 | 2,444.0 | 1.05 | 0.2% |",
+       "spread": 0.002
+      },
+      "clanker": {
+       "v": 2444.0,
+       "shown": "2,444.0",
+       "quote": "| mandel | 2,337.5 | 2,444.0 | 1.05 | 0.2% |",
+       "spread": 0.0013
+      }
+     },
+     "source": "bench/gpu/results/bc250.md",
+     "run": "bench/gpu/results/bc250.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "sha256",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 1940.1,
+       "shown": "1,940.1",
+       "quote": "| sha256 | 1,940.1 | 1,938.3 | 1.00 | 0.1% |",
+       "spread": 0.0012
+      },
+      "clanker": {
+       "v": 1938.3,
+       "shown": "1,938.3",
+       "quote": "| sha256 | 1,940.1 | 1,938.3 | 1.00 | 0.1% |",
+       "spread": 0.0013
+      }
+     },
+     "source": "bench/gpu/results/bc250.md",
+     "run": "bench/gpu/results/bc250.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "matmul",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 8721.9,
+       "shown": "8,721.9",
+       "quote": "| matmul | 8,721.9 | 8,866.3 | 1.02 | 1.4% |",
+       "spread": 0.0139
+      },
+      "clanker": {
+       "v": 8866.3,
+       "shown": "8,866.3",
+       "quote": "| matmul | 8,721.9 | 8,866.3 | 1.02 | 1.4% |",
+       "spread": 0.0112
+      }
+     },
+     "source": "bench/gpu/results/bc250.md",
+     "run": "bench/gpu/results/bc250.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "saxpy",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 2043.4,
+       "shown": "2,043.4",
+       "quote": "| saxpy | 2,043.4 | 2,052.2 | 1.00 | 0.2% |",
+       "spread": 0.0019
+      },
+      "clanker": {
+       "v": 2052.2,
+       "shown": "2,052.2",
+       "quote": "| saxpy | 2,043.4 | 2,052.2 | 1.00 | 0.2% |",
+       "spread": 0.0024
+      }
+     },
+     "source": "bench/gpu/results/bc250.md",
+     "run": "bench/gpu/results/bc250.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "life",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 4665.5,
+       "shown": "4,665.5",
+       "quote": "| life | 4,665.5 | 4,945.1 | 1.06 | 0.2% |",
+       "spread": 0.0023
+      },
+      "clanker": {
+       "v": 4945.1,
+       "shown": "4,945.1",
+       "quote": "| life | 4,665.5 | 4,945.1 | 1.06 | 0.2% |",
+       "spread": 0.0017
+      }
+     },
+     "source": "bench/gpu/results/bc250.md",
+     "run": "bench/gpu/results/bc250.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "sum_groups",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 8483.4,
+       "shown": "8,483.4",
+       "quote": "| sum_groups | 8,483.4 | 8,385.8 | 0.99 | 0.8% |",
+       "spread": 0.008
+      },
+      "clanker": {
+       "v": 8385.8,
+       "shown": "8,385.8",
+       "quote": "| sum_groups | 8,483.4 | 8,385.8 | 0.99 | 0.8% |",
+       "spread": 0.0061
+      }
+     },
+     "source": "bench/gpu/results/bc250.md",
+     "run": "bench/gpu/results/bc250.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "blur",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 4814.0,
+       "shown": "4,814.0",
+       "quote": "| blur | 4,814.0 | 4,573.9 | 0.95 | 0.1% |",
+       "spread": 0.0006
+      },
+      "clanker": {
+       "v": 4573.9,
+       "shown": "4,573.9",
+       "quote": "| blur | 4,814.0 | 4,573.9 | 0.95 | 0.1% |",
+       "spread": 0.0004
+      }
+     },
+     "source": "bench/gpu/results/bc250.md",
+     "run": "bench/gpu/results/bc250.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "nbody",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 7182.3,
+       "shown": "7,182.3",
+       "quote": "| nbody | 7,182.3 | 7,129.9 | 0.99 | 2.7% |",
+       "spread": 0.027
+      },
+      "clanker": {
+       "v": 7129.9,
+       "shown": "7,129.9",
+       "quote": "| nbody | 7,182.3 | 7,129.9 | 0.99 | 2.7% |",
+       "spread": 0.0269
+      }
+     },
+     "source": "bench/gpu/results/bc250.md",
+     "run": "bench/gpu/results/bc250.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "histogram",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 9491.8,
+       "shown": "9,491.8",
+       "quote": "| histogram | 9,491.8 | 9,492.4 | 1.00 | 0.0% |",
+       "spread": 0.0004
+      },
+      "clanker": {
+       "v": 9492.4,
+       "shown": "9,492.4",
+       "quote": "| histogram | 9,491.8 | 9,492.4 | 1.00 | 0.0% |",
+       "spread": 0.0004
+      }
+     },
+     "source": "bench/gpu/results/bc250.md",
+     "run": "bench/gpu/results/bc250.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "matmul_group",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 21405.0,
+       "shown": "21,405.0",
+       "quote": "| matmul_group | 21,405.0 | 21,430.4 | 1.00 | 0.1% |",
+       "spread": 0.0008
+      },
+      "clanker": {
+       "v": 21430.4,
+       "shown": "21,430.4",
+       "quote": "| matmul_group | 21,405.0 | 21,430.4 | 1.00 | 0.1% |",
+       "spread": 0.0008
+      }
+     },
+     "source": "bench/gpu/results/bc250.md",
+     "run": "bench/gpu/results/bc250.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    }
+   ],
+   "caveat": ""
+  },
+  {
+   "id": "gpu-bc250-small",
+   "title": "AMD BC-250, small sizes: ten kernels against HIP",
+   "metric": "time on the card for one run",
+   "unit": "µs",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "maker",
+     "name": "HIP",
+     "kind": "hip"
+    }
+   ],
+   "rows": [
+    {
+     "label": "mandel",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 6.0,
+       "shown": "6.0",
+       "quote": "| mandel | 6.0 | 6.3 | 1.05 | 4.5% |",
+       "spread": 0.0268
+      },
+      "clanker": {
+       "v": 6.3,
+       "shown": "6.3",
+       "quote": "| mandel | 6.0 | 6.3 | 1.05 | 4.5% |",
+       "spread": 0.0447
+      }
+     },
+     "source": "bench/gpu/results/bc250-small.md",
+     "run": "bench/gpu/results/bc250-small.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "sha256",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 8.9,
+       "shown": "8.9",
+       "quote": "| sha256 | 8.9 | 8.9 | 1.00 | 111.2% |",
+       "spread": 0.509
+      },
+      "clanker": {
+       "v": 8.9,
+       "shown": "8.9",
+       "quote": "| sha256 | 8.9 | 8.9 | 1.00 | 111.2% |",
+       "spread": 1.112
+      }
+     },
+     "source": "bench/gpu/results/bc250-small.md",
+     "run": "bench/gpu/results/bc250-small.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "matmul",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 22.2,
+       "shown": "22.2",
+       "quote": "| matmul | 22.2 | 22.7 | 1.02 | 3.2% |",
+       "spread": 0.0324
+      },
+      "clanker": {
+       "v": 22.7,
+       "shown": "22.7",
+       "quote": "| matmul | 22.2 | 22.7 | 1.02 | 3.2% |",
+       "spread": 0.0283
+      }
+     },
+     "source": "bench/gpu/results/bc250-small.md",
+     "run": "bench/gpu/results/bc250-small.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "saxpy",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 3.0,
+       "shown": "3.0",
+       "quote": "| saxpy | 3.0 | 3.3 | 1.09 | 13.2% |",
+       "spread": 0.0135
+      },
+      "clanker": {
+       "v": 3.3,
+       "shown": "3.3",
+       "quote": "| saxpy | 3.0 | 3.3 | 1.09 | 13.2% |",
+       "spread": 0.1323
+      }
+     },
+     "source": "bench/gpu/results/bc250-small.md",
+     "run": "bench/gpu/results/bc250-small.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "life",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 3.0,
+       "shown": "3.0",
+       "quote": "| life | 3.0 | 3.3 | 1.08 | 6.1% |",
+       "spread": 0.0529
+      },
+      "clanker": {
+       "v": 3.3,
+       "shown": "3.3",
+       "quote": "| life | 3.0 | 3.3 | 1.08 | 6.1% |",
+       "spread": 0.0611
+      }
+     },
+     "source": "bench/gpu/results/bc250-small.md",
+     "run": "bench/gpu/results/bc250-small.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "sum_groups",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 3.9,
+       "shown": "3.9",
+       "quote": "| sum_groups | 3.9 | 4.1 | 1.04 | 5.9% |",
+       "spread": 0.0512
+      },
+      "clanker": {
+       "v": 4.1,
+       "shown": "4.1",
+       "quote": "| sum_groups | 3.9 | 4.1 | 1.04 | 5.9% |",
+       "spread": 0.059
+      }
+     },
+     "source": "bench/gpu/results/bc250-small.md",
+     "run": "bench/gpu/results/bc250-small.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "blur",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 3.2,
+       "shown": "3.2",
+       "quote": "| blur | 3.2 | 3.5 | 1.09 | 8.1% |",
+       "spread": 0.0499
+      },
+      "clanker": {
+       "v": 3.5,
+       "shown": "3.5",
+       "quote": "| blur | 3.2 | 3.5 | 1.09 | 8.1% |",
+       "spread": 0.0806
+      }
+     },
+     "source": "bench/gpu/results/bc250-small.md",
+     "run": "bench/gpu/results/bc250-small.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "nbody",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 24.5,
+       "shown": "24.5",
+       "quote": "| nbody | 24.5 | 25.0 | 1.02 | 2.2% |",
+       "spread": 0.0082
+      },
+      "clanker": {
+       "v": 25.0,
+       "shown": "25.0",
+       "quote": "| nbody | 24.5 | 25.0 | 1.02 | 2.2% |",
+       "spread": 0.0224
+      }
+     },
+     "source": "bench/gpu/results/bc250-small.md",
+     "run": "bench/gpu/results/bc250-small.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "histogram",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 2.9,
+       "shown": "2.9",
+       "quote": "| histogram | 2.9 | 3.2 | 1.08 | 10.1% |",
+       "spread": 0.0687
+      },
+      "clanker": {
+       "v": 3.2,
+       "shown": "3.2",
+       "quote": "| histogram | 2.9 | 3.2 | 1.08 | 10.1% |",
+       "spread": 0.1014
+      }
+     },
+     "source": "bench/gpu/results/bc250-small.md",
+     "run": "bench/gpu/results/bc250-small.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    },
+    {
+     "label": "matmul_group",
+     "board": "bc250",
+     "opt": "speed",
+     "values": {
+      "maker": {
+       "v": 4.5,
+       "shown": "4.5",
+       "quote": "| matmul_group | 4.5 | 5.0 | 1.12 | 9.7% |",
+       "spread": 0.0974
+      },
+      "clanker": {
+       "v": 5.0,
+       "shown": "5.0",
+       "quote": "| matmul_group | 4.5 | 5.0 | 1.12 | 9.7% |",
+       "spread": 0.0556
+      }
+     },
+     "source": "bench/gpu/results/bc250-small.md",
+     "run": "bench/gpu/results/bc250-small.json",
+     "as_of": "2026-12-17",
+     "note": ""
+    }
+   ],
+   "caveat": "The same kernels at the race's small sizes, 3 to 25 microseconds a run: here the checks at a kernel's start show. Without them clanker is within 2% of HIP in the nine kernels that can be read. sha256 can't be: its rounds scatter by as much as its time."
+  }
+ ]
+}

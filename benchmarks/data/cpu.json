@@ -1,0 +1,3007 @@
+{
+ "area": "cpu",
+ "title": "Processors, against C",
+ "intro": "Twenty-four small kernels, each written once in clanker and once in plain C, linked into one program and timed in turns on one core of four computers. C is built by clang and by gcc at -O3 for the processor; the better of the two is the one to beat. Clanker's checks are on.",
+ "groups": [
+  {
+   "id": "cpu-kernels-raptorlake",
+   "title": "Intel Core 7 240H: twelve kernels",
+   "metric": "time for one run, on one core",
+   "unit": "ms",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "gcc",
+     "name": "C, gcc",
+     "kind": "gcc"
+    },
+    {
+     "key": "clang",
+     "name": "C, clang 18",
+     "kind": "clang"
+    }
+   ],
+   "rows": [
+    {
+     "label": "crc32",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.803,
+       "shown": "1.803",
+       "quote": "| crc32 | 1.803 | 1.310 | 0.442 | 0.34 | 25.0% |",
+       "spread": 0.1295
+      },
+      "gcc": {
+       "v": 1.31,
+       "shown": "1.310",
+       "quote": "| crc32 | 1.803 | 1.310 | 0.442 | 0.34 | 25.0% |",
+       "spread": 0.1461
+      },
+      "clanker": {
+       "v": 0.442,
+       "shown": "0.442",
+       "quote": "| crc32 | 1.803 | 1.310 | 0.442 | 0.34 | 25.0% |",
+       "spread": 0.2503
+      }
+     },
+     "source": "bench/cpu/results/raptorlake.md",
+     "run": "bench/cpu/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "heapsort",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 4.268,
+       "shown": "4.268",
+       "quote": "| heapsort | 4.268 | 3.954 | 4.029 | 1.02 | 22.7% |",
+       "spread": 0.1232
+      },
+      "gcc": {
+       "v": 3.954,
+       "shown": "3.954",
+       "quote": "| heapsort | 4.268 | 3.954 | 4.029 | 1.02 | 22.7% |",
+       "spread": 0.2157
+      },
+      "clanker": {
+       "v": 4.029,
+       "shown": "4.029",
+       "quote": "| heapsort | 4.268 | 3.954 | 4.029 | 1.02 | 22.7% |",
+       "spread": 0.2267
+      }
+     },
+     "source": "bench/cpu/results/raptorlake.md",
+     "run": "bench/cpu/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "mandel_f32",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 6.584,
+       "shown": "6.584",
+       "quote": "| mandel_f32 | 6.584 | 6.709 | 6.627 | 1.01 | 12.6% |",
+       "spread": 0.1258
+      },
+      "gcc": {
+       "v": 6.709,
+       "shown": "6.709",
+       "quote": "| mandel_f32 | 6.584 | 6.709 | 6.627 | 1.01 | 12.6% |",
+       "spread": 0.1047
+      },
+      "clanker": {
+       "v": 6.627,
+       "shown": "6.627",
+       "quote": "| mandel_f32 | 6.584 | 6.709 | 6.627 | 1.01 | 12.6% |",
+       "spread": 0.059
+      }
+     },
+     "source": "bench/cpu/results/raptorlake.md",
+     "run": "bench/cpu/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "matmul_f32",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.981,
+       "shown": "1.981",
+       "quote": "| matmul_f32 | 1.981 | 0.202 | 0.145 | 0.72 | 40.1% |",
+       "spread": 0.1141
+      },
+      "gcc": {
+       "v": 0.202,
+       "shown": "0.202",
+       "quote": "| matmul_f32 | 1.981 | 0.202 | 0.145 | 0.72 | 40.1% |",
+       "spread": 0.3301
+      },
+      "clanker": {
+       "v": 0.145,
+       "shown": "0.145",
+       "quote": "| matmul_f32 | 1.981 | 0.202 | 0.145 | 0.72 | 40.1% |",
+       "spread": 0.4011
+      }
+     },
+     "source": "bench/cpu/results/raptorlake.md",
+     "run": "bench/cpu/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "particles",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.862,
+       "shown": "0.862",
+       "quote": "| particles | 0.862 | 0.841 | 0.873 | 1.04 | 21.3% |",
+       "spread": 0.1533
+      },
+      "gcc": {
+       "v": 0.841,
+       "shown": "0.841",
+       "quote": "| particles | 0.862 | 0.841 | 0.873 | 1.04 | 21.3% |",
+       "spread": 0.1914
+      },
+      "clanker": {
+       "v": 0.873,
+       "shown": "0.873",
+       "quote": "| particles | 0.862 | 0.841 | 0.873 | 1.04 | 21.3% |",
+       "spread": 0.2134
+      }
+     },
+     "source": "bench/cpu/results/raptorlake.md",
+     "run": "bench/cpu/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "fir_i16",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.299,
+       "shown": "1.299",
+       "quote": "| fir_i16 | 1.299 | 1.624 | 1.295 | 1.00 | 51.9% |",
+       "spread": 0.1478
+      },
+      "gcc": {
+       "v": 1.624,
+       "shown": "1.624",
+       "quote": "| fir_i16 | 1.299 | 1.624 | 1.295 | 1.00 | 51.9% |",
+       "spread": 0.5194
+      },
+      "clanker": {
+       "v": 1.295,
+       "shown": "1.295",
+       "quote": "| fir_i16 | 1.299 | 1.624 | 1.295 | 1.00 | 51.9% |",
+       "spread": 0.2236
+      }
+     },
+     "source": "bench/cpu/results/raptorlake.md",
+     "run": "bench/cpu/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "xtea",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.003,
+       "shown": "1.003",
+       "quote": "| xtea | 1.003 | 1.088 | 0.999 | 1.00 | 15.6% |",
+       "spread": 0.156
+      },
+      "gcc": {
+       "v": 1.088,
+       "shown": "1.088",
+       "quote": "| xtea | 1.003 | 1.088 | 0.999 | 1.00 | 15.6% |",
+       "spread": 0.0961
+      },
+      "clanker": {
+       "v": 0.999,
+       "shown": "0.999",
+       "quote": "| xtea | 1.003 | 1.088 | 0.999 | 1.00 | 15.6% |",
+       "spread": 0.0808
+      }
+     },
+     "source": "bench/cpu/results/raptorlake.md",
+     "run": "bench/cpu/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "sieve",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.756,
+       "shown": "2.756",
+       "quote": "| sieve | 2.756 | 2.809 | 2.800 | 1.02 | 11.1% |",
+       "spread": 0.1106
+      },
+      "gcc": {
+       "v": 2.809,
+       "shown": "2.809",
+       "quote": "| sieve | 2.756 | 2.809 | 2.800 | 1.02 | 11.1% |",
+       "spread": 0.0932
+      },
+      "clanker": {
+       "v": 2.8,
+       "shown": "2.800",
+       "quote": "| sieve | 2.756 | 2.809 | 2.800 | 1.02 | 11.1% |",
+       "spread": 0.0925
+      }
+     },
+     "source": "bench/cpu/results/raptorlake.md",
+     "run": "bench/cpu/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "saxpy",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.115,
+       "shown": "1.115",
+       "quote": "| saxpy | 1.115 | 1.030 | 1.127 | 1.09 | 12.7% |",
+       "spread": 0.1172
+      },
+      "gcc": {
+       "v": 1.03,
+       "shown": "1.030",
+       "quote": "| saxpy | 1.115 | 1.030 | 1.127 | 1.09 | 12.7% |",
+       "spread": 0.1266
+      },
+      "clanker": {
+       "v": 1.127,
+       "shown": "1.127",
+       "quote": "| saxpy | 1.115 | 1.030 | 1.127 | 1.09 | 12.7% |",
+       "spread": 0.0804
+      }
+     },
+     "source": "bench/cpu/results/raptorlake.md",
+     "run": "bench/cpu/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "hist",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.924,
+       "shown": "0.924",
+       "quote": "| hist | 0.924 | 0.913 | 0.927 | 1.02 | 33.1% |",
+       "spread": 0.2524
+      },
+      "gcc": {
+       "v": 0.913,
+       "shown": "0.913",
+       "quote": "| hist | 0.924 | 0.913 | 0.927 | 1.02 | 33.1% |",
+       "spread": 0.1783
+      },
+      "clanker": {
+       "v": 0.927,
+       "shown": "0.927",
+       "quote": "| hist | 0.924 | 0.913 | 0.927 | 1.02 | 33.1% |",
+       "spread": 0.3309
+      }
+     },
+     "source": "bench/cpu/results/raptorlake.md",
+     "run": "bench/cpu/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "nbody_f64",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.1,
+       "shown": "1.100",
+       "quote": "| nbody_f64 | 1.100 | 0.427 | 0.448 | 1.05 | 31.9% |",
+       "spread": 0.1613
+      },
+      "gcc": {
+       "v": 0.427,
+       "shown": "0.427",
+       "quote": "| nbody_f64 | 1.100 | 0.427 | 0.448 | 1.05 | 31.9% |",
+       "spread": 0.3187
+      },
+      "clanker": {
+       "v": 0.448,
+       "shown": "0.448",
+       "quote": "| nbody_f64 | 1.100 | 0.427 | 0.448 | 1.05 | 31.9% |",
+       "spread": 0.1815
+      }
+     },
+     "source": "bench/cpu/results/raptorlake.md",
+     "run": "bench/cpu/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "mix64",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.841,
+       "shown": "0.841",
+       "quote": "| mix64 | 0.841 | 0.887 | 0.833 | 0.99 | 25.5% |",
+       "spread": 0.1523
+      },
+      "gcc": {
+       "v": 0.887,
+       "shown": "0.887",
+       "quote": "| mix64 | 0.841 | 0.887 | 0.833 | 0.99 | 25.5% |",
+       "spread": 0.2553
+      },
+      "clanker": {
+       "v": 0.833,
+       "shown": "0.833",
+       "quote": "| mix64 | 0.841 | 0.887 | 0.833 | 0.99 | 25.5% |",
+       "spread": 0.2122
+      }
+     },
+     "source": "bench/cpu/results/raptorlake.md",
+     "run": "bench/cpu/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "This laptop was in use and the race ran in WSL, so its rounds lie up to 57% apart. Most rows here can't tell the two sides apart, and say level. The compiler was improved while these twelve were at hand. crc32's lead is one transformation: the loop over bits becomes a table, which clang and gcc do not do."
+  },
+  {
+   "id": "cpu-kernels-znver2",
+   "title": "AMD BC-250 (Zen 2): twelve kernels",
+   "metric": "time for one run, on one core",
+   "unit": "ms",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "gcc",
+     "name": "C, gcc",
+     "kind": "gcc"
+    },
+    {
+     "key": "clang",
+     "name": "C, clang 18",
+     "kind": "clang"
+    }
+   ],
+   "rows": [
+    {
+     "label": "crc32",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.916,
+       "shown": "1.916",
+       "quote": "| crc32 | 1.916 | 1.824 | 0.610 | 0.33 | 3.0% |",
+       "spread": 0.0042
+      },
+      "gcc": {
+       "v": 1.824,
+       "shown": "1.824",
+       "quote": "| crc32 | 1.916 | 1.824 | 0.610 | 0.33 | 3.0% |",
+       "spread": 0.0302
+      },
+      "clanker": {
+       "v": 0.61,
+       "shown": "0.610",
+       "quote": "| crc32 | 1.916 | 1.824 | 0.610 | 0.33 | 3.0% |",
+       "spread": 0.0159
+      }
+     },
+     "source": "bench/cpu/results/znver2.md",
+     "run": "bench/cpu/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "heapsort",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 6.054,
+       "shown": "6.054",
+       "quote": "| heapsort | 6.054 | 5.810 | 5.519 | 0.95 | 2.3% |",
+       "spread": 0.0064
+      },
+      "gcc": {
+       "v": 5.81,
+       "shown": "5.810",
+       "quote": "| heapsort | 6.054 | 5.810 | 5.519 | 0.95 | 2.3% |",
+       "spread": 0.0227
+      },
+      "clanker": {
+       "v": 5.519,
+       "shown": "5.519",
+       "quote": "| heapsort | 6.054 | 5.810 | 5.519 | 0.95 | 2.3% |",
+       "spread": 0.0126
+      }
+     },
+     "source": "bench/cpu/results/znver2.md",
+     "run": "bench/cpu/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "mandel_f32",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 13.492,
+       "shown": "13.492",
+       "quote": "| mandel_f32 | 13.492 | 13.227 | 13.499 | 1.02 | 0.4% |",
+       "spread": 0.0041
+      },
+      "gcc": {
+       "v": 13.227,
+       "shown": "13.227",
+       "quote": "| mandel_f32 | 13.492 | 13.227 | 13.499 | 1.02 | 0.4% |",
+       "spread": 0.0022
+      },
+      "clanker": {
+       "v": 13.499,
+       "shown": "13.499",
+       "quote": "| mandel_f32 | 13.492 | 13.227 | 13.499 | 1.02 | 0.4% |",
+       "spread": 0.0033
+      }
+     },
+     "source": "bench/cpu/results/znver2.md",
+     "run": "bench/cpu/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "matmul_f32",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 5.093,
+       "shown": "5.093",
+       "quote": "| matmul_f32 | 5.093 | 0.399 | 0.246 | 0.62 | 2.4% |",
+       "spread": 0.0026
+      },
+      "gcc": {
+       "v": 0.399,
+       "shown": "0.399",
+       "quote": "| matmul_f32 | 5.093 | 0.399 | 0.246 | 0.62 | 2.4% |",
+       "spread": 0.0132
+      },
+      "clanker": {
+       "v": 0.246,
+       "shown": "0.246",
+       "quote": "| matmul_f32 | 5.093 | 0.399 | 0.246 | 0.62 | 2.4% |",
+       "spread": 0.0242
+      }
+     },
+     "source": "bench/cpu/results/znver2.md",
+     "run": "bench/cpu/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "particles",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.576,
+       "shown": "1.576",
+       "quote": "| particles | 1.576 | 2.026 | 1.581 | 1.00 | 6.3% |",
+       "spread": 0.0549
+      },
+      "gcc": {
+       "v": 2.026,
+       "shown": "2.026",
+       "quote": "| particles | 1.576 | 2.026 | 1.581 | 1.00 | 6.3% |",
+       "spread": 0.0626
+      },
+      "clanker": {
+       "v": 1.581,
+       "shown": "1.581",
+       "quote": "| particles | 1.576 | 2.026 | 1.581 | 1.00 | 6.3% |",
+       "spread": 0.0046
+      }
+     },
+     "source": "bench/cpu/results/znver2.md",
+     "run": "bench/cpu/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "fir_i16",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.991,
+       "shown": "2.991",
+       "quote": "| fir_i16 | 2.991 | 2.879 | 3.106 | 1.08 | 1.1% |",
+       "spread": 0.0069
+      },
+      "gcc": {
+       "v": 2.879,
+       "shown": "2.879",
+       "quote": "| fir_i16 | 2.991 | 2.879 | 3.106 | 1.08 | 1.1% |",
+       "spread": 0.0112
+      },
+      "clanker": {
+       "v": 3.106,
+       "shown": "3.106",
+       "quote": "| fir_i16 | 2.991 | 2.879 | 3.106 | 1.08 | 1.1% |",
+       "spread": 0.0057
+      }
+     },
+     "source": "bench/cpu/results/znver2.md",
+     "run": "bench/cpu/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "xtea",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.461,
+       "shown": "1.461",
+       "quote": "| xtea | 1.461 | 1.468 | 1.526 | 1.04 | 1.3% |",
+       "spread": 0.0086
+      },
+      "gcc": {
+       "v": 1.468,
+       "shown": "1.468",
+       "quote": "| xtea | 1.461 | 1.468 | 1.526 | 1.04 | 1.3% |",
+       "spread": 0.0042
+      },
+      "clanker": {
+       "v": 1.526,
+       "shown": "1.526",
+       "quote": "| xtea | 1.461 | 1.468 | 1.526 | 1.04 | 1.3% |",
+       "spread": 0.0131
+      }
+     },
+     "source": "bench/cpu/results/znver2.md",
+     "run": "bench/cpu/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "sieve",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.238,
+       "shown": "2.238",
+       "quote": "| sieve | 2.238 | 2.410 | 2.270 | 1.01 | 2.5% |",
+       "spread": 0.025
+      },
+      "gcc": {
+       "v": 2.41,
+       "shown": "2.410",
+       "quote": "| sieve | 2.238 | 2.410 | 2.270 | 1.01 | 2.5% |",
+       "spread": 0.0223
+      },
+      "clanker": {
+       "v": 2.27,
+       "shown": "2.270",
+       "quote": "| sieve | 2.238 | 2.410 | 2.270 | 1.01 | 2.5% |",
+       "spread": 0.0171
+      }
+     },
+     "source": "bench/cpu/results/znver2.md",
+     "run": "bench/cpu/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "saxpy",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.579,
+       "shown": "1.579",
+       "quote": "| saxpy | 1.579 | 1.697 | 1.579 | 1.00 | 1.6% |",
+       "spread": 0.0069
+      },
+      "gcc": {
+       "v": 1.697,
+       "shown": "1.697",
+       "quote": "| saxpy | 1.579 | 1.697 | 1.579 | 1.00 | 1.6% |",
+       "spread": 0.0162
+      },
+      "clanker": {
+       "v": 1.579,
+       "shown": "1.579",
+       "quote": "| saxpy | 1.579 | 1.697 | 1.579 | 1.00 | 1.6% |",
+       "spread": 0.0051
+      }
+     },
+     "source": "bench/cpu/results/znver2.md",
+     "run": "bench/cpu/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "hist",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.746,
+       "shown": "1.746",
+       "quote": "| hist | 1.746 | 1.745 | 1.746 | 1.00 | 1.5% |",
+       "spread": 0.0149
+      },
+      "gcc": {
+       "v": 1.745,
+       "shown": "1.745",
+       "quote": "| hist | 1.746 | 1.745 | 1.746 | 1.00 | 1.5% |",
+       "spread": 0.0058
+      },
+      "clanker": {
+       "v": 1.746,
+       "shown": "1.746",
+       "quote": "| hist | 1.746 | 1.745 | 1.746 | 1.00 | 1.5% |",
+       "spread": 0.0067
+      }
+     },
+     "source": "bench/cpu/results/znver2.md",
+     "run": "bench/cpu/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "nbody_f64",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 3.317,
+       "shown": "3.317",
+       "quote": "| nbody_f64 | 3.317 | 0.830 | 0.830 | 1.00 | 1.3% |",
+       "spread": 0.0124
+      },
+      "gcc": {
+       "v": 0.83,
+       "shown": "0.830",
+       "quote": "| nbody_f64 | 3.317 | 0.830 | 0.830 | 1.00 | 1.3% |",
+       "spread": 0.0103
+      },
+      "clanker": {
+       "v": 0.83,
+       "shown": "0.830",
+       "quote": "| nbody_f64 | 3.317 | 0.830 | 0.830 | 1.00 | 1.3% |",
+       "spread": 0.0131
+      }
+     },
+     "source": "bench/cpu/results/znver2.md",
+     "run": "bench/cpu/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "mix64",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.834,
+       "shown": "1.834",
+       "quote": "| mix64 | 1.834 | 2.030 | 1.776 | 0.97 | 2.7% |",
+       "spread": 0.0266
+      },
+      "gcc": {
+       "v": 2.03,
+       "shown": "2.030",
+       "quote": "| mix64 | 1.834 | 2.030 | 1.776 | 0.97 | 2.7% |",
+       "spread": 0.0101
+      },
+      "clanker": {
+       "v": 1.776,
+       "shown": "1.776",
+       "quote": "| mix64 | 1.834 | 2.030 | 1.776 | 0.97 | 2.7% |",
+       "spread": 0.0224
+      }
+     },
+     "source": "bench/cpu/results/znver2.md",
+     "run": "bench/cpu/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "The compiler was improved while these twelve were at hand. crc32's lead is one transformation: the loop over bits becomes a table, which clang and gcc do not do."
+  },
+  {
+   "id": "cpu-kernels-ivybridge",
+   "title": "Intel Core i7-3770: twelve kernels",
+   "metric": "time for one run, on one core",
+   "unit": "ms",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "gcc",
+     "name": "C, gcc",
+     "kind": "gcc"
+    },
+    {
+     "key": "clang",
+     "name": "C, clang 18",
+     "kind": "clang"
+    }
+   ],
+   "rows": [
+    {
+     "label": "crc32",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.275,
+       "shown": "2.275",
+       "quote": "| crc32 | 2.275 | 1.714 | 0.574 | 0.33 | 7.7% |",
+       "spread": 0.0774
+      },
+      "gcc": {
+       "v": 1.714,
+       "shown": "1.714",
+       "quote": "| crc32 | 2.275 | 1.714 | 0.574 | 0.33 | 7.7% |",
+       "spread": 0.056
+      },
+      "clanker": {
+       "v": 0.574,
+       "shown": "0.574",
+       "quote": "| crc32 | 2.275 | 1.714 | 0.574 | 0.33 | 7.7% |",
+       "spread": 0.0591
+      }
+     },
+     "source": "bench/cpu/results/ivybridge.md",
+     "run": "bench/cpu/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "heapsort",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 5.46,
+       "shown": "5.460",
+       "quote": "| heapsort | 5.460 | 5.171 | 5.116 | 0.99 | 1.5% |",
+       "spread": 0.0068
+      },
+      "gcc": {
+       "v": 5.171,
+       "shown": "5.171",
+       "quote": "| heapsort | 5.460 | 5.171 | 5.116 | 0.99 | 1.5% |",
+       "spread": 0.0145
+      },
+      "clanker": {
+       "v": 5.116,
+       "shown": "5.116",
+       "quote": "| heapsort | 5.460 | 5.171 | 5.116 | 0.99 | 1.5% |",
+       "spread": 0.0121
+      }
+     },
+     "source": "bench/cpu/results/ivybridge.md",
+     "run": "bench/cpu/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "mandel_f32",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 11.463,
+       "shown": "11.463",
+       "quote": "| mandel_f32 | 11.463 | 11.465 | 11.484 | 1.00 | 4.2% |",
+       "spread": 0.0418
+      },
+      "gcc": {
+       "v": 11.465,
+       "shown": "11.465",
+       "quote": "| mandel_f32 | 11.463 | 11.465 | 11.484 | 1.00 | 4.2% |",
+       "spread": 0.0042
+      },
+      "clanker": {
+       "v": 11.484,
+       "shown": "11.484",
+       "quote": "| mandel_f32 | 11.463 | 11.465 | 11.484 | 1.00 | 4.2% |",
+       "spread": 0.0104
+      }
+     },
+     "source": "bench/cpu/results/ivybridge.md",
+     "run": "bench/cpu/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "matmul_f32",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.849,
+       "shown": "2.849",
+       "quote": "| matmul_f32 | 2.849 | 0.581 | 0.447 | 0.77 | 9.4% |",
+       "spread": 0.0064
+      },
+      "gcc": {
+       "v": 0.581,
+       "shown": "0.581",
+       "quote": "| matmul_f32 | 2.849 | 0.581 | 0.447 | 0.77 | 9.4% |",
+       "spread": 0.0945
+      },
+      "clanker": {
+       "v": 0.447,
+       "shown": "0.447",
+       "quote": "| matmul_f32 | 2.849 | 0.581 | 0.447 | 0.77 | 9.4% |",
+       "spread": 0.012
+      }
+     },
+     "source": "bench/cpu/results/ivybridge.md",
+     "run": "bench/cpu/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "particles",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.027,
+       "shown": "2.027",
+       "quote": "| particles | 2.027 | 1.648 | 1.726 | 1.05 | 1.1% |",
+       "spread": 0.0095
+      },
+      "gcc": {
+       "v": 1.648,
+       "shown": "1.648",
+       "quote": "| particles | 2.027 | 1.648 | 1.726 | 1.05 | 1.1% |",
+       "spread": 0.0022
+      },
+      "clanker": {
+       "v": 1.726,
+       "shown": "1.726",
+       "quote": "| particles | 2.027 | 1.648 | 1.726 | 1.05 | 1.1% |",
+       "spread": 0.0105
+      }
+     },
+     "source": "bench/cpu/results/ivybridge.md",
+     "run": "bench/cpu/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "fir_i16",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 3.115,
+       "shown": "3.115",
+       "quote": "| fir_i16 | 3.115 | 5.307 | 3.165 | 1.02 | 3.7% |",
+       "spread": 0.0164
+      },
+      "gcc": {
+       "v": 5.307,
+       "shown": "5.307",
+       "quote": "| fir_i16 | 3.115 | 5.307 | 3.165 | 1.02 | 3.7% |",
+       "spread": 0.0373
+      },
+      "clanker": {
+       "v": 3.165,
+       "shown": "3.165",
+       "quote": "| fir_i16 | 3.115 | 5.307 | 3.165 | 1.02 | 3.7% |",
+       "spread": 0.0051
+      }
+     },
+     "source": "bench/cpu/results/ivybridge.md",
+     "run": "bench/cpu/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "xtea",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.537,
+       "shown": "1.537",
+       "quote": "| xtea | 1.537 | 1.426 | 1.570 | 1.10 | 2.2% |",
+       "spread": 0.0182
+      },
+      "gcc": {
+       "v": 1.426,
+       "shown": "1.426",
+       "quote": "| xtea | 1.537 | 1.426 | 1.570 | 1.10 | 2.2% |",
+       "spread": 0.0222
+      },
+      "clanker": {
+       "v": 1.57,
+       "shown": "1.570",
+       "quote": "| xtea | 1.537 | 1.426 | 1.570 | 1.10 | 2.2% |",
+       "spread": 0.0114
+      }
+     },
+     "source": "bench/cpu/results/ivybridge.md",
+     "run": "bench/cpu/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "sieve",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 4.272,
+       "shown": "4.272",
+       "quote": "| sieve | 4.272 | 4.350 | 4.761 | 1.11 | 2.0% |",
+       "spread": 0.0199
+      },
+      "gcc": {
+       "v": 4.35,
+       "shown": "4.350",
+       "quote": "| sieve | 4.272 | 4.350 | 4.761 | 1.11 | 2.0% |",
+       "spread": 0.0145
+      },
+      "clanker": {
+       "v": 4.761,
+       "shown": "4.761",
+       "quote": "| sieve | 4.272 | 4.350 | 4.761 | 1.11 | 2.0% |",
+       "spread": 0.0056
+      }
+     },
+     "source": "bench/cpu/results/ivybridge.md",
+     "run": "bench/cpu/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "saxpy",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.679,
+       "shown": "2.679",
+       "quote": "| saxpy | 2.679 | 2.816 | 2.701 | 1.01 | 3.9% |",
+       "spread": 0.0347
+      },
+      "gcc": {
+       "v": 2.816,
+       "shown": "2.816",
+       "quote": "| saxpy | 2.679 | 2.816 | 2.701 | 1.01 | 3.9% |",
+       "spread": 0.0226
+      },
+      "clanker": {
+       "v": 2.701,
+       "shown": "2.701",
+       "quote": "| saxpy | 2.679 | 2.816 | 2.701 | 1.01 | 3.9% |",
+       "spread": 0.0387
+      }
+     },
+     "source": "bench/cpu/results/ivybridge.md",
+     "run": "bench/cpu/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "hist",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.0,
+       "shown": "2.000",
+       "quote": "| hist | 2.000 | 2.226 | 1.971 | 0.99 | 2.1% |",
+       "spread": 0.0214
+      },
+      "gcc": {
+       "v": 2.226,
+       "shown": "2.226",
+       "quote": "| hist | 2.000 | 2.226 | 1.971 | 0.99 | 2.1% |",
+       "spread": 0.0176
+      },
+      "clanker": {
+       "v": 1.971,
+       "shown": "1.971",
+       "quote": "| hist | 2.000 | 2.226 | 1.971 | 0.99 | 2.1% |",
+       "spread": 0.0112
+      }
+     },
+     "source": "bench/cpu/results/ivybridge.md",
+     "run": "bench/cpu/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "nbody_f64",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 3.782,
+       "shown": "3.782",
+       "quote": "| nbody_f64 | 3.782 | 1.892 | 1.892 | 1.00 | 1.9% |",
+       "spread": 0.0054
+      },
+      "gcc": {
+       "v": 1.892,
+       "shown": "1.892",
+       "quote": "| nbody_f64 | 3.782 | 1.892 | 1.892 | 1.00 | 1.9% |",
+       "spread": 0.0193
+      },
+      "clanker": {
+       "v": 1.892,
+       "shown": "1.892",
+       "quote": "| nbody_f64 | 3.782 | 1.892 | 1.892 | 1.00 | 1.9% |",
+       "spread": 0.011
+      }
+     },
+     "source": "bench/cpu/results/ivybridge.md",
+     "run": "bench/cpu/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "mix64",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 4.063,
+       "shown": "4.063",
+       "quote": "| mix64 | 4.063 | 2.451 | 4.202 | 1.71 | 5.8% |",
+       "spread": 0.0362
+      },
+      "gcc": {
+       "v": 2.451,
+       "shown": "2.451",
+       "quote": "| mix64 | 4.063 | 2.451 | 4.202 | 1.71 | 5.8% |",
+       "spread": 0.0576
+      },
+      "clanker": {
+       "v": 4.202,
+       "shown": "4.202",
+       "quote": "| mix64 | 4.063 | 2.451 | 4.202 | 1.71 | 5.8% |",
+       "spread": 0.0375
+      }
+     },
+     "source": "bench/cpu/results/ivybridge.md",
+     "run": "bench/cpu/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "The compiler was improved while these twelve were at hand. crc32's lead is one transformation: the loop over bits becomes a table, which clang and gcc do not do."
+  },
+  {
+   "id": "cpu-kernels-cortex-a76",
+   "title": "Raspberry Pi 5 (Cortex-A76): twelve kernels",
+   "metric": "time for one run, on one core",
+   "unit": "ms",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "gcc",
+     "name": "C, gcc",
+     "kind": "gcc"
+    },
+    {
+     "key": "clang",
+     "name": "C, clang 18",
+     "kind": "clang"
+    }
+   ],
+   "rows": [
+    {
+     "label": "crc32",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.784,
+       "shown": "2.784",
+       "quote": "| crc32 | 2.784 | 1.699 | 0.768 | 0.45 | 0.7% |",
+       "spread": 0.007
+      },
+      "gcc": {
+       "v": 1.699,
+       "shown": "1.699",
+       "quote": "| crc32 | 2.784 | 1.699 | 0.768 | 0.45 | 0.7% |",
+       "spread": 0.0037
+      },
+      "clanker": {
+       "v": 0.768,
+       "shown": "0.768",
+       "quote": "| crc32 | 2.784 | 1.699 | 0.768 | 0.45 | 0.7% |",
+       "spread": 0.0005
+      }
+     },
+     "source": "bench/cpu/results/cortex-a76.md",
+     "run": "bench/cpu/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "heapsort",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 4.743,
+       "shown": "4.743",
+       "quote": "| heapsort | 4.743 | 6.908 | 5.508 | 1.16 | 0.6% |",
+       "spread": 0.0061
+      },
+      "gcc": {
+       "v": 6.908,
+       "shown": "6.908",
+       "quote": "| heapsort | 4.743 | 6.908 | 5.508 | 1.16 | 0.6% |",
+       "spread": 0.0047
+      },
+      "clanker": {
+       "v": 5.508,
+       "shown": "5.508",
+       "quote": "| heapsort | 4.743 | 6.908 | 5.508 | 1.16 | 0.6% |",
+       "spread": 0.0035
+      }
+     },
+     "source": "bench/cpu/results/cortex-a76.md",
+     "run": "bench/cpu/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "mandel_f32",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 11.965,
+       "shown": "11.965",
+       "quote": "| mandel_f32 | 11.965 | 13.368 | 12.008 | 1.00 | 0.3% |",
+       "spread": 0.0023
+      },
+      "gcc": {
+       "v": 13.368,
+       "shown": "13.368",
+       "quote": "| mandel_f32 | 11.965 | 13.368 | 12.008 | 1.00 | 0.3% |",
+       "spread": 0.0033
+      },
+      "clanker": {
+       "v": 12.008,
+       "shown": "12.008",
+       "quote": "| mandel_f32 | 11.965 | 13.368 | 12.008 | 1.00 | 0.3% |",
+       "spread": 0.0014
+      }
+     },
+     "source": "bench/cpu/results/cortex-a76.md",
+     "run": "bench/cpu/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "matmul_f32",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 3.326,
+       "shown": "3.326",
+       "quote": "| matmul_f32 | 3.326 | 1.108 | 0.550 | 0.50 | 7.4% |",
+       "spread": 0.0079
+      },
+      "gcc": {
+       "v": 1.108,
+       "shown": "1.108",
+       "quote": "| matmul_f32 | 3.326 | 1.108 | 0.550 | 0.50 | 7.4% |",
+       "spread": 0.0375
+      },
+      "clanker": {
+       "v": 0.55,
+       "shown": "0.550",
+       "quote": "| matmul_f32 | 3.326 | 1.108 | 0.550 | 0.50 | 7.4% |",
+       "spread": 0.0745
+      }
+     },
+     "source": "bench/cpu/results/cortex-a76.md",
+     "run": "bench/cpu/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "particles",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.366,
+       "shown": "2.366",
+       "quote": "| particles | 2.366 | 2.097 | 2.665 | 1.27 | 1.0% |",
+       "spread": 0.0016
+      },
+      "gcc": {
+       "v": 2.097,
+       "shown": "2.097",
+       "quote": "| particles | 2.366 | 2.097 | 2.665 | 1.27 | 1.0% |",
+       "spread": 0.0101
+      },
+      "clanker": {
+       "v": 2.665,
+       "shown": "2.665",
+       "quote": "| particles | 2.366 | 2.097 | 2.665 | 1.27 | 1.0% |",
+       "spread": 0.0017
+      }
+     },
+     "source": "bench/cpu/results/cortex-a76.md",
+     "run": "bench/cpu/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "fir_i16",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 3.863,
+       "shown": "3.863",
+       "quote": "| fir_i16 | 3.863 | 4.323 | 3.847 | 1.00 | 0.3% |",
+       "spread": 0.0008
+      },
+      "gcc": {
+       "v": 4.323,
+       "shown": "4.323",
+       "quote": "| fir_i16 | 3.863 | 4.323 | 3.847 | 1.00 | 0.3% |",
+       "spread": 0.0007
+      },
+      "clanker": {
+       "v": 3.847,
+       "shown": "3.847",
+       "quote": "| fir_i16 | 3.863 | 4.323 | 3.847 | 1.00 | 0.3% |",
+       "spread": 0.0029
+      }
+     },
+     "source": "bench/cpu/results/cortex-a76.md",
+     "run": "bench/cpu/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "xtea",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.1,
+       "shown": "2.100",
+       "quote": "| xtea | 2.100 | 2.079 | 2.102 | 1.01 | 0.3% |",
+       "spread": 0.0012
+      },
+      "gcc": {
+       "v": 2.079,
+       "shown": "2.079",
+       "quote": "| xtea | 2.100 | 2.079 | 2.102 | 1.01 | 0.3% |",
+       "spread": 0.0025
+      },
+      "clanker": {
+       "v": 2.102,
+       "shown": "2.102",
+       "quote": "| xtea | 2.100 | 2.079 | 2.102 | 1.01 | 0.3% |",
+       "spread": 0.0026
+      }
+     },
+     "source": "bench/cpu/results/cortex-a76.md",
+     "run": "bench/cpu/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "sieve",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 6.432,
+       "shown": "6.432",
+       "quote": "| sieve | 6.432 | 6.719 | 6.768 | 1.05 | 7.7% |",
+       "spread": 0.0766
+      },
+      "gcc": {
+       "v": 6.719,
+       "shown": "6.719",
+       "quote": "| sieve | 6.432 | 6.719 | 6.768 | 1.05 | 7.7% |",
+       "spread": 0.015
+      },
+      "clanker": {
+       "v": 6.768,
+       "shown": "6.768",
+       "quote": "| sieve | 6.432 | 6.719 | 6.768 | 1.05 | 7.7% |",
+       "spread": 0.0117
+      }
+     },
+     "source": "bench/cpu/results/cortex-a76.md",
+     "run": "bench/cpu/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "saxpy",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.754,
+       "shown": "2.754",
+       "quote": "| saxpy | 2.754 | 3.091 | 2.716 | 0.99 | 1.3% |",
+       "spread": 0.0128
+      },
+      "gcc": {
+       "v": 3.091,
+       "shown": "3.091",
+       "quote": "| saxpy | 2.754 | 3.091 | 2.716 | 0.99 | 1.3% |",
+       "spread": 0.0019
+      },
+      "clanker": {
+       "v": 2.716,
+       "shown": "2.716",
+       "quote": "| saxpy | 2.754 | 3.091 | 2.716 | 0.99 | 1.3% |",
+       "spread": 0.0035
+      }
+     },
+     "source": "bench/cpu/results/cortex-a76.md",
+     "run": "bench/cpu/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "hist",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 3.578,
+       "shown": "3.578",
+       "quote": "| hist | 3.578 | 4.170 | 3.238 | 0.90 | 1.2% |",
+       "spread": 0.0037
+      },
+      "gcc": {
+       "v": 4.17,
+       "shown": "4.170",
+       "quote": "| hist | 3.578 | 4.170 | 3.238 | 0.90 | 1.2% |",
+       "spread": 0.0118
+      },
+      "clanker": {
+       "v": 3.238,
+       "shown": "3.238",
+       "quote": "| hist | 3.578 | 4.170 | 3.238 | 0.90 | 1.2% |",
+       "spread": 0.0057
+      }
+     },
+     "source": "bench/cpu/results/cortex-a76.md",
+     "run": "bench/cpu/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "nbody_f64",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 4.224,
+       "shown": "4.224",
+       "quote": "| nbody_f64 | 4.224 | 3.941 | 2.336 | 0.59 | 0.9% |",
+       "spread": 0.0088
+      },
+      "gcc": {
+       "v": 3.941,
+       "shown": "3.941",
+       "quote": "| nbody_f64 | 4.224 | 3.941 | 2.336 | 0.59 | 0.9% |",
+       "spread": 0.0076
+      },
+      "clanker": {
+       "v": 2.336,
+       "shown": "2.336",
+       "quote": "| nbody_f64 | 4.224 | 3.941 | 2.336 | 0.59 | 0.9% |",
+       "spread": 0.0014
+      }
+     },
+     "source": "bench/cpu/results/cortex-a76.md",
+     "run": "bench/cpu/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "mix64",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 5.164,
+       "shown": "5.164",
+       "quote": "| mix64 | 5.164 | 5.164 | 5.164 | 1.00 | 0.5% |",
+       "spread": 0.0008
+      },
+      "gcc": {
+       "v": 5.164,
+       "shown": "5.164",
+       "quote": "| mix64 | 5.164 | 5.164 | 5.164 | 1.00 | 0.5% |",
+       "spread": 0.0048
+      },
+      "clanker": {
+       "v": 5.164,
+       "shown": "5.164",
+       "quote": "| mix64 | 5.164 | 5.164 | 5.164 | 1.00 | 0.5% |",
+       "spread": 0.0037
+      }
+     },
+     "source": "bench/cpu/results/cortex-a76.md",
+     "run": "bench/cpu/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "The compiler was improved while these twelve were at hand. crc32's lead is one transformation: the loop over bits becomes a table, which clang and gcc do not do."
+  },
+  {
+   "id": "cpu-unseen-raptorlake",
+   "title": "Intel Core 7 240H: twelve kernels written afterwards",
+   "metric": "time for one run, on one core",
+   "unit": "ms",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "gcc",
+     "name": "C, gcc",
+     "kind": "gcc"
+    },
+    {
+     "key": "clang",
+     "name": "C, clang 18",
+     "kind": "clang"
+    }
+   ],
+   "rows": [
+    {
+     "label": "mvt_f32",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 8.918,
+       "shown": "8.918",
+       "quote": "| mvt_f32 | 8.918 | 9.042 | 0.609 | 0.07 | 49.3% |",
+       "spread": 0.2799
+      },
+      "gcc": {
+       "v": 9.042,
+       "shown": "9.042",
+       "quote": "| mvt_f32 | 8.918 | 9.042 | 0.609 | 0.07 | 49.3% |",
+       "spread": 0.2938
+      },
+      "clanker": {
+       "v": 0.609,
+       "shown": "0.609",
+       "quote": "| mvt_f32 | 8.918 | 9.042 | 0.609 | 0.07 | 49.3% |",
+       "spread": 0.4928
+      }
+     },
+     "source": "bench/cpu/unseen/results/raptorlake.md",
+     "run": "bench/cpu/unseen/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "dmatmul_f64",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.071,
+       "shown": "1.071",
+       "quote": "| dmatmul_f64 | 1.071 | 0.245 | 0.142 | 0.58 | 61.2% |",
+       "spread": 0.3405
+      },
+      "gcc": {
+       "v": 0.245,
+       "shown": "0.245",
+       "quote": "| dmatmul_f64 | 1.071 | 0.245 | 0.142 | 0.58 | 61.2% |",
+       "spread": 0.6117
+      },
+      "clanker": {
+       "v": 0.142,
+       "shown": "0.142",
+       "quote": "| dmatmul_f64 | 1.071 | 0.245 | 0.142 | 0.58 | 61.2% |",
+       "spread": 0.1255
+      }
+     },
+     "source": "bench/cpu/unseen/results/raptorlake.md",
+     "run": "bench/cpu/unseen/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "conv2d_f32",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.182,
+       "shown": "0.182",
+       "quote": "| conv2d_f32 | 0.182 | 0.183 | 0.176 | 0.97 | 44.3% |",
+       "spread": 0.2765
+      },
+      "gcc": {
+       "v": 0.183,
+       "shown": "0.183",
+       "quote": "| conv2d_f32 | 0.182 | 0.183 | 0.176 | 0.97 | 44.3% |",
+       "spread": 0.4432
+      },
+      "clanker": {
+       "v": 0.176,
+       "shown": "0.176",
+       "quote": "| conv2d_f32 | 0.182 | 0.183 | 0.176 | 0.97 | 44.3% |",
+       "spread": 0.1642
+      }
+     },
+     "source": "bench/cpu/unseen/results/raptorlake.md",
+     "run": "bench/cpu/unseen/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "cov_f64",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 4.533,
+       "shown": "4.533",
+       "quote": "| cov_f64 | 4.533 | 4.344 | 0.391 | 0.09 | 23.4% |",
+       "spread": 0.0379
+      },
+      "gcc": {
+       "v": 4.344,
+       "shown": "4.344",
+       "quote": "| cov_f64 | 4.533 | 4.344 | 0.391 | 0.09 | 23.4% |",
+       "spread": 0.0856
+      },
+      "clanker": {
+       "v": 0.391,
+       "shown": "0.391",
+       "quote": "| cov_f64 | 4.533 | 4.344 | 0.391 | 0.09 | 23.4% |",
+       "spread": 0.2336
+      }
+     },
+     "source": "bench/cpu/unseen/results/raptorlake.md",
+     "run": "bench/cpu/unseen/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "pdist_f32",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.098,
+       "shown": "1.098",
+       "quote": "| pdist_f32 | 1.098 | 0.905 | 1.081 | 1.19 | 85.3% |",
+       "spread": 0.2273
+      },
+      "gcc": {
+       "v": 0.905,
+       "shown": "0.905",
+       "quote": "| pdist_f32 | 1.098 | 0.905 | 1.081 | 1.19 | 85.3% |",
+       "spread": 0.425
+      },
+      "clanker": {
+       "v": 1.081,
+       "shown": "1.081",
+       "quote": "| pdist_f32 | 1.098 | 0.905 | 1.081 | 1.19 | 85.3% |",
+       "spread": 0.8532
+      }
+     },
+     "source": "bench/cpu/unseen/results/raptorlake.md",
+     "run": "bench/cpu/unseen/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "jacobi_f32",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.18,
+       "shown": "0.180",
+       "quote": "| jacobi_f32 | 0.180 | 0.114 | 0.148 | 1.30 | 72.4% |",
+       "spread": 0.0969
+      },
+      "gcc": {
+       "v": 0.114,
+       "shown": "0.114",
+       "quote": "| jacobi_f32 | 0.180 | 0.114 | 0.148 | 1.30 | 72.4% |",
+       "spread": 0.7242
+      },
+      "clanker": {
+       "v": 0.148,
+       "shown": "0.148",
+       "quote": "| jacobi_f32 | 0.180 | 0.114 | 0.148 | 1.30 | 72.4% |",
+       "spread": 0.2944
+      }
+     },
+     "source": "bench/cpu/unseen/results/raptorlake.md",
+     "run": "bench/cpu/unseen/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "tri_f64",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 4.482,
+       "shown": "4.482",
+       "quote": "| tri_f64 | 4.482 | 3.944 | 4.377 | 1.11 | 31.4% |",
+       "spread": 0.2338
+      },
+      "gcc": {
+       "v": 3.944,
+       "shown": "3.944",
+       "quote": "| tri_f64 | 4.482 | 3.944 | 4.377 | 1.11 | 31.4% |",
+       "spread": 0.3141
+      },
+      "clanker": {
+       "v": 4.377,
+       "shown": "4.377",
+       "quote": "| tri_f64 | 4.482 | 3.944 | 4.377 | 1.11 | 31.4% |",
+       "spread": 0.1707
+      }
+     },
+     "source": "bench/cpu/unseen/results/raptorlake.md",
+     "run": "bench/cpu/unseen/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "cond_f32",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 16.041,
+       "shown": "16.041",
+       "quote": "| cond_f32 | 16.041 | 16.707 | 16.491 | 1.03 | 25.0% |",
+       "spread": 0.1202
+      },
+      "gcc": {
+       "v": 16.707,
+       "shown": "16.707",
+       "quote": "| cond_f32 | 16.041 | 16.707 | 16.491 | 1.03 | 25.0% |",
+       "spread": 0.2498
+      },
+      "clanker": {
+       "v": 16.491,
+       "shown": "16.491",
+       "quote": "| cond_f32 | 16.041 | 16.707 | 16.491 | 1.03 | 25.0% |",
+       "spread": 0.24
+      }
+     },
+     "source": "bench/cpu/unseen/results/raptorlake.md",
+     "run": "bench/cpu/unseen/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "imatmul_i32",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.834,
+       "shown": "0.834",
+       "quote": "| imatmul_i32 | 0.834 | 0.202 | 0.820 | 4.06 | 72.4% |",
+       "spread": 0.1481
+      },
+      "gcc": {
+       "v": 0.202,
+       "shown": "0.202",
+       "quote": "| imatmul_i32 | 0.834 | 0.202 | 0.820 | 4.06 | 72.4% |",
+       "spread": 0.7244
+      },
+      "clanker": {
+       "v": 0.82,
+       "shown": "0.820",
+       "quote": "| imatmul_i32 | 0.834 | 0.202 | 0.820 | 4.06 | 72.4% |",
+       "spread": 0.2868
+      }
+     },
+     "source": "bench/cpu/unseen/results/raptorlake.md",
+     "run": "bench/cpu/unseen/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "recur_f64",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.089,
+       "shown": "1.089",
+       "quote": "| recur_f64 | 1.089 | 1.112 | 1.157 | 1.06 | 44.4% |",
+       "spread": 0.4437
+      },
+      "gcc": {
+       "v": 1.112,
+       "shown": "1.112",
+       "quote": "| recur_f64 | 1.089 | 1.112 | 1.157 | 1.06 | 44.4% |",
+       "spread": 0.3046
+      },
+      "clanker": {
+       "v": 1.157,
+       "shown": "1.157",
+       "quote": "| recur_f64 | 1.089 | 1.112 | 1.157 | 1.06 | 44.4% |",
+       "spread": 0.1926
+      }
+     },
+     "source": "bench/cpu/unseen/results/raptorlake.md",
+     "run": "bench/cpu/unseen/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "horner_f64",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.091,
+       "shown": "0.091",
+       "quote": "| horner_f64 | 0.091 | 0.083 | 0.016 | 0.19 | 16.2% |",
+       "spread": 0.1615
+      },
+      "gcc": {
+       "v": 0.083,
+       "shown": "0.083",
+       "quote": "| horner_f64 | 0.091 | 0.083 | 0.016 | 0.19 | 16.2% |",
+       "spread": 0.1135
+      },
+      "clanker": {
+       "v": 0.016,
+       "shown": "0.016",
+       "quote": "| horner_f64 | 0.091 | 0.083 | 0.016 | 0.19 | 16.2% |",
+       "spread": 0.1603
+      }
+     },
+     "source": "bench/cpu/unseen/results/raptorlake.md",
+     "run": "bench/cpu/unseen/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "firf_f32",
+     "board": "raptorlake",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.524,
+       "shown": "0.524",
+       "quote": "| firf_f32 | 0.524 | 0.400 | 0.037 | 0.09 | 93.6% |",
+       "spread": 0.1374
+      },
+      "gcc": {
+       "v": 0.4,
+       "shown": "0.400",
+       "quote": "| firf_f32 | 0.524 | 0.400 | 0.037 | 0.09 | 93.6% |",
+       "spread": 0.7633
+      },
+      "clanker": {
+       "v": 0.037,
+       "shown": "0.037",
+       "quote": "| firf_f32 | 0.524 | 0.400 | 0.037 | 0.09 | 93.6% |",
+       "spread": 0.936
+      }
+     },
+     "source": "bench/cpu/unseen/results/raptorlake.md",
+     "run": "bench/cpu/unseen/results/raptorlake.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "This laptop was in use and the race ran in WSL, so its rounds lie up to 57% apart. Most rows here can't tell the two sides apart, and say level. Written after the compiler was settled, to see how it does on code it was not made on. The large leads are sums of floats, kept in the order the program says."
+  },
+  {
+   "id": "cpu-unseen-znver2",
+   "title": "AMD BC-250 (Zen 2): twelve kernels written afterwards",
+   "metric": "time for one run, on one core",
+   "unit": "ms",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "gcc",
+     "name": "C, gcc",
+     "kind": "gcc"
+    },
+    {
+     "key": "clang",
+     "name": "C, clang 18",
+     "kind": "clang"
+    }
+   ],
+   "rows": [
+    {
+     "label": "mvt_f32",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 32.257,
+       "shown": "32.257",
+       "quote": "| mvt_f32 | 32.257 | 37.186 | 1.934 | 0.06 | 3.3% |",
+       "spread": 0.0019
+      },
+      "gcc": {
+       "v": 37.186,
+       "shown": "37.186",
+       "quote": "| mvt_f32 | 32.257 | 37.186 | 1.934 | 0.06 | 3.3% |",
+       "spread": 0.0058
+      },
+      "clanker": {
+       "v": 1.934,
+       "shown": "1.934",
+       "quote": "| mvt_f32 | 32.257 | 37.186 | 1.934 | 0.06 | 3.3% |",
+       "spread": 0.0326
+      }
+     },
+     "source": "bench/cpu/unseen/results/znver2.md",
+     "run": "bench/cpu/unseen/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "dmatmul_f64",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.543,
+       "shown": "2.543",
+       "quote": "| dmatmul_f64 | 2.543 | 0.591 | 0.263 | 0.44 | 2.2% |",
+       "spread": 0.0107
+      },
+      "gcc": {
+       "v": 0.591,
+       "shown": "0.591",
+       "quote": "| dmatmul_f64 | 2.543 | 0.591 | 0.263 | 0.44 | 2.2% |",
+       "spread": 0.0218
+      },
+      "clanker": {
+       "v": 0.263,
+       "shown": "0.263",
+       "quote": "| dmatmul_f64 | 2.543 | 0.591 | 0.263 | 0.44 | 2.2% |",
+       "spread": 0.021
+      }
+     },
+     "source": "bench/cpu/unseen/results/znver2.md",
+     "run": "bench/cpu/unseen/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "conv2d_f32",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.364,
+       "shown": "0.364",
+       "quote": "| conv2d_f32 | 0.364 | 0.344 | 0.364 | 1.06 | 3.9% |",
+       "spread": 0.0204
+      },
+      "gcc": {
+       "v": 0.344,
+       "shown": "0.344",
+       "quote": "| conv2d_f32 | 0.364 | 0.344 | 0.364 | 1.06 | 3.9% |",
+       "spread": 0.0306
+      },
+      "clanker": {
+       "v": 0.364,
+       "shown": "0.364",
+       "quote": "| conv2d_f32 | 0.364 | 0.344 | 0.364 | 1.06 | 3.9% |",
+       "spread": 0.0392
+      }
+     },
+     "source": "bench/cpu/unseen/results/znver2.md",
+     "run": "bench/cpu/unseen/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "cov_f64",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 9.896,
+       "shown": "9.896",
+       "quote": "| cov_f64 | 9.896 | 8.955 | 1.396 | 0.16 | 1.0% |",
+       "spread": 0.0043
+      },
+      "gcc": {
+       "v": 8.955,
+       "shown": "8.955",
+       "quote": "| cov_f64 | 9.896 | 8.955 | 1.396 | 0.16 | 1.0% |",
+       "spread": 0.0035
+      },
+      "clanker": {
+       "v": 1.396,
+       "shown": "1.396",
+       "quote": "| cov_f64 | 9.896 | 8.955 | 1.396 | 0.16 | 1.0% |",
+       "spread": 0.0098
+      }
+     },
+     "source": "bench/cpu/unseen/results/znver2.md",
+     "run": "bench/cpu/unseen/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "pdist_f32",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.713,
+       "shown": "2.713",
+       "quote": "| pdist_f32 | 2.713 | 1.587 | 2.684 | 1.69 | 1.1% |",
+       "spread": 0.0071
+      },
+      "gcc": {
+       "v": 1.587,
+       "shown": "1.587",
+       "quote": "| pdist_f32 | 2.713 | 1.587 | 2.684 | 1.69 | 1.1% |",
+       "spread": 0.0108
+      },
+      "clanker": {
+       "v": 2.684,
+       "shown": "2.684",
+       "quote": "| pdist_f32 | 2.713 | 1.587 | 2.684 | 1.69 | 1.1% |",
+       "spread": 0.0064
+      }
+     },
+     "source": "bench/cpu/unseen/results/znver2.md",
+     "run": "bench/cpu/unseen/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "jacobi_f32",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.441,
+       "shown": "0.441",
+       "quote": "| jacobi_f32 | 0.441 | 0.283 | 0.356 | 1.26 | 3.2% |",
+       "spread": 0.0216
+      },
+      "gcc": {
+       "v": 0.283,
+       "shown": "0.283",
+       "quote": "| jacobi_f32 | 0.441 | 0.283 | 0.356 | 1.26 | 3.2% |",
+       "spread": 0.0323
+      },
+      "clanker": {
+       "v": 0.356,
+       "shown": "0.356",
+       "quote": "| jacobi_f32 | 0.441 | 0.283 | 0.356 | 1.26 | 3.2% |",
+       "spread": 0.0225
+      }
+     },
+     "source": "bench/cpu/unseen/results/znver2.md",
+     "run": "bench/cpu/unseen/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "tri_f64",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 14.999,
+       "shown": "14.999",
+       "quote": "| tri_f64 | 14.999 | 32.048 | 20.237 | 1.35 | 1.1% |",
+       "spread": 0.0114
+      },
+      "gcc": {
+       "v": 32.048,
+       "shown": "32.048",
+       "quote": "| tri_f64 | 14.999 | 32.048 | 20.237 | 1.35 | 1.1% |",
+       "spread": 0.0091
+      },
+      "clanker": {
+       "v": 20.237,
+       "shown": "20.237",
+       "quote": "| tri_f64 | 14.999 | 32.048 | 20.237 | 1.35 | 1.1% |",
+       "spread": 0.0093
+      }
+     },
+     "source": "bench/cpu/unseen/results/znver2.md",
+     "run": "bench/cpu/unseen/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "cond_f32",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 43.988,
+       "shown": "43.988",
+       "quote": "| cond_f32 | 43.988 | 42.994 | 42.307 | 0.98 | 0.8% |",
+       "spread": 0.0044
+      },
+      "gcc": {
+       "v": 42.994,
+       "shown": "42.994",
+       "quote": "| cond_f32 | 43.988 | 42.994 | 42.307 | 0.98 | 0.8% |",
+       "spread": 0.0071
+      },
+      "clanker": {
+       "v": 42.307,
+       "shown": "42.307",
+       "quote": "| cond_f32 | 43.988 | 42.994 | 42.307 | 0.98 | 0.8% |",
+       "spread": 0.0079
+      }
+     },
+     "source": "bench/cpu/unseen/results/znver2.md",
+     "run": "bench/cpu/unseen/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "imatmul_i32",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.924,
+       "shown": "0.924",
+       "quote": "| imatmul_i32 | 0.924 | 0.360 | 0.925 | 2.57 | 3.6% |",
+       "spread": 0.0173
+      },
+      "gcc": {
+       "v": 0.36,
+       "shown": "0.360",
+       "quote": "| imatmul_i32 | 0.924 | 0.360 | 0.925 | 2.57 | 3.6% |",
+       "spread": 0.0258
+      },
+      "clanker": {
+       "v": 0.925,
+       "shown": "0.925",
+       "quote": "| imatmul_i32 | 0.924 | 0.360 | 0.925 | 2.57 | 3.6% |",
+       "spread": 0.036
+      }
+     },
+     "source": "bench/cpu/unseen/results/znver2.md",
+     "run": "bench/cpu/unseen/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "recur_f64",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 5.948,
+       "shown": "5.948",
+       "quote": "| recur_f64 | 5.948 | 8.831 | 5.708 | 0.96 | 6.3% |",
+       "spread": 0.0153
+      },
+      "gcc": {
+       "v": 8.831,
+       "shown": "8.831",
+       "quote": "| recur_f64 | 5.948 | 8.831 | 5.708 | 0.96 | 6.3% |",
+       "spread": 0.0633
+      },
+      "clanker": {
+       "v": 5.708,
+       "shown": "5.708",
+       "quote": "| recur_f64 | 5.948 | 8.831 | 5.708 | 0.96 | 6.3% |",
+       "spread": 0.012
+      }
+     },
+     "source": "bench/cpu/unseen/results/znver2.md",
+     "run": "bench/cpu/unseen/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "horner_f64",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.427,
+       "shown": "0.427",
+       "quote": "| horner_f64 | 0.427 | 0.295 | 0.045 | 0.15 | 2.1% |",
+       "spread": 0.0129
+      },
+      "gcc": {
+       "v": 0.295,
+       "shown": "0.295",
+       "quote": "| horner_f64 | 0.427 | 0.295 | 0.045 | 0.15 | 2.1% |",
+       "spread": 0.0207
+      },
+      "clanker": {
+       "v": 0.045,
+       "shown": "0.045",
+       "quote": "| horner_f64 | 0.427 | 0.295 | 0.045 | 0.15 | 2.1% |",
+       "spread": 0.0103
+      }
+     },
+     "source": "bench/cpu/unseen/results/znver2.md",
+     "run": "bench/cpu/unseen/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "firf_f32",
+     "board": "znver2",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.725,
+       "shown": "1.725",
+       "quote": "| firf_f32 | 1.725 | 0.813 | 0.077 | 0.09 | 7.1% |",
+       "spread": 0.0165
+      },
+      "gcc": {
+       "v": 0.813,
+       "shown": "0.813",
+       "quote": "| firf_f32 | 1.725 | 0.813 | 0.077 | 0.09 | 7.1% |",
+       "spread": 0.0352
+      },
+      "clanker": {
+       "v": 0.077,
+       "shown": "0.077",
+       "quote": "| firf_f32 | 1.725 | 0.813 | 0.077 | 0.09 | 7.1% |",
+       "spread": 0.0709
+      }
+     },
+     "source": "bench/cpu/unseen/results/znver2.md",
+     "run": "bench/cpu/unseen/results/znver2.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "Written after the compiler was settled, to see how it does on code it was not made on. The large leads are sums of floats, kept in the order the program says."
+  },
+  {
+   "id": "cpu-unseen-ivybridge",
+   "title": "Intel Core i7-3770: twelve kernels written afterwards",
+   "metric": "time for one run, on one core",
+   "unit": "ms",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "gcc",
+     "name": "C, gcc",
+     "kind": "gcc"
+    },
+    {
+     "key": "clang",
+     "name": "C, clang 18",
+     "kind": "clang"
+    }
+   ],
+   "rows": [
+    {
+     "label": "mvt_f32",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 24.946,
+       "shown": "24.946",
+       "quote": "| mvt_f32 | 24.946 | 26.551 | 1.820 | 0.07 | 3.7% |",
+       "spread": 0.0375
+      },
+      "gcc": {
+       "v": 26.551,
+       "shown": "26.551",
+       "quote": "| mvt_f32 | 24.946 | 26.551 | 1.820 | 0.07 | 3.7% |",
+       "spread": 0.017
+      },
+      "clanker": {
+       "v": 1.82,
+       "shown": "1.820",
+       "quote": "| mvt_f32 | 24.946 | 26.551 | 1.820 | 0.07 | 3.7% |",
+       "spread": 0.0367
+      }
+     },
+     "source": "bench/cpu/unseen/results/ivybridge.md",
+     "run": "bench/cpu/unseen/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "dmatmul_f64",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.533,
+       "shown": "1.533",
+       "quote": "| dmatmul_f64 | 1.533 | 0.807 | 0.483 | 0.60 | 5.3% |",
+       "spread": 0.0378
+      },
+      "gcc": {
+       "v": 0.807,
+       "shown": "0.807",
+       "quote": "| dmatmul_f64 | 1.533 | 0.807 | 0.483 | 0.60 | 5.3% |",
+       "spread": 0.0091
+      },
+      "clanker": {
+       "v": 0.483,
+       "shown": "0.483",
+       "quote": "| dmatmul_f64 | 1.533 | 0.807 | 0.483 | 0.60 | 5.3% |",
+       "spread": 0.0532
+      }
+     },
+     "source": "bench/cpu/unseen/results/ivybridge.md",
+     "run": "bench/cpu/unseen/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "conv2d_f32",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.564,
+       "shown": "0.564",
+       "quote": "| conv2d_f32 | 0.564 | 0.575 | 0.576 | 1.02 | 8.0% |",
+       "spread": 0.0258
+      },
+      "gcc": {
+       "v": 0.575,
+       "shown": "0.575",
+       "quote": "| conv2d_f32 | 0.564 | 0.575 | 0.576 | 1.02 | 8.0% |",
+       "spread": 0.0795
+      },
+      "clanker": {
+       "v": 0.576,
+       "shown": "0.576",
+       "quote": "| conv2d_f32 | 0.564 | 0.575 | 0.576 | 1.02 | 8.0% |",
+       "spread": 0.0205
+      }
+     },
+     "source": "bench/cpu/unseen/results/ivybridge.md",
+     "run": "bench/cpu/unseen/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "cov_f64",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 10.163,
+       "shown": "10.163",
+       "quote": "| cov_f64 | 10.163 | 10.167 | 1.806 | 0.18 | 6.7% |",
+       "spread": 0.0417
+      },
+      "gcc": {
+       "v": 10.167,
+       "shown": "10.167",
+       "quote": "| cov_f64 | 10.163 | 10.167 | 1.806 | 0.18 | 6.7% |",
+       "spread": 0.0384
+      },
+      "clanker": {
+       "v": 1.806,
+       "shown": "1.806",
+       "quote": "| cov_f64 | 10.163 | 10.167 | 1.806 | 0.18 | 6.7% |",
+       "spread": 0.0667
+      }
+     },
+     "source": "bench/cpu/unseen/results/ivybridge.md",
+     "run": "bench/cpu/unseen/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "pdist_f32",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.289,
+       "shown": "2.289",
+       "quote": "| pdist_f32 | 2.289 | 1.709 | 2.281 | 1.33 | 1.8% |",
+       "spread": 0.018
+      },
+      "gcc": {
+       "v": 1.709,
+       "shown": "1.709",
+       "quote": "| pdist_f32 | 2.289 | 1.709 | 2.281 | 1.33 | 1.8% |",
+       "spread": 0.0148
+      },
+      "clanker": {
+       "v": 2.281,
+       "shown": "2.281",
+       "quote": "| pdist_f32 | 2.289 | 1.709 | 2.281 | 1.33 | 1.8% |",
+       "spread": 0.0096
+      }
+     },
+     "source": "bench/cpu/unseen/results/ivybridge.md",
+     "run": "bench/cpu/unseen/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "jacobi_f32",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.659,
+       "shown": "0.659",
+       "quote": "| jacobi_f32 | 0.659 | 0.505 | 0.716 | 1.42 | 4.7% |",
+       "spread": 0.0057
+      },
+      "gcc": {
+       "v": 0.505,
+       "shown": "0.505",
+       "quote": "| jacobi_f32 | 0.659 | 0.505 | 0.716 | 1.42 | 4.7% |",
+       "spread": 0.0469
+      },
+      "clanker": {
+       "v": 0.716,
+       "shown": "0.716",
+       "quote": "| jacobi_f32 | 0.659 | 0.505 | 0.716 | 1.42 | 4.7% |",
+       "spread": 0.0283
+      }
+     },
+     "source": "bench/cpu/unseen/results/ivybridge.md",
+     "run": "bench/cpu/unseen/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "tri_f64",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 11.909,
+       "shown": "11.909",
+       "quote": "| tri_f64 | 11.909 | 12.690 | 11.879 | 1.00 | 3.2% |",
+       "spread": 0.0322
+      },
+      "gcc": {
+       "v": 12.69,
+       "shown": "12.690",
+       "quote": "| tri_f64 | 11.909 | 12.690 | 11.879 | 1.00 | 3.2% |",
+       "spread": 0.0207
+      },
+      "clanker": {
+       "v": 11.879,
+       "shown": "11.879",
+       "quote": "| tri_f64 | 11.909 | 12.690 | 11.879 | 1.00 | 3.2% |",
+       "spread": 0.0086
+      }
+     },
+     "source": "bench/cpu/unseen/results/ivybridge.md",
+     "run": "bench/cpu/unseen/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "cond_f32",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 35.826,
+       "shown": "35.826",
+       "quote": "| cond_f32 | 35.826 | 33.961 | 36.020 | 1.06 | 8.0% |",
+       "spread": 0.0295
+      },
+      "gcc": {
+       "v": 33.961,
+       "shown": "33.961",
+       "quote": "| cond_f32 | 35.826 | 33.961 | 36.020 | 1.06 | 8.0% |",
+       "spread": 0.0797
+      },
+      "clanker": {
+       "v": 36.02,
+       "shown": "36.020",
+       "quote": "| cond_f32 | 35.826 | 33.961 | 36.020 | 1.06 | 8.0% |",
+       "spread": 0.0221
+      }
+     },
+     "source": "bench/cpu/unseen/results/ivybridge.md",
+     "run": "bench/cpu/unseen/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "imatmul_i32",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.922,
+       "shown": "1.922",
+       "quote": "| imatmul_i32 | 1.922 | 0.710 | 1.935 | 2.73 | 3.7% |",
+       "spread": 0.0098
+      },
+      "gcc": {
+       "v": 0.71,
+       "shown": "0.710",
+       "quote": "| imatmul_i32 | 1.922 | 0.710 | 1.935 | 2.73 | 3.7% |",
+       "spread": 0.0369
+      },
+      "clanker": {
+       "v": 1.935,
+       "shown": "1.935",
+       "quote": "| imatmul_i32 | 1.922 | 0.710 | 1.935 | 2.73 | 3.7% |",
+       "spread": 0.0308
+      }
+     },
+     "source": "bench/cpu/unseen/results/ivybridge.md",
+     "run": "bench/cpu/unseen/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "recur_f64",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 3.426,
+       "shown": "3.426",
+       "quote": "| recur_f64 | 3.426 | 3.365 | 3.415 | 1.01 | 1.5% |",
+       "spread": 0.0147
+      },
+      "gcc": {
+       "v": 3.365,
+       "shown": "3.365",
+       "quote": "| recur_f64 | 3.426 | 3.365 | 3.415 | 1.01 | 1.5% |",
+       "spread": 0.0111
+      },
+      "clanker": {
+       "v": 3.415,
+       "shown": "3.415",
+       "quote": "| recur_f64 | 3.426 | 3.365 | 3.415 | 1.01 | 1.5% |",
+       "spread": 0.0095
+      }
+     },
+     "source": "bench/cpu/unseen/results/ivybridge.md",
+     "run": "bench/cpu/unseen/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "horner_f64",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.517,
+       "shown": "0.517",
+       "quote": "| horner_f64 | 0.517 | 0.603 | 0.084 | 0.16 | 3.6% |",
+       "spread": 0.0125
+      },
+      "gcc": {
+       "v": 0.603,
+       "shown": "0.603",
+       "quote": "| horner_f64 | 0.517 | 0.603 | 0.084 | 0.16 | 3.6% |",
+       "spread": 0.0362
+      },
+      "clanker": {
+       "v": 0.084,
+       "shown": "0.084",
+       "quote": "| horner_f64 | 0.517 | 0.603 | 0.084 | 0.16 | 3.6% |",
+       "spread": 0.0356
+      }
+     },
+     "source": "bench/cpu/unseen/results/ivybridge.md",
+     "run": "bench/cpu/unseen/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "firf_f32",
+     "board": "ivybridge",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.118,
+       "shown": "1.118",
+       "quote": "| firf_f32 | 1.118 | 0.903 | 0.140 | 0.15 | 4.1% |",
+       "spread": 0.0174
+      },
+      "gcc": {
+       "v": 0.903,
+       "shown": "0.903",
+       "quote": "| firf_f32 | 1.118 | 0.903 | 0.140 | 0.15 | 4.1% |",
+       "spread": 0.0063
+      },
+      "clanker": {
+       "v": 0.14,
+       "shown": "0.140",
+       "quote": "| firf_f32 | 1.118 | 0.903 | 0.140 | 0.15 | 4.1% |",
+       "spread": 0.0406
+      }
+     },
+     "source": "bench/cpu/unseen/results/ivybridge.md",
+     "run": "bench/cpu/unseen/results/ivybridge.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "Written after the compiler was settled, to see how it does on code it was not made on. The large leads are sums of floats, kept in the order the program says."
+  },
+  {
+   "id": "cpu-unseen-cortex-a76",
+   "title": "Raspberry Pi 5 (Cortex-A76): twelve kernels written afterwards",
+   "metric": "time for one run, on one core",
+   "unit": "ms",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker",
+     "kind": "clanker"
+    },
+    {
+     "key": "gcc",
+     "name": "C, gcc",
+     "kind": "gcc"
+    },
+    {
+     "key": "clang",
+     "name": "C, clang 18",
+     "kind": "clang"
+    }
+   ],
+   "rows": [
+    {
+     "label": "mvt_f32",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 37.575,
+       "shown": "37.575",
+       "quote": "| mvt_f32 | 37.575 | 31.184 | 8.592 | 0.28 | 10.2% |",
+       "spread": 0.0488
+      },
+      "gcc": {
+       "v": 31.184,
+       "shown": "31.184",
+       "quote": "| mvt_f32 | 37.575 | 31.184 | 8.592 | 0.28 | 10.2% |",
+       "spread": 0.1018
+      },
+      "clanker": {
+       "v": 8.592,
+       "shown": "8.592",
+       "quote": "| mvt_f32 | 37.575 | 31.184 | 8.592 | 0.28 | 10.2% |",
+       "spread": 0.0526
+      }
+     },
+     "source": "bench/cpu/unseen/results/cortex-a76.md",
+     "run": "bench/cpu/unseen/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "dmatmul_f64",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 3.547,
+       "shown": "3.547",
+       "quote": "| dmatmul_f64 | 3.547 | 1.774 | 0.708 | 0.40 | 1.9% |",
+       "spread": 0.0018
+      },
+      "gcc": {
+       "v": 1.774,
+       "shown": "1.774",
+       "quote": "| dmatmul_f64 | 3.547 | 1.774 | 0.708 | 0.40 | 1.9% |",
+       "spread": 0.0186
+      },
+      "clanker": {
+       "v": 0.708,
+       "shown": "0.708",
+       "quote": "| dmatmul_f64 | 3.547 | 1.774 | 0.708 | 0.40 | 1.9% |",
+       "spread": 0.0063
+      }
+     },
+     "source": "bench/cpu/unseen/results/cortex-a76.md",
+     "run": "bench/cpu/unseen/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "conv2d_f32",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.739,
+       "shown": "0.739",
+       "quote": "| conv2d_f32 | 0.739 | 0.669 | 0.739 | 1.10 | 3.4% |",
+       "spread": 0.016
+      },
+      "gcc": {
+       "v": 0.669,
+       "shown": "0.669",
+       "quote": "| conv2d_f32 | 0.739 | 0.669 | 0.739 | 1.10 | 3.4% |",
+       "spread": 0.0233
+      },
+      "clanker": {
+       "v": 0.739,
+       "shown": "0.739",
+       "quote": "| conv2d_f32 | 0.739 | 0.669 | 0.739 | 1.10 | 3.4% |",
+       "spread": 0.0335
+      }
+     },
+     "source": "bench/cpu/unseen/results/cortex-a76.md",
+     "run": "bench/cpu/unseen/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "cov_f64",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 17.9,
+       "shown": "17.900",
+       "quote": "| cov_f64 | 17.900 | 17.598 | 3.851 | 0.22 | 7.2% |",
+       "spread": 0.0106
+      },
+      "gcc": {
+       "v": 17.598,
+       "shown": "17.598",
+       "quote": "| cov_f64 | 17.900 | 17.598 | 3.851 | 0.22 | 7.2% |",
+       "spread": 0.0163
+      },
+      "clanker": {
+       "v": 3.851,
+       "shown": "3.851",
+       "quote": "| cov_f64 | 17.900 | 17.598 | 3.851 | 0.22 | 7.2% |",
+       "spread": 0.0725
+      }
+     },
+     "source": "bench/cpu/unseen/results/cortex-a76.md",
+     "run": "bench/cpu/unseen/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "pdist_f32",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 3.21,
+       "shown": "3.210",
+       "quote": "| pdist_f32 | 3.210 | 4.048 | 3.331 | 1.04 | 1.3% |",
+       "spread": 0.0125
+      },
+      "gcc": {
+       "v": 4.048,
+       "shown": "4.048",
+       "quote": "| pdist_f32 | 3.210 | 4.048 | 3.331 | 1.04 | 1.3% |",
+       "spread": 0.0018
+      },
+      "clanker": {
+       "v": 3.331,
+       "shown": "3.331",
+       "quote": "| pdist_f32 | 3.210 | 4.048 | 3.331 | 1.04 | 1.3% |",
+       "spread": 0.0016
+      }
+     },
+     "source": "bench/cpu/unseen/results/cortex-a76.md",
+     "run": "bench/cpu/unseen/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "jacobi_f32",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.934,
+       "shown": "0.934",
+       "quote": "| jacobi_f32 | 0.934 | 0.604 | 0.884 | 1.46 | 0.4% |",
+       "spread": 0.0029
+      },
+      "gcc": {
+       "v": 0.604,
+       "shown": "0.604",
+       "quote": "| jacobi_f32 | 0.934 | 0.604 | 0.884 | 1.46 | 0.4% |",
+       "spread": 0.0036
+      },
+      "clanker": {
+       "v": 0.884,
+       "shown": "0.884",
+       "quote": "| jacobi_f32 | 0.934 | 0.604 | 0.884 | 1.46 | 0.4% |",
+       "spread": 0.0029
+      }
+     },
+     "source": "bench/cpu/unseen/results/cortex-a76.md",
+     "run": "bench/cpu/unseen/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "tri_f64",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 22.906,
+       "shown": "22.906",
+       "quote": "| tri_f64 | 22.906 | 19.011 | 23.164 | 1.22 | 18.0% |",
+       "spread": 0.0486
+      },
+      "gcc": {
+       "v": 19.011,
+       "shown": "19.011",
+       "quote": "| tri_f64 | 22.906 | 19.011 | 23.164 | 1.22 | 18.0% |",
+       "spread": 0.1799
+      },
+      "clanker": {
+       "v": 23.164,
+       "shown": "23.164",
+       "quote": "| tri_f64 | 22.906 | 19.011 | 23.164 | 1.22 | 18.0% |",
+       "spread": 0.0378
+      }
+     },
+     "source": "bench/cpu/unseen/results/cortex-a76.md",
+     "run": "bench/cpu/unseen/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "cond_f32",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 43.825,
+       "shown": "43.825",
+       "quote": "| cond_f32 | 43.825 | 35.749 | 43.537 | 1.22 | 4.6% |",
+       "spread": 0.0459
+      },
+      "gcc": {
+       "v": 35.749,
+       "shown": "35.749",
+       "quote": "| cond_f32 | 43.825 | 35.749 | 43.537 | 1.22 | 4.6% |",
+       "spread": 0.0044
+      },
+      "clanker": {
+       "v": 43.537,
+       "shown": "43.537",
+       "quote": "| cond_f32 | 43.825 | 35.749 | 43.537 | 1.22 | 4.6% |",
+       "spread": 0.0356
+      }
+     },
+     "source": "bench/cpu/unseen/results/cortex-a76.md",
+     "run": "bench/cpu/unseen/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "imatmul_i32",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 2.498,
+       "shown": "2.498",
+       "quote": "| imatmul_i32 | 2.498 | 1.115 | 2.480 | 2.22 | 0.6% |",
+       "spread": 0.0059
+      },
+      "gcc": {
+       "v": 1.115,
+       "shown": "1.115",
+       "quote": "| imatmul_i32 | 2.498 | 1.115 | 2.480 | 2.22 | 0.6% |",
+       "spread": 0.0061
+      },
+      "clanker": {
+       "v": 2.48,
+       "shown": "2.480",
+       "quote": "| imatmul_i32 | 2.498 | 1.115 | 2.480 | 2.22 | 0.6% |",
+       "spread": 0.0031
+      }
+     },
+     "source": "bench/cpu/unseen/results/cortex-a76.md",
+     "run": "bench/cpu/unseen/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "recur_f64",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 5.842,
+       "shown": "5.842",
+       "quote": "| recur_f64 | 5.842 | 5.756 | 5.985 | 1.04 | 30.7% |",
+       "spread": 0.1367
+      },
+      "gcc": {
+       "v": 5.756,
+       "shown": "5.756",
+       "quote": "| recur_f64 | 5.842 | 5.756 | 5.985 | 1.04 | 30.7% |",
+       "spread": 0.1007
+      },
+      "clanker": {
+       "v": 5.985,
+       "shown": "5.985",
+       "quote": "| recur_f64 | 5.842 | 5.756 | 5.985 | 1.04 | 30.7% |",
+       "spread": 0.3067
+      }
+     },
+     "source": "bench/cpu/unseen/results/cortex-a76.md",
+     "run": "bench/cpu/unseen/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "horner_f64",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 0.413,
+       "shown": "0.413",
+       "quote": "| horner_f64 | 0.413 | 0.507 | 0.147 | 0.35 | 1.5% |",
+       "spread": 0.008
+      },
+      "gcc": {
+       "v": 0.507,
+       "shown": "0.507",
+       "quote": "| horner_f64 | 0.413 | 0.507 | 0.147 | 0.35 | 1.5% |",
+       "spread": 0.0079
+      },
+      "clanker": {
+       "v": 0.147,
+       "shown": "0.147",
+       "quote": "| horner_f64 | 0.413 | 0.507 | 0.147 | 0.35 | 1.5% |",
+       "spread": 0.0153
+      }
+     },
+     "source": "bench/cpu/unseen/results/cortex-a76.md",
+     "run": "bench/cpu/unseen/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "firf_f32",
+     "board": "cortex-a76",
+     "opt": "speed",
+     "values": {
+      "clang": {
+       "v": 1.403,
+       "shown": "1.403",
+       "quote": "| firf_f32 | 1.403 | 1.384 | 0.216 | 0.16 | 1.0% |",
+       "spread": 0.0072
+      },
+      "gcc": {
+       "v": 1.384,
+       "shown": "1.384",
+       "quote": "| firf_f32 | 1.403 | 1.384 | 0.216 | 0.16 | 1.0% |",
+       "spread": 0.0037
+      },
+      "clanker": {
+       "v": 0.216,
+       "shown": "0.216",
+       "quote": "| firf_f32 | 1.403 | 1.384 | 0.216 | 0.16 | 1.0% |",
+       "spread": 0.0099
+      }
+     },
+     "source": "bench/cpu/unseen/results/cortex-a76.md",
+     "run": "bench/cpu/unseen/results/cortex-a76.json",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "Written after the compiler was settled, to see how it does on code it was not made on. The large leads are sums of floats, kept in the order the program says."
+  }
+ ]
+}

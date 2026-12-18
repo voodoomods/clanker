@@ -1,0 +1,1951 @@
+{
+ "area": "fpga",
+ "title": "FPGA circuits",
+ "intro": "Fourteen clanker programs as circuits: the cells clanker's own synthesis makes, against the same circuits in Verilog through Quartus's synthesis and through yosys, and against Verilog written by hand. How much of the chip each takes, and how fast its clock can be.",
+ "groups": [
+  {
+   "id": "fpga-cyclone4-logic",
+   "title": "Logic on a Cyclone IV E",
+   "metric": "logic elements, as Quartus counts them",
+   "unit": "logic elements",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker's own synthesis",
+     "kind": "clanker"
+    },
+    {
+     "key": "quartus",
+     "name": "Verilog, through Quartus",
+     "kind": "quartus"
+    },
+    {
+     "key": "yosys",
+     "name": "Verilog, through yosys",
+     "kind": "yosys"
+    },
+    {
+     "key": "hand",
+     "name": "Verilog by hand, through Quartus",
+     "kind": "hand"
+    }
+   ],
+   "rows": [
+    {
+     "label": "blink",
+     "values": {
+      "clanker": {
+       "v": 34,
+       "shown": "34",
+       "quote": "| blink | 34 | 46 | 45 | 46 | 223.7 (216.9 to 234.4) | 242.4 (232.9 to 245.7) | 206.4 (194.0 to 224.2) | 244.3 (241.1 to 255.2) |"
+      },
+      "quartus": {
+       "v": 46,
+       "shown": "46",
+       "quote": "| blink | 34 | 46 | 45 | 46 | 223.7 (216.9 to 234.4) | 242.4 (232.9 to 245.7) | 206.4 (194.0 to 224.2) | 244.3 (241.1 to 255.2) |"
+      },
+      "yosys": {
+       "v": 45,
+       "shown": "45",
+       "quote": "| blink | 34 | 46 | 45 | 46 | 223.7 (216.9 to 234.4) | 242.4 (232.9 to 245.7) | 206.4 (194.0 to 224.2) | 244.3 (241.1 to 255.2) |"
+      },
+      "hand": {
+       "v": 46,
+       "shown": "46",
+       "quote": "| blink | 34 | 46 | 45 | 46 | 223.7 (216.9 to 234.4) | 242.4 (232.9 to 245.7) | 206.4 (194.0 to 224.2) | 244.3 (241.1 to 255.2) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "button",
+     "values": {
+      "clanker": {
+       "v": 24,
+       "shown": "24",
+       "quote": "| button | 24 | 24 | 33 | 24 | 255.8 (249.2 to 260.4) | 261.9 (254.4 to 264.3) | 262.4 (247.0 to 266.0) | 260.5 (248.1 to 261.9) |"
+      },
+      "quartus": {
+       "v": 24,
+       "shown": "24",
+       "quote": "| button | 24 | 24 | 33 | 24 | 255.8 (249.2 to 260.4) | 261.9 (254.4 to 264.3) | 262.4 (247.0 to 266.0) | 260.5 (248.1 to 261.9) |"
+      },
+      "yosys": {
+       "v": 33,
+       "shown": "33",
+       "quote": "| button | 24 | 24 | 33 | 24 | 255.8 (249.2 to 260.4) | 261.9 (254.4 to 264.3) | 262.4 (247.0 to 266.0) | 260.5 (248.1 to 261.9) |"
+      },
+      "hand": {
+       "v": 24,
+       "shown": "24",
+       "quote": "| button | 24 | 24 | 33 | 24 | 255.8 (249.2 to 260.4) | 261.9 (254.4 to 264.3) | 262.4 (247.0 to 266.0) | 260.5 (248.1 to 261.9) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "crc",
+     "values": {
+      "clanker": {
+       "v": 13,
+       "shown": "13",
+       "quote": "| crc | 13 | 13 | 14 | 13 | 400.2 (359.2 to 429.0) | 416.1 (392.3 to 432.7) | 458.3 (431.4 to 460.8) | 493.3 (476.4 to 510.2) |"
+      },
+      "quartus": {
+       "v": 13,
+       "shown": "13",
+       "quote": "| crc | 13 | 13 | 14 | 13 | 400.2 (359.2 to 429.0) | 416.1 (392.3 to 432.7) | 458.3 (431.4 to 460.8) | 493.3 (476.4 to 510.2) |"
+      },
+      "yosys": {
+       "v": 14,
+       "shown": "14",
+       "quote": "| crc | 13 | 13 | 14 | 13 | 400.2 (359.2 to 429.0) | 416.1 (392.3 to 432.7) | 458.3 (431.4 to 460.8) | 493.3 (476.4 to 510.2) |"
+      },
+      "hand": {
+       "v": 13,
+       "shown": "13",
+       "quote": "| crc | 13 | 13 | 14 | 13 | 400.2 (359.2 to 429.0) | 416.1 (392.3 to 432.7) | 458.3 (431.4 to 460.8) | 493.3 (476.4 to 510.2) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "find",
+     "values": {
+      "clanker": {
+       "v": 97,
+       "shown": "97",
+       "quote": "| find | 97 | 109 | 105 | 75 | 154.6 (141.0 to 158.2) | 161.8 (150.5 to 163.9) | 152.1 (149.1 to 162.6) | 168.4 (158.0 to 170.1) |"
+      },
+      "quartus": {
+       "v": 109,
+       "shown": "109",
+       "quote": "| find | 97 | 109 | 105 | 75 | 154.6 (141.0 to 158.2) | 161.8 (150.5 to 163.9) | 152.1 (149.1 to 162.6) | 168.4 (158.0 to 170.1) |"
+      },
+      "yosys": {
+       "v": 105,
+       "shown": "105",
+       "quote": "| find | 97 | 109 | 105 | 75 | 154.6 (141.0 to 158.2) | 161.8 (150.5 to 163.9) | 152.1 (149.1 to 162.6) | 168.4 (158.0 to 170.1) |"
+      },
+      "hand": {
+       "v": 75,
+       "shown": "75",
+       "quote": "| find | 97 | 109 | 105 | 75 | 154.6 (141.0 to 158.2) | 161.8 (150.5 to 163.9) | 152.1 (149.1 to 162.6) | 168.4 (158.0 to 170.1) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "hello",
+     "values": {
+      "clanker": {
+       "v": 86,
+       "shown": "86",
+       "quote": "| hello | 86 | 107 | 104 | 112 | 205.9 (197.2 to 212.2) | 213.1 (208.1 to 223.5) | 191.8 (189.4 to 215.4) | 194.1 (178.7 to 197.5) |"
+      },
+      "quartus": {
+       "v": 107,
+       "shown": "107",
+       "quote": "| hello | 86 | 107 | 104 | 112 | 205.9 (197.2 to 212.2) | 213.1 (208.1 to 223.5) | 191.8 (189.4 to 215.4) | 194.1 (178.7 to 197.5) |"
+      },
+      "yosys": {
+       "v": 104,
+       "shown": "104",
+       "quote": "| hello | 86 | 107 | 104 | 112 | 205.9 (197.2 to 212.2) | 213.1 (208.1 to 223.5) | 191.8 (189.4 to 215.4) | 194.1 (178.7 to 197.5) |"
+      },
+      "hand": {
+       "v": 112,
+       "shown": "112",
+       "quote": "| hello | 86 | 107 | 104 | 112 | 205.9 (197.2 to 212.2) | 213.1 (208.1 to 223.5) | 191.8 (189.4 to 215.4) | 194.1 (178.7 to 197.5) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "life",
+     "values": {
+      "clanker": {
+       "v": 156,
+       "shown": "156",
+       "quote": "| life | 156 | 175 | 198 | 184 | 210.0 (203.2 to 223.1) | 218.7 (206.3 to 229.0) | 219.9 (203.1 to 230.6) | 219.9 (214.5 to 244.1) |"
+      },
+      "quartus": {
+       "v": 175,
+       "shown": "175",
+       "quote": "| life | 156 | 175 | 198 | 184 | 210.0 (203.2 to 223.1) | 218.7 (206.3 to 229.0) | 219.9 (203.1 to 230.6) | 219.9 (214.5 to 244.1) |"
+      },
+      "yosys": {
+       "v": 198,
+       "shown": "198",
+       "quote": "| life | 156 | 175 | 198 | 184 | 210.0 (203.2 to 223.1) | 218.7 (206.3 to 229.0) | 219.9 (203.1 to 230.6) | 219.9 (214.5 to 244.1) |"
+      },
+      "hand": {
+       "v": 184,
+       "shown": "184",
+       "quote": "| life | 156 | 175 | 198 | 184 | 210.0 (203.2 to 223.1) | 218.7 (206.3 to 229.0) | 219.9 (203.1 to 230.6) | 219.9 (214.5 to 244.1) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "median",
+     "values": {
+      "clanker": {
+       "v": 224,
+       "shown": "224",
+       "quote": "| median | 224 | 201 | 229 | 201 | 54.0 (53.9 to 54.7) | 57.5 (55.7 to 58.4) | 48.4 (43.7 to 49.5) | 56.1 (54.6 to 58.3) |"
+      },
+      "quartus": {
+       "v": 201,
+       "shown": "201",
+       "quote": "| median | 224 | 201 | 229 | 201 | 54.0 (53.9 to 54.7) | 57.5 (55.7 to 58.4) | 48.4 (43.7 to 49.5) | 56.1 (54.6 to 58.3) |"
+      },
+      "yosys": {
+       "v": 229,
+       "shown": "229",
+       "quote": "| median | 224 | 201 | 229 | 201 | 54.0 (53.9 to 54.7) | 57.5 (55.7 to 58.4) | 48.4 (43.7 to 49.5) | 56.1 (54.6 to 58.3) |"
+      },
+      "hand": {
+       "v": 201,
+       "shown": "201",
+       "quote": "| median | 224 | 201 | 229 | 201 | 54.0 (53.9 to 54.7) | 57.5 (55.7 to 58.4) | 48.4 (43.7 to 49.5) | 56.1 (54.6 to 58.3) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "pieces",
+     "values": {
+      "clanker": {
+       "v": 386,
+       "shown": "386",
+       "quote": "| pieces | 386 | 465 | 481 |  | 90.2 (86.0 to 92.8) | 50.0 (49.1 to 50.5) | 81.2 (79.4 to 83.6) |  |"
+      },
+      "quartus": {
+       "v": 465,
+       "shown": "465",
+       "quote": "| pieces | 386 | 465 | 481 |  | 90.2 (86.0 to 92.8) | 50.0 (49.1 to 50.5) | 81.2 (79.4 to 83.6) |  |"
+      },
+      "yosys": {
+       "v": 481,
+       "shown": "481",
+       "quote": "| pieces | 386 | 465 | 481 |  | 90.2 (86.0 to 92.8) | 50.0 (49.1 to 50.5) | 81.2 (79.4 to 83.6) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root",
+     "values": {
+      "clanker": {
+       "v": 75,
+       "shown": "75",
+       "quote": "| root | 75 | 156 | 100 |  | 63.7 (61.2 to 67.2) | 58.0 (56.3 to 60.4) | 67.9 (66.5 to 69.4) |  |"
+      },
+      "quartus": {
+       "v": 156,
+       "shown": "156",
+       "quote": "| root | 75 | 156 | 100 |  | 63.7 (61.2 to 67.2) | 58.0 (56.3 to 60.4) | 67.9 (66.5 to 69.4) |  |"
+      },
+      "yosys": {
+       "v": 100,
+       "shown": "100",
+       "quote": "| root | 75 | 156 | 100 |  | 63.7 (61.2 to 67.2) | 58.0 (56.3 to 60.4) | 67.9 (66.5 to 69.4) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_hold",
+     "values": {
+      "clanker": {
+       "v": 82,
+       "shown": "82",
+       "quote": "| root_hold | 82 | 172 | 114 |  | 64.2 (61.3 to 65.6) | 58.5 (57.8 to 59.5) | 67.9 (66.1 to 68.0) |  |"
+      },
+      "quartus": {
+       "v": 172,
+       "shown": "172",
+       "quote": "| root_hold | 82 | 172 | 114 |  | 64.2 (61.3 to 65.6) | 58.5 (57.8 to 59.5) | 67.9 (66.1 to 68.0) |  |"
+      },
+      "yosys": {
+       "v": 114,
+       "shown": "114",
+       "quote": "| root_hold | 82 | 172 | 114 |  | 64.2 (61.3 to 65.6) | 58.5 (57.8 to 59.5) | 67.9 (66.1 to 68.0) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_late",
+     "values": {
+      "clanker": {
+       "v": 131,
+       "shown": "131",
+       "quote": "| root_late | 131 | 212 | 161 |  | 63.1 (58.6 to 63.7) | 59.1 (57.4 to 59.6) | 66.3 (63.3 to 68.8) |  |"
+      },
+      "quartus": {
+       "v": 212,
+       "shown": "212",
+       "quote": "| root_late | 131 | 212 | 161 |  | 63.1 (58.6 to 63.7) | 59.1 (57.4 to 59.6) | 66.3 (63.3 to 68.8) |  |"
+      },
+      "yosys": {
+       "v": 161,
+       "shown": "161",
+       "quote": "| root_late | 131 | 212 | 161 |  | 63.1 (58.6 to 63.7) | 59.1 (57.4 to 59.6) | 66.3 (63.3 to 68.8) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_pipe",
+     "values": {
+      "clanker": {
+       "v": 154,
+       "shown": "154",
+       "quote": "| root_pipe | 154 | 205 | 163 |  | 130.2 (121.5 to 131.1) | 146.0 (140.0 to 149.8) | 153.6 (146.7 to 165.1) |  |"
+      },
+      "quartus": {
+       "v": 205,
+       "shown": "205",
+       "quote": "| root_pipe | 154 | 205 | 163 |  | 130.2 (121.5 to 131.1) | 146.0 (140.0 to 149.8) | 153.6 (146.7 to 165.1) |  |"
+      },
+      "yosys": {
+       "v": 163,
+       "shown": "163",
+       "quote": "| root_pipe | 154 | 205 | 163 |  | 130.2 (121.5 to 131.1) | 146.0 (140.0 to 149.8) | 153.6 (146.7 to 165.1) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_steps",
+     "values": {
+      "clanker": {
+       "v": 113,
+       "shown": "113",
+       "quote": "| root_steps | 113 | 142 | 164 |  | 128.7 (123.7 to 132.1) | 143.6 (130.5 to 152.4) | 98.8 (95.7 to 101.5) |  |"
+      },
+      "quartus": {
+       "v": 142,
+       "shown": "142",
+       "quote": "| root_steps | 113 | 142 | 164 |  | 128.7 (123.7 to 132.1) | 143.6 (130.5 to 152.4) | 98.8 (95.7 to 101.5) |  |"
+      },
+      "yosys": {
+       "v": 164,
+       "shown": "164",
+       "quote": "| root_steps | 113 | 142 | 164 |  | 128.7 (123.7 to 132.1) | 143.6 (130.5 to 152.4) | 98.8 (95.7 to 101.5) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "updown",
+     "values": {
+      "clanker": {
+       "v": 57,
+       "shown": "57",
+       "quote": "| updown | 57 | 60 | 77 | 56 | 220.8 (210.6 to 228.6) | 189.9 (182.8 to 200.8) | 229.7 (221.5 to 257.1) | 212.6 (199.3 to 225.2) |"
+      },
+      "quartus": {
+       "v": 60,
+       "shown": "60",
+       "quote": "| updown | 57 | 60 | 77 | 56 | 220.8 (210.6 to 228.6) | 189.9 (182.8 to 200.8) | 229.7 (221.5 to 257.1) | 212.6 (199.3 to 225.2) |"
+      },
+      "yosys": {
+       "v": 77,
+       "shown": "77",
+       "quote": "| updown | 57 | 60 | 77 | 56 | 220.8 (210.6 to 228.6) | 189.9 (182.8 to 200.8) | 229.7 (221.5 to 257.1) | 212.6 (199.3 to 225.2) |"
+      },
+      "hand": {
+       "v": 56,
+       "shown": "56",
+       "quote": "| updown | 57 | 60 | 77 | 56 | 220.8 (210.6 to 228.6) | 189.9 (182.8 to 200.8) | 229.7 (221.5 to 257.1) | 212.6 (199.3 to 225.2) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "All sides were placed and routed by the same tool, Quartus, for the same chip. The Verilog of the middle sides is the same circuit, written out by clanker's own comparison script, so it has the register widths clanker worked out; the Verilog written by hand is there for eight of the circuits."
+  },
+  {
+   "id": "fpga-cyclone4-clock",
+   "title": "Clock rate on a Cyclone IV E",
+   "metric": "MHz, as Quartus reckons it for the slowest case: the middle of five seeds",
+   "unit": "MHz",
+   "better": "higher",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker's own synthesis",
+     "kind": "clanker"
+    },
+    {
+     "key": "quartus",
+     "name": "Verilog, through Quartus",
+     "kind": "quartus"
+    },
+    {
+     "key": "yosys",
+     "name": "Verilog, through yosys",
+     "kind": "yosys"
+    },
+    {
+     "key": "hand",
+     "name": "Verilog by hand, through Quartus",
+     "kind": "hand"
+    }
+   ],
+   "rows": [
+    {
+     "label": "blink",
+     "values": {
+      "clanker": {
+       "v": 223.7,
+       "shown": "223.7",
+       "lo": 216.9,
+       "hi": 234.4,
+       "quote": "| blink | 34 | 46 | 45 | 46 | 223.7 (216.9 to 234.4) | 242.4 (232.9 to 245.7) | 206.4 (194.0 to 224.2) | 244.3 (241.1 to 255.2) |"
+      },
+      "quartus": {
+       "v": 242.4,
+       "shown": "242.4",
+       "lo": 232.9,
+       "hi": 245.7,
+       "quote": "| blink | 34 | 46 | 45 | 46 | 223.7 (216.9 to 234.4) | 242.4 (232.9 to 245.7) | 206.4 (194.0 to 224.2) | 244.3 (241.1 to 255.2) |"
+      },
+      "yosys": {
+       "v": 206.4,
+       "shown": "206.4",
+       "lo": 194.0,
+       "hi": 224.2,
+       "quote": "| blink | 34 | 46 | 45 | 46 | 223.7 (216.9 to 234.4) | 242.4 (232.9 to 245.7) | 206.4 (194.0 to 224.2) | 244.3 (241.1 to 255.2) |"
+      },
+      "hand": {
+       "v": 244.3,
+       "shown": "244.3",
+       "lo": 241.1,
+       "hi": 255.2,
+       "quote": "| blink | 34 | 46 | 45 | 46 | 223.7 (216.9 to 234.4) | 242.4 (232.9 to 245.7) | 206.4 (194.0 to 224.2) | 244.3 (241.1 to 255.2) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "button",
+     "values": {
+      "clanker": {
+       "v": 255.8,
+       "shown": "255.8",
+       "lo": 249.2,
+       "hi": 260.4,
+       "quote": "| button | 24 | 24 | 33 | 24 | 255.8 (249.2 to 260.4) | 261.9 (254.4 to 264.3) | 262.4 (247.0 to 266.0) | 260.5 (248.1 to 261.9) |"
+      },
+      "quartus": {
+       "v": 261.9,
+       "shown": "261.9",
+       "lo": 254.4,
+       "hi": 264.3,
+       "quote": "| button | 24 | 24 | 33 | 24 | 255.8 (249.2 to 260.4) | 261.9 (254.4 to 264.3) | 262.4 (247.0 to 266.0) | 260.5 (248.1 to 261.9) |"
+      },
+      "yosys": {
+       "v": 262.4,
+       "shown": "262.4",
+       "lo": 247.0,
+       "hi": 266.0,
+       "quote": "| button | 24 | 24 | 33 | 24 | 255.8 (249.2 to 260.4) | 261.9 (254.4 to 264.3) | 262.4 (247.0 to 266.0) | 260.5 (248.1 to 261.9) |"
+      },
+      "hand": {
+       "v": 260.5,
+       "shown": "260.5",
+       "lo": 248.1,
+       "hi": 261.9,
+       "quote": "| button | 24 | 24 | 33 | 24 | 255.8 (249.2 to 260.4) | 261.9 (254.4 to 264.3) | 262.4 (247.0 to 266.0) | 260.5 (248.1 to 261.9) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "crc",
+     "values": {
+      "clanker": {
+       "v": 400.2,
+       "shown": "400.2",
+       "lo": 359.2,
+       "hi": 429.0,
+       "quote": "| crc | 13 | 13 | 14 | 13 | 400.2 (359.2 to 429.0) | 416.1 (392.3 to 432.7) | 458.3 (431.4 to 460.8) | 493.3 (476.4 to 510.2) |"
+      },
+      "quartus": {
+       "v": 416.1,
+       "shown": "416.1",
+       "lo": 392.3,
+       "hi": 432.7,
+       "quote": "| crc | 13 | 13 | 14 | 13 | 400.2 (359.2 to 429.0) | 416.1 (392.3 to 432.7) | 458.3 (431.4 to 460.8) | 493.3 (476.4 to 510.2) |"
+      },
+      "yosys": {
+       "v": 458.3,
+       "shown": "458.3",
+       "lo": 431.4,
+       "hi": 460.8,
+       "quote": "| crc | 13 | 13 | 14 | 13 | 400.2 (359.2 to 429.0) | 416.1 (392.3 to 432.7) | 458.3 (431.4 to 460.8) | 493.3 (476.4 to 510.2) |"
+      },
+      "hand": {
+       "v": 493.3,
+       "shown": "493.3",
+       "lo": 476.4,
+       "hi": 510.2,
+       "quote": "| crc | 13 | 13 | 14 | 13 | 400.2 (359.2 to 429.0) | 416.1 (392.3 to 432.7) | 458.3 (431.4 to 460.8) | 493.3 (476.4 to 510.2) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "find",
+     "values": {
+      "clanker": {
+       "v": 154.6,
+       "shown": "154.6",
+       "lo": 141.0,
+       "hi": 158.2,
+       "quote": "| find | 97 | 109 | 105 | 75 | 154.6 (141.0 to 158.2) | 161.8 (150.5 to 163.9) | 152.1 (149.1 to 162.6) | 168.4 (158.0 to 170.1) |"
+      },
+      "quartus": {
+       "v": 161.8,
+       "shown": "161.8",
+       "lo": 150.5,
+       "hi": 163.9,
+       "quote": "| find | 97 | 109 | 105 | 75 | 154.6 (141.0 to 158.2) | 161.8 (150.5 to 163.9) | 152.1 (149.1 to 162.6) | 168.4 (158.0 to 170.1) |"
+      },
+      "yosys": {
+       "v": 152.1,
+       "shown": "152.1",
+       "lo": 149.1,
+       "hi": 162.6,
+       "quote": "| find | 97 | 109 | 105 | 75 | 154.6 (141.0 to 158.2) | 161.8 (150.5 to 163.9) | 152.1 (149.1 to 162.6) | 168.4 (158.0 to 170.1) |"
+      },
+      "hand": {
+       "v": 168.4,
+       "shown": "168.4",
+       "lo": 158.0,
+       "hi": 170.1,
+       "quote": "| find | 97 | 109 | 105 | 75 | 154.6 (141.0 to 158.2) | 161.8 (150.5 to 163.9) | 152.1 (149.1 to 162.6) | 168.4 (158.0 to 170.1) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "hello",
+     "values": {
+      "clanker": {
+       "v": 205.9,
+       "shown": "205.9",
+       "lo": 197.2,
+       "hi": 212.2,
+       "quote": "| hello | 86 | 107 | 104 | 112 | 205.9 (197.2 to 212.2) | 213.1 (208.1 to 223.5) | 191.8 (189.4 to 215.4) | 194.1 (178.7 to 197.5) |"
+      },
+      "quartus": {
+       "v": 213.1,
+       "shown": "213.1",
+       "lo": 208.1,
+       "hi": 223.5,
+       "quote": "| hello | 86 | 107 | 104 | 112 | 205.9 (197.2 to 212.2) | 213.1 (208.1 to 223.5) | 191.8 (189.4 to 215.4) | 194.1 (178.7 to 197.5) |"
+      },
+      "yosys": {
+       "v": 191.8,
+       "shown": "191.8",
+       "lo": 189.4,
+       "hi": 215.4,
+       "quote": "| hello | 86 | 107 | 104 | 112 | 205.9 (197.2 to 212.2) | 213.1 (208.1 to 223.5) | 191.8 (189.4 to 215.4) | 194.1 (178.7 to 197.5) |"
+      },
+      "hand": {
+       "v": 194.1,
+       "shown": "194.1",
+       "lo": 178.7,
+       "hi": 197.5,
+       "quote": "| hello | 86 | 107 | 104 | 112 | 205.9 (197.2 to 212.2) | 213.1 (208.1 to 223.5) | 191.8 (189.4 to 215.4) | 194.1 (178.7 to 197.5) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "life",
+     "values": {
+      "clanker": {
+       "v": 210.0,
+       "shown": "210.0",
+       "lo": 203.2,
+       "hi": 223.1,
+       "quote": "| life | 156 | 175 | 198 | 184 | 210.0 (203.2 to 223.1) | 218.7 (206.3 to 229.0) | 219.9 (203.1 to 230.6) | 219.9 (214.5 to 244.1) |"
+      },
+      "quartus": {
+       "v": 218.7,
+       "shown": "218.7",
+       "lo": 206.3,
+       "hi": 229.0,
+       "quote": "| life | 156 | 175 | 198 | 184 | 210.0 (203.2 to 223.1) | 218.7 (206.3 to 229.0) | 219.9 (203.1 to 230.6) | 219.9 (214.5 to 244.1) |"
+      },
+      "yosys": {
+       "v": 219.9,
+       "shown": "219.9",
+       "lo": 203.1,
+       "hi": 230.6,
+       "quote": "| life | 156 | 175 | 198 | 184 | 210.0 (203.2 to 223.1) | 218.7 (206.3 to 229.0) | 219.9 (203.1 to 230.6) | 219.9 (214.5 to 244.1) |"
+      },
+      "hand": {
+       "v": 219.9,
+       "shown": "219.9",
+       "lo": 214.5,
+       "hi": 244.1,
+       "quote": "| life | 156 | 175 | 198 | 184 | 210.0 (203.2 to 223.1) | 218.7 (206.3 to 229.0) | 219.9 (203.1 to 230.6) | 219.9 (214.5 to 244.1) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "median",
+     "values": {
+      "clanker": {
+       "v": 54.0,
+       "shown": "54.0",
+       "lo": 53.9,
+       "hi": 54.7,
+       "quote": "| median | 224 | 201 | 229 | 201 | 54.0 (53.9 to 54.7) | 57.5 (55.7 to 58.4) | 48.4 (43.7 to 49.5) | 56.1 (54.6 to 58.3) |"
+      },
+      "quartus": {
+       "v": 57.5,
+       "shown": "57.5",
+       "lo": 55.7,
+       "hi": 58.4,
+       "quote": "| median | 224 | 201 | 229 | 201 | 54.0 (53.9 to 54.7) | 57.5 (55.7 to 58.4) | 48.4 (43.7 to 49.5) | 56.1 (54.6 to 58.3) |"
+      },
+      "yosys": {
+       "v": 48.4,
+       "shown": "48.4",
+       "lo": 43.7,
+       "hi": 49.5,
+       "quote": "| median | 224 | 201 | 229 | 201 | 54.0 (53.9 to 54.7) | 57.5 (55.7 to 58.4) | 48.4 (43.7 to 49.5) | 56.1 (54.6 to 58.3) |"
+      },
+      "hand": {
+       "v": 56.1,
+       "shown": "56.1",
+       "lo": 54.6,
+       "hi": 58.3,
+       "quote": "| median | 224 | 201 | 229 | 201 | 54.0 (53.9 to 54.7) | 57.5 (55.7 to 58.4) | 48.4 (43.7 to 49.5) | 56.1 (54.6 to 58.3) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "pieces",
+     "values": {
+      "clanker": {
+       "v": 90.2,
+       "shown": "90.2",
+       "lo": 86.0,
+       "hi": 92.8,
+       "quote": "| pieces | 386 | 465 | 481 |  | 90.2 (86.0 to 92.8) | 50.0 (49.1 to 50.5) | 81.2 (79.4 to 83.6) |  |"
+      },
+      "quartus": {
+       "v": 50.0,
+       "shown": "50.0",
+       "lo": 49.1,
+       "hi": 50.5,
+       "quote": "| pieces | 386 | 465 | 481 |  | 90.2 (86.0 to 92.8) | 50.0 (49.1 to 50.5) | 81.2 (79.4 to 83.6) |  |"
+      },
+      "yosys": {
+       "v": 81.2,
+       "shown": "81.2",
+       "lo": 79.4,
+       "hi": 83.6,
+       "quote": "| pieces | 386 | 465 | 481 |  | 90.2 (86.0 to 92.8) | 50.0 (49.1 to 50.5) | 81.2 (79.4 to 83.6) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root",
+     "values": {
+      "clanker": {
+       "v": 63.7,
+       "shown": "63.7",
+       "lo": 61.2,
+       "hi": 67.2,
+       "quote": "| root | 75 | 156 | 100 |  | 63.7 (61.2 to 67.2) | 58.0 (56.3 to 60.4) | 67.9 (66.5 to 69.4) |  |"
+      },
+      "quartus": {
+       "v": 58.0,
+       "shown": "58.0",
+       "lo": 56.3,
+       "hi": 60.4,
+       "quote": "| root | 75 | 156 | 100 |  | 63.7 (61.2 to 67.2) | 58.0 (56.3 to 60.4) | 67.9 (66.5 to 69.4) |  |"
+      },
+      "yosys": {
+       "v": 67.9,
+       "shown": "67.9",
+       "lo": 66.5,
+       "hi": 69.4,
+       "quote": "| root | 75 | 156 | 100 |  | 63.7 (61.2 to 67.2) | 58.0 (56.3 to 60.4) | 67.9 (66.5 to 69.4) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_hold",
+     "values": {
+      "clanker": {
+       "v": 64.2,
+       "shown": "64.2",
+       "lo": 61.3,
+       "hi": 65.6,
+       "quote": "| root_hold | 82 | 172 | 114 |  | 64.2 (61.3 to 65.6) | 58.5 (57.8 to 59.5) | 67.9 (66.1 to 68.0) |  |"
+      },
+      "quartus": {
+       "v": 58.5,
+       "shown": "58.5",
+       "lo": 57.8,
+       "hi": 59.5,
+       "quote": "| root_hold | 82 | 172 | 114 |  | 64.2 (61.3 to 65.6) | 58.5 (57.8 to 59.5) | 67.9 (66.1 to 68.0) |  |"
+      },
+      "yosys": {
+       "v": 67.9,
+       "shown": "67.9",
+       "lo": 66.1,
+       "hi": 68.0,
+       "quote": "| root_hold | 82 | 172 | 114 |  | 64.2 (61.3 to 65.6) | 58.5 (57.8 to 59.5) | 67.9 (66.1 to 68.0) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_late",
+     "values": {
+      "clanker": {
+       "v": 63.1,
+       "shown": "63.1",
+       "lo": 58.6,
+       "hi": 63.7,
+       "quote": "| root_late | 131 | 212 | 161 |  | 63.1 (58.6 to 63.7) | 59.1 (57.4 to 59.6) | 66.3 (63.3 to 68.8) |  |"
+      },
+      "quartus": {
+       "v": 59.1,
+       "shown": "59.1",
+       "lo": 57.4,
+       "hi": 59.6,
+       "quote": "| root_late | 131 | 212 | 161 |  | 63.1 (58.6 to 63.7) | 59.1 (57.4 to 59.6) | 66.3 (63.3 to 68.8) |  |"
+      },
+      "yosys": {
+       "v": 66.3,
+       "shown": "66.3",
+       "lo": 63.3,
+       "hi": 68.8,
+       "quote": "| root_late | 131 | 212 | 161 |  | 63.1 (58.6 to 63.7) | 59.1 (57.4 to 59.6) | 66.3 (63.3 to 68.8) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_pipe",
+     "values": {
+      "clanker": {
+       "v": 130.2,
+       "shown": "130.2",
+       "lo": 121.5,
+       "hi": 131.1,
+       "quote": "| root_pipe | 154 | 205 | 163 |  | 130.2 (121.5 to 131.1) | 146.0 (140.0 to 149.8) | 153.6 (146.7 to 165.1) |  |"
+      },
+      "quartus": {
+       "v": 146.0,
+       "shown": "146.0",
+       "lo": 140.0,
+       "hi": 149.8,
+       "quote": "| root_pipe | 154 | 205 | 163 |  | 130.2 (121.5 to 131.1) | 146.0 (140.0 to 149.8) | 153.6 (146.7 to 165.1) |  |"
+      },
+      "yosys": {
+       "v": 153.6,
+       "shown": "153.6",
+       "lo": 146.7,
+       "hi": 165.1,
+       "quote": "| root_pipe | 154 | 205 | 163 |  | 130.2 (121.5 to 131.1) | 146.0 (140.0 to 149.8) | 153.6 (146.7 to 165.1) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_steps",
+     "values": {
+      "clanker": {
+       "v": 128.7,
+       "shown": "128.7",
+       "lo": 123.7,
+       "hi": 132.1,
+       "quote": "| root_steps | 113 | 142 | 164 |  | 128.7 (123.7 to 132.1) | 143.6 (130.5 to 152.4) | 98.8 (95.7 to 101.5) |  |"
+      },
+      "quartus": {
+       "v": 143.6,
+       "shown": "143.6",
+       "lo": 130.5,
+       "hi": 152.4,
+       "quote": "| root_steps | 113 | 142 | 164 |  | 128.7 (123.7 to 132.1) | 143.6 (130.5 to 152.4) | 98.8 (95.7 to 101.5) |  |"
+      },
+      "yosys": {
+       "v": 98.8,
+       "shown": "98.8",
+       "lo": 95.7,
+       "hi": 101.5,
+       "quote": "| root_steps | 113 | 142 | 164 |  | 128.7 (123.7 to 132.1) | 143.6 (130.5 to 152.4) | 98.8 (95.7 to 101.5) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "updown",
+     "values": {
+      "clanker": {
+       "v": 220.8,
+       "shown": "220.8",
+       "lo": 210.6,
+       "hi": 228.6,
+       "quote": "| updown | 57 | 60 | 77 | 56 | 220.8 (210.6 to 228.6) | 189.9 (182.8 to 200.8) | 229.7 (221.5 to 257.1) | 212.6 (199.3 to 225.2) |"
+      },
+      "quartus": {
+       "v": 189.9,
+       "shown": "189.9",
+       "lo": 182.8,
+       "hi": 200.8,
+       "quote": "| updown | 57 | 60 | 77 | 56 | 220.8 (210.6 to 228.6) | 189.9 (182.8 to 200.8) | 229.7 (221.5 to 257.1) | 212.6 (199.3 to 225.2) |"
+      },
+      "yosys": {
+       "v": 229.7,
+       "shown": "229.7",
+       "lo": 221.5,
+       "hi": 257.1,
+       "quote": "| updown | 57 | 60 | 77 | 56 | 220.8 (210.6 to 228.6) | 189.9 (182.8 to 200.8) | 229.7 (221.5 to 257.1) | 212.6 (199.3 to 225.2) |"
+      },
+      "hand": {
+       "v": 212.6,
+       "shown": "212.6",
+       "lo": 199.3,
+       "hi": 225.2,
+       "quote": "| updown | 57 | 60 | 77 | 56 | 220.8 (210.6 to 228.6) | 189.9 (182.8 to 200.8) | 229.7 (221.5 to 257.1) | 212.6 (199.3 to 225.2) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "A placing tool starts from a seed, and another seed gives another rate. Each figure is the middle of five, and two sides whose spreads overlap are called level. It is the tool's reckoning and not a measurement on a chip."
+  },
+  {
+   "id": "fpga-ice40-logic",
+   "title": "Logic on an iCE40 HX8K",
+   "metric": "logic cells, as nextpnr counts them",
+   "unit": "logic cells",
+   "better": "lower",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker's own synthesis",
+     "kind": "clanker"
+    },
+    {
+     "key": "yosys",
+     "name": "Verilog, through yosys",
+     "kind": "yosys"
+    },
+    {
+     "key": "abc9",
+     "name": "Verilog, through yosys -abc9",
+     "kind": "quartus"
+    },
+    {
+     "key": "hand",
+     "name": "Verilog by hand, through yosys",
+     "kind": "hand"
+    }
+   ],
+   "rows": [
+    {
+     "label": "blink",
+     "values": {
+      "clanker": {
+       "v": 36,
+       "shown": "36",
+       "quote": "| blink | 36 | 39 | 38 | 39 | 156.4 (142.6 to 157.4) | 149.0 (137.9 to 178.2) | 157.9 (143.6 to 177.3) | 143.5 (139.7 to 166.6) |"
+      },
+      "yosys": {
+       "v": 39,
+       "shown": "39",
+       "quote": "| blink | 36 | 39 | 38 | 39 | 156.4 (142.6 to 157.4) | 149.0 (137.9 to 178.2) | 157.9 (143.6 to 177.3) | 143.5 (139.7 to 166.6) |"
+      },
+      "abc9": {
+       "v": 38,
+       "shown": "38",
+       "quote": "| blink | 36 | 39 | 38 | 39 | 156.4 (142.6 to 157.4) | 149.0 (137.9 to 178.2) | 157.9 (143.6 to 177.3) | 143.5 (139.7 to 166.6) |"
+      },
+      "hand": {
+       "v": 39,
+       "shown": "39",
+       "quote": "| blink | 36 | 39 | 38 | 39 | 156.4 (142.6 to 157.4) | 149.0 (137.9 to 178.2) | 157.9 (143.6 to 177.3) | 143.5 (139.7 to 166.6) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "button",
+     "values": {
+      "clanker": {
+       "v": 26,
+       "shown": "26",
+       "quote": "| button | 26 | 30 | 30 | 30 | 161.3 (147.7 to 173.0) | 160.8 (140.5 to 162.2) | 164.8 (148.1 to 185.9) | 161.6 (152.9 to 195.8) |"
+      },
+      "yosys": {
+       "v": 30,
+       "shown": "30",
+       "quote": "| button | 26 | 30 | 30 | 30 | 161.3 (147.7 to 173.0) | 160.8 (140.5 to 162.2) | 164.8 (148.1 to 185.9) | 161.6 (152.9 to 195.8) |"
+      },
+      "abc9": {
+       "v": 30,
+       "shown": "30",
+       "quote": "| button | 26 | 30 | 30 | 30 | 161.3 (147.7 to 173.0) | 160.8 (140.5 to 162.2) | 164.8 (148.1 to 185.9) | 161.6 (152.9 to 195.8) |"
+      },
+      "hand": {
+       "v": 30,
+       "shown": "30",
+       "quote": "| button | 26 | 30 | 30 | 30 | 161.3 (147.7 to 173.0) | 160.8 (140.5 to 162.2) | 164.8 (148.1 to 185.9) | 161.6 (152.9 to 195.8) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "crc",
+     "values": {
+      "clanker": {
+       "v": 17,
+       "shown": "17",
+       "quote": "| crc | 17 | 17 | 17 | 17 | 379.9 (379.9 to 379.9) | 262.9 (239.5 to 291.3) | 267.3 (217.6 to 296.7) | 266.8 (266.8 to 291.3) |"
+      },
+      "yosys": {
+       "v": 17,
+       "shown": "17",
+       "quote": "| crc | 17 | 17 | 17 | 17 | 379.9 (379.9 to 379.9) | 262.9 (239.5 to 291.3) | 267.3 (217.6 to 296.7) | 266.8 (266.8 to 291.3) |"
+      },
+      "abc9": {
+       "v": 17,
+       "shown": "17",
+       "quote": "| crc | 17 | 17 | 17 | 17 | 379.9 (379.9 to 379.9) | 262.9 (239.5 to 291.3) | 267.3 (217.6 to 296.7) | 266.8 (266.8 to 291.3) |"
+      },
+      "hand": {
+       "v": 17,
+       "shown": "17",
+       "quote": "| crc | 17 | 17 | 17 | 17 | 379.9 (379.9 to 379.9) | 262.9 (239.5 to 291.3) | 267.3 (217.6 to 296.7) | 266.8 (266.8 to 291.3) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "find",
+     "values": {
+      "clanker": {
+       "v": 124,
+       "shown": "124",
+       "quote": "| find | 124 | 129 | 130 | 120 | 138.7 (133.9 to 140.4) | 109.7 (107.6 to 112.3) | 114.0 (108.2 to 116.8) | 121.0 (115.9 to 122.3) |"
+      },
+      "yosys": {
+       "v": 129,
+       "shown": "129",
+       "quote": "| find | 124 | 129 | 130 | 120 | 138.7 (133.9 to 140.4) | 109.7 (107.6 to 112.3) | 114.0 (108.2 to 116.8) | 121.0 (115.9 to 122.3) |"
+      },
+      "abc9": {
+       "v": 130,
+       "shown": "130",
+       "quote": "| find | 124 | 129 | 130 | 120 | 138.7 (133.9 to 140.4) | 109.7 (107.6 to 112.3) | 114.0 (108.2 to 116.8) | 121.0 (115.9 to 122.3) |"
+      },
+      "hand": {
+       "v": 120,
+       "shown": "120",
+       "quote": "| find | 124 | 129 | 130 | 120 | 138.7 (133.9 to 140.4) | 109.7 (107.6 to 112.3) | 114.0 (108.2 to 116.8) | 121.0 (115.9 to 122.3) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "hello",
+     "values": {
+      "clanker": {
+       "v": 89,
+       "shown": "89",
+       "quote": "| hello | 89 | 96 | 96 | 106 | 135.3 (122.8 to 145.5) | 130.9 (123.7 to 134.9) | 141.9 (129.0 to 150.1) | 143.8 (133.6 to 147.5) |"
+      },
+      "yosys": {
+       "v": 96,
+       "shown": "96",
+       "quote": "| hello | 89 | 96 | 96 | 106 | 135.3 (122.8 to 145.5) | 130.9 (123.7 to 134.9) | 141.9 (129.0 to 150.1) | 143.8 (133.6 to 147.5) |"
+      },
+      "abc9": {
+       "v": 96,
+       "shown": "96",
+       "quote": "| hello | 89 | 96 | 96 | 106 | 135.3 (122.8 to 145.5) | 130.9 (123.7 to 134.9) | 141.9 (129.0 to 150.1) | 143.8 (133.6 to 147.5) |"
+      },
+      "hand": {
+       "v": 106,
+       "shown": "106",
+       "quote": "| hello | 89 | 96 | 96 | 106 | 135.3 (122.8 to 145.5) | 130.9 (123.7 to 134.9) | 141.9 (129.0 to 150.1) | 143.8 (133.6 to 147.5) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "life",
+     "values": {
+      "clanker": {
+       "v": 166,
+       "shown": "166",
+       "quote": "| life | 166 | 278 | 238 | 238 | 181.1 (172.5 to 184.6) | 122.3 (120.2 to 125.9) | 159.1 (142.2 to 159.3) | 135.2 (129.6 to 142.6) |"
+      },
+      "yosys": {
+       "v": 278,
+       "shown": "278",
+       "quote": "| life | 166 | 278 | 238 | 238 | 181.1 (172.5 to 184.6) | 122.3 (120.2 to 125.9) | 159.1 (142.2 to 159.3) | 135.2 (129.6 to 142.6) |"
+      },
+      "abc9": {
+       "v": 238,
+       "shown": "238",
+       "quote": "| life | 166 | 278 | 238 | 238 | 181.1 (172.5 to 184.6) | 122.3 (120.2 to 125.9) | 159.1 (142.2 to 159.3) | 135.2 (129.6 to 142.6) |"
+      },
+      "hand": {
+       "v": 238,
+       "shown": "238",
+       "quote": "| life | 166 | 278 | 238 | 238 | 181.1 (172.5 to 184.6) | 122.3 (120.2 to 125.9) | 159.1 (142.2 to 159.3) | 135.2 (129.6 to 142.6) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "median",
+     "values": {
+      "clanker": {
+       "v": 246,
+       "shown": "246",
+       "quote": "| median | 246 | 256 | 242 | 248 | 45.7 (41.1 to 46.4) | 43.2 (41.5 to 43.5) | 43.1 (41.4 to 44.0) | 43.9 (41.8 to 45.1) |"
+      },
+      "yosys": {
+       "v": 256,
+       "shown": "256",
+       "quote": "| median | 246 | 256 | 242 | 248 | 45.7 (41.1 to 46.4) | 43.2 (41.5 to 43.5) | 43.1 (41.4 to 44.0) | 43.9 (41.8 to 45.1) |"
+      },
+      "abc9": {
+       "v": 242,
+       "shown": "242",
+       "quote": "| median | 246 | 256 | 242 | 248 | 45.7 (41.1 to 46.4) | 43.2 (41.5 to 43.5) | 43.1 (41.4 to 44.0) | 43.9 (41.8 to 45.1) |"
+      },
+      "hand": {
+       "v": 248,
+       "shown": "248",
+       "quote": "| median | 246 | 256 | 242 | 248 | 45.7 (41.1 to 46.4) | 43.2 (41.5 to 43.5) | 43.1 (41.4 to 44.0) | 43.9 (41.8 to 45.1) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "pieces",
+     "values": {
+      "clanker": {
+       "v": 494,
+       "shown": "494",
+       "quote": "| pieces | 494 | 739 | 633 |  | 71.1 (66.2 to 76.9) | 31.2 (29.6 to 31.7) | 44.7 (43.4 to 45.2) |  |"
+      },
+      "yosys": {
+       "v": 739,
+       "shown": "739",
+       "quote": "| pieces | 494 | 739 | 633 |  | 71.1 (66.2 to 76.9) | 31.2 (29.6 to 31.7) | 44.7 (43.4 to 45.2) |  |"
+      },
+      "abc9": {
+       "v": 633,
+       "shown": "633",
+       "quote": "| pieces | 494 | 739 | 633 |  | 71.1 (66.2 to 76.9) | 31.2 (29.6 to 31.7) | 44.7 (43.4 to 45.2) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root",
+     "values": {
+      "clanker": {
+       "v": 86,
+       "shown": "86",
+       "quote": "| root | 86 | 343 | 117 |  | 41.9 (41.6 to 42.2) | 24.1 (23.2 to 25.7) | 36.7 (34.6 to 37.0) |  |"
+      },
+      "yosys": {
+       "v": 343,
+       "shown": "343",
+       "quote": "| root | 86 | 343 | 117 |  | 41.9 (41.6 to 42.2) | 24.1 (23.2 to 25.7) | 36.7 (34.6 to 37.0) |  |"
+      },
+      "abc9": {
+       "v": 117,
+       "shown": "117",
+       "quote": "| root | 86 | 343 | 117 |  | 41.9 (41.6 to 42.2) | 24.1 (23.2 to 25.7) | 36.7 (34.6 to 37.0) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_hold",
+     "values": {
+      "clanker": {
+       "v": 109,
+       "shown": "109",
+       "quote": "| root_hold | 109 | 367 | 137 |  | 41.6 (41.0 to 42.1) | 24.3 (23.6 to 24.5) | 35.8 (35.3 to 37.0) |  |"
+      },
+      "yosys": {
+       "v": 367,
+       "shown": "367",
+       "quote": "| root_hold | 109 | 367 | 137 |  | 41.6 (41.0 to 42.1) | 24.3 (23.6 to 24.5) | 35.8 (35.3 to 37.0) |  |"
+      },
+      "abc9": {
+       "v": 137,
+       "shown": "137",
+       "quote": "| root_hold | 109 | 367 | 137 |  | 41.6 (41.0 to 42.1) | 24.3 (23.6 to 24.5) | 35.8 (35.3 to 37.0) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_late",
+     "values": {
+      "clanker": {
+       "v": 153,
+       "shown": "153",
+       "quote": "| root_late | 153 | 393 | 167 |  | 45.9 (45.1 to 46.5) | 24.9 (24.1 to 25.2) | 36.8 (35.3 to 37.8) |  |"
+      },
+      "yosys": {
+       "v": 393,
+       "shown": "393",
+       "quote": "| root_late | 153 | 393 | 167 |  | 45.9 (45.1 to 46.5) | 24.9 (24.1 to 25.2) | 36.8 (35.3 to 37.8) |  |"
+      },
+      "abc9": {
+       "v": 167,
+       "shown": "167",
+       "quote": "| root_late | 153 | 393 | 167 |  | 45.9 (45.1 to 46.5) | 24.9 (24.1 to 25.2) | 36.8 (35.3 to 37.8) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_pipe",
+     "values": {
+      "clanker": {
+       "v": 174,
+       "shown": "174",
+       "quote": "| root_pipe | 174 | 394 | 357 |  | 112.9 (111.0 to 115.8) | 89.6 (82.0 to 92.3) | 84.5 (80.7 to 86.1) |  |"
+      },
+      "yosys": {
+       "v": 394,
+       "shown": "394",
+       "quote": "| root_pipe | 174 | 394 | 357 |  | 112.9 (111.0 to 115.8) | 89.6 (82.0 to 92.3) | 84.5 (80.7 to 86.1) |  |"
+      },
+      "abc9": {
+       "v": 357,
+       "shown": "357",
+       "quote": "| root_pipe | 174 | 394 | 357 |  | 112.9 (111.0 to 115.8) | 89.6 (82.0 to 92.3) | 84.5 (80.7 to 86.1) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_steps",
+     "values": {
+      "clanker": {
+       "v": 144,
+       "shown": "144",
+       "quote": "| root_steps | 144 | 173 | 133 |  | 115.5 (107.0 to 120.7) | 90.3 (88.4 to 95.0) | 115.6 (108.0 to 115.9) |  |"
+      },
+      "yosys": {
+       "v": 173,
+       "shown": "173",
+       "quote": "| root_steps | 144 | 173 | 133 |  | 115.5 (107.0 to 120.7) | 90.3 (88.4 to 95.0) | 115.6 (108.0 to 115.9) |  |"
+      },
+      "abc9": {
+       "v": 133,
+       "shown": "133",
+       "quote": "| root_steps | 144 | 173 | 133 |  | 115.5 (107.0 to 120.7) | 90.3 (88.4 to 95.0) | 115.6 (108.0 to 115.9) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "updown",
+     "values": {
+      "clanker": {
+       "v": 60,
+       "shown": "60",
+       "quote": "| updown | 60 | 78 | 74 | 71 | 135.9 (122.9 to 147.7) | 140.7 (123.9 to 147.5) | 149.8 (138.2 to 149.8) | 135.6 (130.0 to 137.7) |"
+      },
+      "yosys": {
+       "v": 78,
+       "shown": "78",
+       "quote": "| updown | 60 | 78 | 74 | 71 | 135.9 (122.9 to 147.7) | 140.7 (123.9 to 147.5) | 149.8 (138.2 to 149.8) | 135.6 (130.0 to 137.7) |"
+      },
+      "abc9": {
+       "v": 74,
+       "shown": "74",
+       "quote": "| updown | 60 | 78 | 74 | 71 | 135.9 (122.9 to 147.7) | 140.7 (123.9 to 147.5) | 149.8 (138.2 to 149.8) | 135.6 (130.0 to 137.7) |"
+      },
+      "hand": {
+       "v": 71,
+       "shown": "71",
+       "quote": "| updown | 60 | 78 | 74 | 71 | 135.9 (122.9 to 147.7) | 140.7 (123.9 to 147.5) | 149.8 (138.2 to 149.8) | 135.6 (130.0 to 137.7) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "All sides were placed and routed by the same tool, nextpnr, for the same chip. The Verilog of the middle sides is the same circuit, written out by clanker's own comparison script, so it has the register widths clanker worked out; the Verilog written by hand is there for eight of the circuits."
+  },
+  {
+   "id": "fpga-ice40-clock",
+   "title": "Clock rate on an iCE40 HX8K",
+   "metric": "MHz, as nextpnr reckons it for the slowest case: the middle of five seeds",
+   "unit": "MHz",
+   "better": "higher",
+   "sides": [
+    {
+     "key": "clanker",
+     "name": "clanker's own synthesis",
+     "kind": "clanker"
+    },
+    {
+     "key": "yosys",
+     "name": "Verilog, through yosys",
+     "kind": "yosys"
+    },
+    {
+     "key": "abc9",
+     "name": "Verilog, through yosys -abc9",
+     "kind": "quartus"
+    },
+    {
+     "key": "hand",
+     "name": "Verilog by hand, through yosys",
+     "kind": "hand"
+    }
+   ],
+   "rows": [
+    {
+     "label": "blink",
+     "values": {
+      "clanker": {
+       "v": 156.4,
+       "shown": "156.4",
+       "lo": 142.6,
+       "hi": 157.4,
+       "quote": "| blink | 36 | 39 | 38 | 39 | 156.4 (142.6 to 157.4) | 149.0 (137.9 to 178.2) | 157.9 (143.6 to 177.3) | 143.5 (139.7 to 166.6) |"
+      },
+      "yosys": {
+       "v": 149.0,
+       "shown": "149.0",
+       "lo": 137.9,
+       "hi": 178.2,
+       "quote": "| blink | 36 | 39 | 38 | 39 | 156.4 (142.6 to 157.4) | 149.0 (137.9 to 178.2) | 157.9 (143.6 to 177.3) | 143.5 (139.7 to 166.6) |"
+      },
+      "abc9": {
+       "v": 157.9,
+       "shown": "157.9",
+       "lo": 143.6,
+       "hi": 177.3,
+       "quote": "| blink | 36 | 39 | 38 | 39 | 156.4 (142.6 to 157.4) | 149.0 (137.9 to 178.2) | 157.9 (143.6 to 177.3) | 143.5 (139.7 to 166.6) |"
+      },
+      "hand": {
+       "v": 143.5,
+       "shown": "143.5",
+       "lo": 139.7,
+       "hi": 166.6,
+       "quote": "| blink | 36 | 39 | 38 | 39 | 156.4 (142.6 to 157.4) | 149.0 (137.9 to 178.2) | 157.9 (143.6 to 177.3) | 143.5 (139.7 to 166.6) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "button",
+     "values": {
+      "clanker": {
+       "v": 161.3,
+       "shown": "161.3",
+       "lo": 147.7,
+       "hi": 173.0,
+       "quote": "| button | 26 | 30 | 30 | 30 | 161.3 (147.7 to 173.0) | 160.8 (140.5 to 162.2) | 164.8 (148.1 to 185.9) | 161.6 (152.9 to 195.8) |"
+      },
+      "yosys": {
+       "v": 160.8,
+       "shown": "160.8",
+       "lo": 140.5,
+       "hi": 162.2,
+       "quote": "| button | 26 | 30 | 30 | 30 | 161.3 (147.7 to 173.0) | 160.8 (140.5 to 162.2) | 164.8 (148.1 to 185.9) | 161.6 (152.9 to 195.8) |"
+      },
+      "abc9": {
+       "v": 164.8,
+       "shown": "164.8",
+       "lo": 148.1,
+       "hi": 185.9,
+       "quote": "| button | 26 | 30 | 30 | 30 | 161.3 (147.7 to 173.0) | 160.8 (140.5 to 162.2) | 164.8 (148.1 to 185.9) | 161.6 (152.9 to 195.8) |"
+      },
+      "hand": {
+       "v": 161.6,
+       "shown": "161.6",
+       "lo": 152.9,
+       "hi": 195.8,
+       "quote": "| button | 26 | 30 | 30 | 30 | 161.3 (147.7 to 173.0) | 160.8 (140.5 to 162.2) | 164.8 (148.1 to 185.9) | 161.6 (152.9 to 195.8) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "crc",
+     "values": {
+      "clanker": {
+       "v": 379.9,
+       "shown": "379.9",
+       "lo": 379.9,
+       "hi": 379.9,
+       "quote": "| crc | 17 | 17 | 17 | 17 | 379.9 (379.9 to 379.9) | 262.9 (239.5 to 291.3) | 267.3 (217.6 to 296.7) | 266.8 (266.8 to 291.3) |"
+      },
+      "yosys": {
+       "v": 262.9,
+       "shown": "262.9",
+       "lo": 239.5,
+       "hi": 291.3,
+       "quote": "| crc | 17 | 17 | 17 | 17 | 379.9 (379.9 to 379.9) | 262.9 (239.5 to 291.3) | 267.3 (217.6 to 296.7) | 266.8 (266.8 to 291.3) |"
+      },
+      "abc9": {
+       "v": 267.3,
+       "shown": "267.3",
+       "lo": 217.6,
+       "hi": 296.7,
+       "quote": "| crc | 17 | 17 | 17 | 17 | 379.9 (379.9 to 379.9) | 262.9 (239.5 to 291.3) | 267.3 (217.6 to 296.7) | 266.8 (266.8 to 291.3) |"
+      },
+      "hand": {
+       "v": 266.8,
+       "shown": "266.8",
+       "lo": 266.8,
+       "hi": 291.3,
+       "quote": "| crc | 17 | 17 | 17 | 17 | 379.9 (379.9 to 379.9) | 262.9 (239.5 to 291.3) | 267.3 (217.6 to 296.7) | 266.8 (266.8 to 291.3) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "find",
+     "values": {
+      "clanker": {
+       "v": 138.7,
+       "shown": "138.7",
+       "lo": 133.9,
+       "hi": 140.4,
+       "quote": "| find | 124 | 129 | 130 | 120 | 138.7 (133.9 to 140.4) | 109.7 (107.6 to 112.3) | 114.0 (108.2 to 116.8) | 121.0 (115.9 to 122.3) |"
+      },
+      "yosys": {
+       "v": 109.7,
+       "shown": "109.7",
+       "lo": 107.6,
+       "hi": 112.3,
+       "quote": "| find | 124 | 129 | 130 | 120 | 138.7 (133.9 to 140.4) | 109.7 (107.6 to 112.3) | 114.0 (108.2 to 116.8) | 121.0 (115.9 to 122.3) |"
+      },
+      "abc9": {
+       "v": 114.0,
+       "shown": "114.0",
+       "lo": 108.2,
+       "hi": 116.8,
+       "quote": "| find | 124 | 129 | 130 | 120 | 138.7 (133.9 to 140.4) | 109.7 (107.6 to 112.3) | 114.0 (108.2 to 116.8) | 121.0 (115.9 to 122.3) |"
+      },
+      "hand": {
+       "v": 121.0,
+       "shown": "121.0",
+       "lo": 115.9,
+       "hi": 122.3,
+       "quote": "| find | 124 | 129 | 130 | 120 | 138.7 (133.9 to 140.4) | 109.7 (107.6 to 112.3) | 114.0 (108.2 to 116.8) | 121.0 (115.9 to 122.3) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "hello",
+     "values": {
+      "clanker": {
+       "v": 135.3,
+       "shown": "135.3",
+       "lo": 122.8,
+       "hi": 145.5,
+       "quote": "| hello | 89 | 96 | 96 | 106 | 135.3 (122.8 to 145.5) | 130.9 (123.7 to 134.9) | 141.9 (129.0 to 150.1) | 143.8 (133.6 to 147.5) |"
+      },
+      "yosys": {
+       "v": 130.9,
+       "shown": "130.9",
+       "lo": 123.7,
+       "hi": 134.9,
+       "quote": "| hello | 89 | 96 | 96 | 106 | 135.3 (122.8 to 145.5) | 130.9 (123.7 to 134.9) | 141.9 (129.0 to 150.1) | 143.8 (133.6 to 147.5) |"
+      },
+      "abc9": {
+       "v": 141.9,
+       "shown": "141.9",
+       "lo": 129.0,
+       "hi": 150.1,
+       "quote": "| hello | 89 | 96 | 96 | 106 | 135.3 (122.8 to 145.5) | 130.9 (123.7 to 134.9) | 141.9 (129.0 to 150.1) | 143.8 (133.6 to 147.5) |"
+      },
+      "hand": {
+       "v": 143.8,
+       "shown": "143.8",
+       "lo": 133.6,
+       "hi": 147.5,
+       "quote": "| hello | 89 | 96 | 96 | 106 | 135.3 (122.8 to 145.5) | 130.9 (123.7 to 134.9) | 141.9 (129.0 to 150.1) | 143.8 (133.6 to 147.5) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "life",
+     "values": {
+      "clanker": {
+       "v": 181.1,
+       "shown": "181.1",
+       "lo": 172.5,
+       "hi": 184.6,
+       "quote": "| life | 166 | 278 | 238 | 238 | 181.1 (172.5 to 184.6) | 122.3 (120.2 to 125.9) | 159.1 (142.2 to 159.3) | 135.2 (129.6 to 142.6) |"
+      },
+      "yosys": {
+       "v": 122.3,
+       "shown": "122.3",
+       "lo": 120.2,
+       "hi": 125.9,
+       "quote": "| life | 166 | 278 | 238 | 238 | 181.1 (172.5 to 184.6) | 122.3 (120.2 to 125.9) | 159.1 (142.2 to 159.3) | 135.2 (129.6 to 142.6) |"
+      },
+      "abc9": {
+       "v": 159.1,
+       "shown": "159.1",
+       "lo": 142.2,
+       "hi": 159.3,
+       "quote": "| life | 166 | 278 | 238 | 238 | 181.1 (172.5 to 184.6) | 122.3 (120.2 to 125.9) | 159.1 (142.2 to 159.3) | 135.2 (129.6 to 142.6) |"
+      },
+      "hand": {
+       "v": 135.2,
+       "shown": "135.2",
+       "lo": 129.6,
+       "hi": 142.6,
+       "quote": "| life | 166 | 278 | 238 | 238 | 181.1 (172.5 to 184.6) | 122.3 (120.2 to 125.9) | 159.1 (142.2 to 159.3) | 135.2 (129.6 to 142.6) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "median",
+     "values": {
+      "clanker": {
+       "v": 45.7,
+       "shown": "45.7",
+       "lo": 41.1,
+       "hi": 46.4,
+       "quote": "| median | 246 | 256 | 242 | 248 | 45.7 (41.1 to 46.4) | 43.2 (41.5 to 43.5) | 43.1 (41.4 to 44.0) | 43.9 (41.8 to 45.1) |"
+      },
+      "yosys": {
+       "v": 43.2,
+       "shown": "43.2",
+       "lo": 41.5,
+       "hi": 43.5,
+       "quote": "| median | 246 | 256 | 242 | 248 | 45.7 (41.1 to 46.4) | 43.2 (41.5 to 43.5) | 43.1 (41.4 to 44.0) | 43.9 (41.8 to 45.1) |"
+      },
+      "abc9": {
+       "v": 43.1,
+       "shown": "43.1",
+       "lo": 41.4,
+       "hi": 44.0,
+       "quote": "| median | 246 | 256 | 242 | 248 | 45.7 (41.1 to 46.4) | 43.2 (41.5 to 43.5) | 43.1 (41.4 to 44.0) | 43.9 (41.8 to 45.1) |"
+      },
+      "hand": {
+       "v": 43.9,
+       "shown": "43.9",
+       "lo": 41.8,
+       "hi": 45.1,
+       "quote": "| median | 246 | 256 | 242 | 248 | 45.7 (41.1 to 46.4) | 43.2 (41.5 to 43.5) | 43.1 (41.4 to 44.0) | 43.9 (41.8 to 45.1) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "pieces",
+     "values": {
+      "clanker": {
+       "v": 71.1,
+       "shown": "71.1",
+       "lo": 66.2,
+       "hi": 76.9,
+       "quote": "| pieces | 494 | 739 | 633 |  | 71.1 (66.2 to 76.9) | 31.2 (29.6 to 31.7) | 44.7 (43.4 to 45.2) |  |"
+      },
+      "yosys": {
+       "v": 31.2,
+       "shown": "31.2",
+       "lo": 29.6,
+       "hi": 31.7,
+       "quote": "| pieces | 494 | 739 | 633 |  | 71.1 (66.2 to 76.9) | 31.2 (29.6 to 31.7) | 44.7 (43.4 to 45.2) |  |"
+      },
+      "abc9": {
+       "v": 44.7,
+       "shown": "44.7",
+       "lo": 43.4,
+       "hi": 45.2,
+       "quote": "| pieces | 494 | 739 | 633 |  | 71.1 (66.2 to 76.9) | 31.2 (29.6 to 31.7) | 44.7 (43.4 to 45.2) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root",
+     "values": {
+      "clanker": {
+       "v": 41.9,
+       "shown": "41.9",
+       "lo": 41.6,
+       "hi": 42.2,
+       "quote": "| root | 86 | 343 | 117 |  | 41.9 (41.6 to 42.2) | 24.1 (23.2 to 25.7) | 36.7 (34.6 to 37.0) |  |"
+      },
+      "yosys": {
+       "v": 24.1,
+       "shown": "24.1",
+       "lo": 23.2,
+       "hi": 25.7,
+       "quote": "| root | 86 | 343 | 117 |  | 41.9 (41.6 to 42.2) | 24.1 (23.2 to 25.7) | 36.7 (34.6 to 37.0) |  |"
+      },
+      "abc9": {
+       "v": 36.7,
+       "shown": "36.7",
+       "lo": 34.6,
+       "hi": 37.0,
+       "quote": "| root | 86 | 343 | 117 |  | 41.9 (41.6 to 42.2) | 24.1 (23.2 to 25.7) | 36.7 (34.6 to 37.0) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_hold",
+     "values": {
+      "clanker": {
+       "v": 41.6,
+       "shown": "41.6",
+       "lo": 41.0,
+       "hi": 42.1,
+       "quote": "| root_hold | 109 | 367 | 137 |  | 41.6 (41.0 to 42.1) | 24.3 (23.6 to 24.5) | 35.8 (35.3 to 37.0) |  |"
+      },
+      "yosys": {
+       "v": 24.3,
+       "shown": "24.3",
+       "lo": 23.6,
+       "hi": 24.5,
+       "quote": "| root_hold | 109 | 367 | 137 |  | 41.6 (41.0 to 42.1) | 24.3 (23.6 to 24.5) | 35.8 (35.3 to 37.0) |  |"
+      },
+      "abc9": {
+       "v": 35.8,
+       "shown": "35.8",
+       "lo": 35.3,
+       "hi": 37.0,
+       "quote": "| root_hold | 109 | 367 | 137 |  | 41.6 (41.0 to 42.1) | 24.3 (23.6 to 24.5) | 35.8 (35.3 to 37.0) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_late",
+     "values": {
+      "clanker": {
+       "v": 45.9,
+       "shown": "45.9",
+       "lo": 45.1,
+       "hi": 46.5,
+       "quote": "| root_late | 153 | 393 | 167 |  | 45.9 (45.1 to 46.5) | 24.9 (24.1 to 25.2) | 36.8 (35.3 to 37.8) |  |"
+      },
+      "yosys": {
+       "v": 24.9,
+       "shown": "24.9",
+       "lo": 24.1,
+       "hi": 25.2,
+       "quote": "| root_late | 153 | 393 | 167 |  | 45.9 (45.1 to 46.5) | 24.9 (24.1 to 25.2) | 36.8 (35.3 to 37.8) |  |"
+      },
+      "abc9": {
+       "v": 36.8,
+       "shown": "36.8",
+       "lo": 35.3,
+       "hi": 37.8,
+       "quote": "| root_late | 153 | 393 | 167 |  | 45.9 (45.1 to 46.5) | 24.9 (24.1 to 25.2) | 36.8 (35.3 to 37.8) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_pipe",
+     "values": {
+      "clanker": {
+       "v": 112.9,
+       "shown": "112.9",
+       "lo": 111.0,
+       "hi": 115.8,
+       "quote": "| root_pipe | 174 | 394 | 357 |  | 112.9 (111.0 to 115.8) | 89.6 (82.0 to 92.3) | 84.5 (80.7 to 86.1) |  |"
+      },
+      "yosys": {
+       "v": 89.6,
+       "shown": "89.6",
+       "lo": 82.0,
+       "hi": 92.3,
+       "quote": "| root_pipe | 174 | 394 | 357 |  | 112.9 (111.0 to 115.8) | 89.6 (82.0 to 92.3) | 84.5 (80.7 to 86.1) |  |"
+      },
+      "abc9": {
+       "v": 84.5,
+       "shown": "84.5",
+       "lo": 80.7,
+       "hi": 86.1,
+       "quote": "| root_pipe | 174 | 394 | 357 |  | 112.9 (111.0 to 115.8) | 89.6 (82.0 to 92.3) | 84.5 (80.7 to 86.1) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "root_steps",
+     "values": {
+      "clanker": {
+       "v": 115.5,
+       "shown": "115.5",
+       "lo": 107.0,
+       "hi": 120.7,
+       "quote": "| root_steps | 144 | 173 | 133 |  | 115.5 (107.0 to 120.7) | 90.3 (88.4 to 95.0) | 115.6 (108.0 to 115.9) |  |"
+      },
+      "yosys": {
+       "v": 90.3,
+       "shown": "90.3",
+       "lo": 88.4,
+       "hi": 95.0,
+       "quote": "| root_steps | 144 | 173 | 133 |  | 115.5 (107.0 to 120.7) | 90.3 (88.4 to 95.0) | 115.6 (108.0 to 115.9) |  |"
+      },
+      "abc9": {
+       "v": 115.6,
+       "shown": "115.6",
+       "lo": 108.0,
+       "hi": 115.9,
+       "quote": "| root_steps | 144 | 173 | 133 |  | 115.5 (107.0 to 120.7) | 90.3 (88.4 to 95.0) | 115.6 (108.0 to 115.9) |  |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    },
+    {
+     "label": "updown",
+     "values": {
+      "clanker": {
+       "v": 135.9,
+       "shown": "135.9",
+       "lo": 122.9,
+       "hi": 147.7,
+       "quote": "| updown | 60 | 78 | 74 | 71 | 135.9 (122.9 to 147.7) | 140.7 (123.9 to 147.5) | 149.8 (138.2 to 149.8) | 135.6 (130.0 to 137.7) |"
+      },
+      "yosys": {
+       "v": 140.7,
+       "shown": "140.7",
+       "lo": 123.9,
+       "hi": 147.5,
+       "quote": "| updown | 60 | 78 | 74 | 71 | 135.9 (122.9 to 147.7) | 140.7 (123.9 to 147.5) | 149.8 (138.2 to 149.8) | 135.6 (130.0 to 137.7) |"
+      },
+      "abc9": {
+       "v": 149.8,
+       "shown": "149.8",
+       "lo": 138.2,
+       "hi": 149.8,
+       "quote": "| updown | 60 | 78 | 74 | 71 | 135.9 (122.9 to 147.7) | 140.7 (123.9 to 147.5) | 149.8 (138.2 to 149.8) | 135.6 (130.0 to 137.7) |"
+      },
+      "hand": {
+       "v": 135.6,
+       "shown": "135.6",
+       "lo": 130.0,
+       "hi": 137.7,
+       "quote": "| updown | 60 | 78 | 74 | 71 | 135.9 (122.9 to 147.7) | 140.7 (123.9 to 147.5) | 149.8 (138.2 to 149.8) | 135.6 (130.0 to 137.7) |"
+      }
+     },
+     "board": "fpga",
+     "opt": "n/a",
+     "source": "bench/fpga/results/race.md",
+     "run": "",
+     "as_of": "2026-12-16",
+     "note": ""
+    }
+   ],
+   "caveat": "A placing tool starts from a seed, and another seed gives another rate. Each figure is the middle of five, and two sides whose spreads overlap are called level. It is the tool's reckoning and not a measurement on a chip."
+  }
+ ]
+}

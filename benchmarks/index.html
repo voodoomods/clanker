@@ -1,0 +1,5482 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Every measurement of clanker on MCUs, FPGAs, GPUs and CPUs, against the usual tool for each, with the raw run behind each figure and the losses in plain sight.">
+      
+      
+        <meta name="author" content="VoodooMods">
+      
+      
+        <link rel="canonical" href="https://clankerlang.dev/benchmarks/">
+      
+      
+        <link rel="prev" href="../resources/faq/">
+      
+      
+        <link rel="next" href="language/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/img/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+    
+    
+  <title>Benchmarks | Clanker language</title>
+
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+  
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=IBM+Plex+Sans:300,300i,400,400i,700,700i%7CIBM+Plex+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"IBM Plex Sans";--md-code-font:"IBM Plex Mono"}</style>
+      
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,800&display=swap">
+
+    
+      <link rel="stylesheet" href="../assets/extra.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <meta property="og:type" content="website">
+  
+  <meta property="og:title" content="Benchmarks | Clanker language">
+  <meta property="og:description" content="Every measurement of clanker on MCUs, FPGAs, GPUs and CPUs, against the usual tool for each, with the raw run behind each figure and the losses in plain sight.">
+  
+  <meta property="og:image" content="https://clankerlang.dev/assets/img/social.png">
+  <meta name="twitter:card" content="summary_large_image">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#benchmarks" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+        <aside class="md-banner">
+          <div class="md-banner__inner md-grid md-typeset">
+            
+            
+  
+    Clanker is an alpha: the language and its library still change.
+    <a href="../resources/limitations/">What works today</a>
+  
+
+          </div>
+          
+        </aside>
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Clanker" class="md-header__button md-logo" aria-label="Clanker" data-md-component="logo">
+      
+  <img src="../assets/img/clanker-badge-96.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Clanker
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Benchmarks
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../learn/install/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Download
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../mcu/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  MCUs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../fpga/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  FPGAs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../gpu/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  GPUs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../cpu/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  CPUs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../learn/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Learn
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="./" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Benchmarks
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../reference/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Clanker" class="md-nav__button md-logo" aria-label="Clanker" data-md-component="logo">
+      
+  <img src="../assets/img/clanker-badge-96.png" alt="logo">
+
+    </a>
+    Clanker
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Download
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../mcu/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCUs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    MCUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../mcu/boards/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first program
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Your first program
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/boards/esp32-s3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32-S3
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/boards/pico-2-w/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Raspberry Pi Pico 2 W
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/boards/stm32h7/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    STM32H7
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/boards/esp32/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/boards/rp2040/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    RP2040
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/boards/nrf52840/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    nRF52840 (nice!nano)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/boards/esp32-p4/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32-P4
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/boards/esp8266/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP8266
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/boards/arduino-uno/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino Uno
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/boards/arduino-leonardo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino Leonardo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/boards/ch32v003/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CH32V003
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/no-board/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Without a board
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/console/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reading the console
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/registers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Registers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/interrupts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interrupts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcu/your-board/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add your own board
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../examples/mcu/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mcu/first/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    First programs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mcu/all-boards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Every board
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mcu/esp32-s3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32-S3
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mcu/pico-2-w/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pico 2 W
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mcu/stm32h7/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    STM32H7
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mcu/xiao-esp32s3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    XIAO ESP32-S3 Sense
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mcu/esp32/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mcu/rp2040/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pico and CANBed Dual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mcu/arduino-uno/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino Uno and Nano
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mcu/arduino-leonardo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino Leonardo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/mcu/ch32v003/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CH32V003
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../fpga/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FPGAs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    FPGAs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fpga/first-circuit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first circuit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fpga/boards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FPGA boards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fpga/language/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A program as a circuit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fpga/timing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Work over several clocks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fpga/checked/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How a circuit is checked
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/fpga/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../gpu/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GPUs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    GPUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gpu/first-kernel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first kernel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gpu/fast/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What makes a kernel fast
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gpu/from-a-program/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Kernels from a program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gpu/language-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A language model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../cpu/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CPUs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    CPUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cpu/first-program/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cpu/gui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Windows and pictures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cpu/sound/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sound
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cpu/files/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/cpu/gui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programs with windows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/cpu/gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A program and its kernels
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/cpu/llm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Talking to a language model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../learn/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Learn
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Learn
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../tour/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The tour
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7_3" id="__nav_7_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    The tour
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tour/01-hello/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Hello
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tour/02-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tour/03-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tour/04-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tour/05-structs-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Structs and enums
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tour/06-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tour/07-checks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tour/08-next/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Where next
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../coming-from/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7_4" id="__nav_7_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Coming from
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from/c/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from/rust/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from/csharp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C#
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from/arduino/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coming-from/verilog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verilog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    All examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../resources/faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="./" class="md-nav__link md-nav__link--active">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link md-nav__link--active" for="__nav_8" id="__nav_8_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Benchmarks
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_8_2" id="__nav_8_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCUs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    MCUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="language/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The language
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="size/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Firmware size
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="drivers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Drivers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="network/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Network
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="crypto/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cryptography
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="tls/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    TLS
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="vectors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Vectors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="camera-ai/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Camera and AI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="small-chips/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Small chips
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_8_3" id="__nav_8_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FPGAs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    FPGAs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="fpga/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Against Verilog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_8_4" id="__nav_8_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GPUs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    GPUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Against CUDA and HIP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A language model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_8_5" id="__nav_8_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CPUs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    CPUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Against clang and gcc
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../reference/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_9" id="__nav_9_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/files-and-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Files and names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Types and values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expressions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/statements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Statements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions and parameters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/structs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Structs and methods
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays and spans
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/text/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Text and strings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/json-and-rest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    JSON and REST
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enums
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/registers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Registers and devices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/attributes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Attributes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/interrupts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interrupts and sharing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/atomic/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Atomic
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/checks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Checks and requires
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/references/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    References and aliasing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/program/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A firmware's life
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/c/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mixing with C
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9_22" >
+        
+          
+          <label class="md-nav__link" for="__nav_9_22" id="__nav_9_22_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    About
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_9_22_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9_22">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    About
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../resources/limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../resources/whitepaper/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    White paper
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../resources/changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../resources/language-changes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How the language changes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/style/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Writing the docs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-map" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The map
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#by-hardware" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        By hardware
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="By hardware">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#mcus" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MCUs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fpgas" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        FPGAs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#gpus" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GPUs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cpus" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CPUs
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-clanker-loses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where clanker loses
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-to-read-them" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How to read the charts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-they-were-made" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How they were made
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="benchmarks">Benchmarks<a class="headerlink" href="#benchmarks" title="Permanent link">&para;</a></h1>
+<p>On each kind of hardware clanker is measured against what you would use
+there instead: C, Rust and the makers' libraries on a microcontroller,
+Verilog on an FPGA, CUDA and HIP on a graphics card, clang and gcc on a
+computer. There are <strong>4,705 figures</strong> on these pages, and each names
+the run it came from.</p>
+<h2 id="the-map">The map<a class="headerlink" href="#the-map" title="Permanent link">&para;</a></h2>
+<div class="ck-map" role="group" aria-label="How clanker does on each piece of hardware"><div class="ck-map__row ck-map__axis" aria-hidden="true"><span></span><span class="ck-map__track"><i class="ck-map__tick" style="left:2.83%">4x behind</i><i class="ck-map__tick" style="left:18.20%">2x</i><i class="ck-map__tick" style="left:33.57%">level</i><i class="ck-map__tick" style="left:48.94%">2x</i><i class="ck-map__tick" style="left:64.31%">4x</i><i class="ck-map__tick" style="left:79.68%">8x</i><i class="ck-map__tick" style="left:95.05%">16x ahead</i></span><span></span></div><p class="ck-map__part">MCUs</p><a class="ck-map__row" href="language/#kernels-esp32s3-sdk" aria-label="ESP32-S3, 8 kernels, time: ahead in 7, level in 1, behind in 0"><span class="ck-map__name">ESP32-S3<small>8 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.97%;--lane:0" title="heapsort: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:37.70%;--lane:0" title="particles: 20% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:37.77%;--lane:-1" title="mandel_f32: 21% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:39.43%;--lane:0" title="xtea: 30% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:44.63%;--lane:0" title="matmul_f32: 1.6x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:45.02%;--lane:-1" title="sieve: 1.7x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:62.64%;--lane:0" title="fir_i16: 3.7x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:70.77%;--lane:0" title="crc32: 5.4x ahead"></i></span><span class="ck-map__count"><b>7</b> / 1 / 0</span></a><a class="ck-map__row" href="language/#kernels-stm32h7-sdk" aria-label="STM32H7, 8 kernels, time: ahead in 5, level in 3, behind in 0"><span class="ck-map__name">STM32H7<small>8 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.57%;--lane:0" title="mandel_f32: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.57%;--lane:-1" title="crc32: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.60%;--lane:1" title="sieve: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.25%;--lane:-2" title="heapsort: 3% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:39.52%;--lane:0" title="particles: 31% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:41.74%;--lane:0" title="matmul_f32: 45% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:42.08%;--lane:-1" title="xtea: 47% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:46.03%;--lane:0" title="fir_i16: 1.8x ahead"></i></span><span class="ck-map__count"><b>5</b> / 3 / 0</span></a><a class="ck-map__row" href="language/#kernels-rp2350-sdk" aria-label="RP2350 (Pico 2 W), 8 kernels, time: ahead in 6, level in 2, behind in 0"><span class="ck-map__name">RP2350 (Pico 2 W)<small>8 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.59%;--lane:0" title="heapsort: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.72%;--lane:-1" title="mandel_f32: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.83%;--lane:1" title="crc32: 6% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.86%;--lane:-2" title="sieve: 6% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.93%;--lane:2" title="matmul_f32: 6% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:38.01%;--lane:0" title="xtea: 22% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:39.63%;--lane:0" title="particles: 31% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:46.73%;--lane:0" title="fir_i16: 1.8x ahead"></i></span><span class="ck-map__count"><b>6</b> / 2 / 0</span></a><a class="ck-map__row" href="language/#kernels-nrf52840" aria-label="nRF52840, 8 kernels, time: ahead in 8, level in 0, behind in 0"><span class="ck-map__name">nRF52840<small>8 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:36.76%;--lane:0" title="heapsort: 15% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:38.53%;--lane:0" title="mandel_f32: 25% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:43.96%;--lane:0" title="xtea: 1.6x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:44.14%;--lane:-1" title="particles: 1.6x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:47.27%;--lane:0" title="sieve: 1.9x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:54.26%;--lane:0" title="matmul_f32: 2.5x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:61.21%;--lane:0" title="fir_i16: 3.5x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:68.70%;--lane:0" title="crc32: 4.9x ahead"></i></span><span class="ck-map__count"><b>8</b> / 0 / 0</span></a><a class="ck-map__row" href="language/#kernels-esp32-own" aria-label="ESP32, 8 kernels, time: ahead in 7, level in 1, behind in 0"><span class="ck-map__name">ESP32<small>8 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.92%;--lane:0" title="heapsort: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:37.25%;--lane:0" title="mandel_f32: 18% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:40.15%;--lane:0" title="xtea: 35% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:44.79%;--lane:0" title="sieve: 1.7x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:44.98%;--lane:-1" title="particles: 1.7x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:49.51%;--lane:0" title="fir_i16: 2.1x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:60.90%;--lane:0" title="matmul_f32: 3.4x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:73.29%;--lane:0" title="crc32: 6.0x ahead"></i></span><span class="ck-map__count"><b>7</b> / 1 / 0</span></a><a class="ck-map__row" href="language/#kernels-rp2040-own" aria-label="RP2040, 8 kernels, time: ahead in 5, level in 0, behind in 3"><span class="ck-map__name">RP2040<small>8 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--behind" style="left:22.95%;--lane:0" title="mandel_f32: 1.6x behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:25.72%;--lane:0" title="matmul_f32: 43% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:31.92%;--lane:0" title="heapsort: 8% behind"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.27%;--lane:0" title="sieve: 3% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:35.61%;--lane:-1" title="xtea: 10% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:37.10%;--lane:0" title="fir_i16: 17% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:37.11%;--lane:1" title="particles: 17% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:83.62%;--lane:0" title="crc32: 9.6x ahead"></i></span><span class="ck-map__count"><b>5</b> / 0 / 3</span></a><a class="ck-map__row" href="language/#kernels-esp32p4-own" aria-label="ESP32-P4, 8 kernels, time: ahead in 2, level in 1, behind in 5"><span class="ck-map__name">ESP32-P4<small>8 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--behind" style="left:14.86%;--lane:0" title="sieve: 2.3x behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:17.82%;--lane:0" title="mandel_f32: 2.0x behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:20.61%;--lane:0" title="heapsort: 1.8x behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:28.12%;--lane:0" title="xtea: 28% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:28.79%;--lane:-1" title="particles: 24% behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.69%;--lane:0" title="fir_i16: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:35.67%;--lane:0" title="matmul_f32: 10% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:59.03%;--lane:0" title="crc32: 3.2x ahead"></i></span><span class="ck-map__count"><b>2</b> / 1 / 5</span></a><p class="ck-map__part">FPGAs</p><a class="ck-map__row" href="fpga/#fpga-cyclone4-logic" aria-label="Cyclone IV E: size, 14 circuits, logic: ahead in 9, level in 3, behind in 2"><span class="ck-map__name">Cyclone IV E: size<small>14 circuits, logic</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--behind" style="left:27.87%;--lane:0" title="find: 29% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:31.17%;--lane:0" title="median: 11% behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.18%;--lane:0" title="updown: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.57%;--lane:-1" title="button: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.57%;--lane:1" title="crc: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.83%;--lane:0" title="root_pipe: 6% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:36.12%;--lane:-1" title="life: 12% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:37.70%;--lane:0" title="pieces: 20% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:37.79%;--lane:-1" title="hello: 21% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:38.15%;--lane:1" title="root_late: 23% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:38.64%;--lane:-2" title="root_steps: 26% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:39.79%;--lane:0" title="blink: 32% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:39.95%;--lane:-1" title="root: 33% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:40.88%;--lane:1" title="root_hold: 39% ahead"></i></span><span class="ck-map__count"><b>9</b> / 3 / 2</span></a><a class="ck-map__row" href="fpga/#fpga-cyclone4-clock" aria-label="Cyclone IV E: speed, 14 circuits, clock rate: ahead in 1, level in 8, behind in 5"><span class="ck-map__name">Cyclone IV E: speed<small>14 circuits, clock rate</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--behind" style="left:28.94%;--lane:0" title="crc: 23% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:29.91%;--lane:-1" title="root_pipe: 18% behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:31.14%;--lane:0" title="root_steps: level"></i><i class="ck-map__dot ck-map__dot--behind" style="left:31.62%;--lane:-1" title="blink: 9% behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:31.68%;--lane:1" title="find: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.16%;--lane:-2" title="root: level"></i><i class="ck-map__dot ck-map__dot--behind" style="left:32.18%;--lane:2" title="median: 6% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:32.33%;--lane:-3" title="root_hold: 6% behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.48%;--lane:3" title="root_late: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.55%;--lane:3" title="life: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.70%;--lane:0" title="updown: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.81%;--lane:-3" title="hello: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.01%;--lane:3" title="button: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:35.90%;--lane:0" title="pieces: 11% ahead"></i></span><span class="ck-map__count"><b>1</b> / 8 / 5</span></a><a class="ck-map__row" href="fpga/#fpga-ice40-logic" aria-label="iCE40: size, 14 circuits, logic: ahead in 10, level in 2, behind in 2"><span class="ck-map__name">iCE40: size<small>14 circuits, logic</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--behind" style="left:31.81%;--lane:0" title="root_steps: 8% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:32.85%;--lane:-1" title="find: 3% behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.21%;--lane:1" title="median: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.57%;--lane:0" title="crc: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.77%;--lane:-1" title="blink: 6% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:35.25%;--lane:0" title="hello: 8% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:35.52%;--lane:1" title="root_late: 9% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:36.75%;--lane:-1" title="button: 15% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:37.31%;--lane:0" title="updown: 18% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:38.64%;--lane:-1" title="root_hold: 26% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:39.07%;--lane:0" title="pieces: 28% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:40.40%;--lane:-1" title="root: 36% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:41.56%;--lane:0" title="life: 43% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:49.51%;--lane:0" title="root_pipe: 2.1x ahead"></i></span><span class="ck-map__count"><b>10</b> / 2 / 2</span></a><a class="ck-map__row" href="fpga/#fpga-ice40-clock" aria-label="iCE40: speed, 14 circuits, clock rate: ahead in 8, level in 6, behind in 0"><span class="ck-map__name">iCE40: speed<small>14 circuits, clock rate</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--level" style="left:31.41%;--lane:0" title="updown: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.22%;--lane:-1" title="hello: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.10%;--lane:0" title="button: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.36%;--lane:1" title="blink: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.55%;--lane:-2" title="root_steps: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:34.46%;--lane:-1" title="median: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:36.45%;--lane:0" title="life: 14% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:36.51%;--lane:-1" title="root: 14% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:36.60%;--lane:1" title="find: 15% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:36.90%;--lane:-2" title="root_hold: 16% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:38.47%;--lane:0" title="root_late: 25% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:38.70%;--lane:-1" title="root_pipe: 26% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:41.37%;--lane:0" title="crc: 42% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:43.86%;--lane:0" title="pieces: 1.6x ahead"></i></span><span class="ck-map__count"><b>8</b> / 6 / 0</span></a><p class="ck-map__part">GPUs</p><a class="ck-map__row" href="gpu/#gpu-rtx5060" aria-label="RTX 5060 Laptop, 10 kernels, time: ahead in 1, level in 9, behind in 0"><span class="ck-map__name">RTX 5060 Laptop<small>10 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.27%;--lane:0" title="matmul_group: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.47%;--lane:-1" title="blur: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.60%;--lane:1" title="mandel: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.62%;--lane:-2" title="histogram: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:34.05%;--lane:2" title="life: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:34.15%;--lane:-3" title="matmul: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:34.39%;--lane:3" title="saxpy: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:34.53%;--lane:3" title="sum_groups: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:35.11%;--lane:0" title="sha256: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:38.32%;--lane:0" title="nbody: 24% ahead"></i></span><span class="ck-map__count"><b>1</b> / 9 / 0</span></a><a class="ck-map__row" href="gpu/#gpu-gtx1650s" aria-label="GTX 1650 SUPER, 10 kernels, time: ahead in 0, level in 10, behind in 0"><span class="ck-map__name">GTX 1650 SUPER<small>10 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.12%;--lane:0" title="nbody: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.22%;--lane:-1" title="matmul_group: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.25%;--lane:1" title="matmul: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.43%;--lane:-2" title="sum_groups: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.60%;--lane:2" title="histogram: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.60%;--lane:-3" title="sha256: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.63%;--lane:3" title="blur: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.71%;--lane:3" title="life: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.79%;--lane:-3" title="mandel: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.82%;--lane:3" title="saxpy: level"></i></span><span class="ck-map__count"><b>0</b> / 10 / 0</span></a><a class="ck-map__row" href="gpu/#gpu-bc250" aria-label="AMD BC-250, 10 kernels, time: ahead in 1, level in 7, behind in 2"><span class="ck-map__name">AMD BC-250<small>10 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--behind" style="left:32.28%;--lane:0" title="life: 6% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:32.59%;--lane:-1" title="mandel: 5% behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.21%;--lane:1" title="matmul: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.48%;--lane:-2" title="saxpy: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.55%;--lane:2" title="matmul_group: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.57%;--lane:-3" title="histogram: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.59%;--lane:3" title="sha256: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.74%;--lane:3" title="nbody: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.83%;--lane:-3" title="sum_groups: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.71%;--lane:0" title="blur: 5% ahead"></i></span><span class="ck-map__count"><b>1</b> / 7 / 2</span></a><a class="ck-map__row" href="models/#models-rtx5060" aria-label="RTX 5060: a model, tokens a second: ahead in 4, level in 1, behind in 0"><span class="ck-map__name">RTX 5060: a model<small>tokens a second</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.97%;--lane:0" title="Writing, after a short prompt: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.08%;--lane:-1" title="Reading 3,500 tokens: 2% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.90%;--lane:1" title="Writing, after 512 tokens: 6% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:35.27%;--lane:-2" title="Writing, after 3,500 tokens: 8% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:35.96%;--lane:0" title="Reading 512 tokens: 11% ahead"></i></span><span class="ck-map__count"><b>4</b> / 1 / 0</span></a><a class="ck-map__row" href="models/#models-gtx1650s" aria-label="GTX 1650: a model, tokens a second: ahead in 5, level in 0, behind in 0"><span class="ck-map__name">GTX 1650: a model<small>tokens a second</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.53%;--lane:0" title="Writing, after a short prompt: 4% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.62%;--lane:-1" title="Writing, after 3,500 tokens: 5% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:36.13%;--lane:0" title="Writing, after 512 tokens: 12% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:52.24%;--lane:0" title="Reading 3,500 tokens: 2.3x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:55.33%;--lane:0" title="Reading 512 tokens: 2.7x ahead"></i></span><span class="ck-map__count"><b>5</b> / 0 / 0</span></a><a class="ck-map__row" href="models/#models-bc250" aria-label="BC-250: a model, tokens a second: ahead in 5, level in 0, behind in 0"><span class="ck-map__name">BC-250: a model<small>tokens a second</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.24%;--lane:0" title="Writing, after 3,500 tokens: 3% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:35.69%;--lane:-1" title="Writing, after 512 tokens: 10% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:36.01%;--lane:0" title="Writing, after a short prompt: 12% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:37.45%;--lane:-1" title="Reading 3,500 tokens: 19% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:42.02%;--lane:0" title="Reading 512 tokens: 46% ahead"></i></span><span class="ck-map__count"><b>5</b> / 0 / 0</span></a><p class="ck-map__part">CPUs</p><a class="ck-map__row" href="cpu/#cpu-kernels-raptorlake" aria-label="Core 7 240H, 24 kernels, time: ahead in 4, level in 19, behind in 1"><span class="ck-map__name">Core 7 240H<small>24 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--behind" style="left:2.51%;--lane:0" title="imatmul_i32: 4.1x behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:27.79%;--lane:0" title="jacobi_f32: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:29.63%;--lane:0" title="pdist_f32: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:31.26%;--lane:0" title="tri_f64: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:31.58%;--lane:-1" title="saxpy: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.23%;--lane:1" title="recur_f64: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.51%;--lane:-2" title="nbody_f64: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.75%;--lane:2" title="particles: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.96%;--lane:0" title="cond_f32: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.16%;--lane:-1" title="heapsort: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.22%;--lane:-3" title="sieve: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.24%;--lane:3" title="hist: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.43%;--lane:3" title="mandel_f32: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.64%;--lane:-3" title="fir_i16: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.66%;--lane:3" title="xtea: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.79%;--lane:1" title="mix64: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:34.32%;--lane:-2" title="conv2d_f32: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:40.93%;--lane:0" title="matmul_f32: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:45.67%;--lane:0" title="dmatmul_f64: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:57.66%;--lane:0" title="crc32: 3.0x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:70.08%;--lane:0" title="horner_f64: 5.2x ahead"></i><i class="ck-map__dot ck-map__dot--level" style="left:86.36%;--lane:0" title="firf_f32: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:86.96%;--lane:-1" title="cov_f64: 11x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:93.09%;--lane:0" title="mvt_f32: 15x ahead"></i></span><span class="ck-map__count"><b>4</b> / 19 / 1</span></a><a class="ck-map__row" href="cpu/#cpu-kernels-znver2" aria-label="AMD Zen 2, 24 kernels, time: ahead in 10, level in 6, behind in 8"><span class="ck-map__name">AMD Zen 2<small>24 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--behind" style="left:12.65%;--lane:0" title="imatmul_i32: 2.6x behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:21.92%;--lane:0" title="pdist_f32: 1.7x behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:26.93%;--lane:0" title="tri_f64: 35% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:28.49%;--lane:0" title="jacobi_f32: 26% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:31.89%;--lane:0" title="fir_i16: 8% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:32.32%;--lane:-1" title="conv2d_f32: 6% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:32.61%;--lane:1" title="xtea: 4% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:33.12%;--lane:-2" title="mandel_f32: 2% behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.26%;--lane:2" title="sieve: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.50%;--lane:0" title="particles: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.56%;--lane:-3" title="hist: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.57%;--lane:3" title="nbody_f64: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.57%;--lane:3" title="saxpy: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.93%;--lane:-1" title="cond_f32: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.29%;--lane:1" title="mix64: 3% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.49%;--lane:-3" title="recur_f64: 4% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:34.71%;--lane:-2" title="heapsort: 5% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:44.30%;--lane:0" title="matmul_f32: 1.6x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:51.53%;--lane:0" title="dmatmul_f64: 2.2x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:57.86%;--lane:0" title="crc32: 3.0x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:74.79%;--lane:0" title="cov_f64: 6.4x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:75.27%;--lane:-1" title="horner_f64: 6.6x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:85.84%;--lane:0" title="firf_f32: 11x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:95.97%;--lane:0" title="mvt_f32: 17x ahead"></i></span><span class="ck-map__count"><b>10</b> / 6 / 8</span></a><a class="ck-map__row" href="cpu/#cpu-kernels-ivybridge" aria-label="Core i7-3770, 24 kernels, time: ahead in 7, level in 10, behind in 7"><span class="ck-map__name">Core i7-3770<small>24 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--behind" style="left:11.34%;--lane:0" title="imatmul_i32: 2.7x behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:21.62%;--lane:0" title="mix64: 1.7x behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:25.83%;--lane:0" title="jacobi_f32: 42% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:27.17%;--lane:-1" title="pdist_f32: 33% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:31.17%;--lane:0" title="sieve: 11% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:31.44%;--lane:-1" title="xtea: 10% behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.27%;--lane:1" title="cond_f32: level"></i><i class="ck-map__dot ck-map__dot--behind" style="left:32.55%;--lane:-2" title="particles: 5% behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.11%;--lane:0" title="conv2d_f32: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.22%;--lane:-1" title="fir_i16: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.25%;--lane:2" title="recur_f64: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.39%;--lane:-3" title="saxpy: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.53%;--lane:3" title="mandel_f32: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.57%;--lane:3" title="nbody_f64: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.63%;--lane:-3" title="tri_f64: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.81%;--lane:3" title="heapsort: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.90%;--lane:1" title="hist: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:39.39%;--lane:0" title="matmul_f32: 30% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:44.96%;--lane:0" title="dmatmul_f64: 1.7x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:57.83%;--lane:0" title="crc32: 3.0x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:71.88%;--lane:0" title="cov_f64: 5.6x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:73.87%;--lane:0" title="horner_f64: 6.2x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:74.91%;--lane:-1" title="firf_f32: 6.5x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:91.62%;--lane:0" title="mvt_f32: 14x ahead"></i></span><span class="ck-map__count"><b>7</b> / 10 / 7</span></a><a class="ck-map__row" href="cpu/#cpu-kernels-cortex-a76" aria-label="Raspberry Pi 5, 24 kernels, time: ahead in 9, level in 7, behind in 8"><span class="ck-map__name">Raspberry Pi 5<small>24 kernels, time</small></span><span class="ck-map__track"><i class="ck-map__line" style="left:2.83%"></i><i class="ck-map__line" style="left:18.20%"></i><i class="ck-map__line ck-map__line--one" style="left:33.57%"></i><i class="ck-map__line" style="left:48.94%"></i><i class="ck-map__line" style="left:64.31%"></i><i class="ck-map__line" style="left:79.68%"></i><i class="ck-map__line" style="left:95.05%"></i><i class="ck-map__dot ck-map__dot--behind" style="left:15.85%;--lane:0" title="imatmul_i32: 2.2x behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:25.13%;--lane:0" title="jacobi_f32: 46% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:28.26%;--lane:0" title="particles: 27% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:29.19%;--lane:-1" title="tri_f64: 22% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:29.20%;--lane:1" title="cond_f32: 22% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:30.26%;--lane:0" title="heapsort: 16% behind"></i><i class="ck-map__dot ck-map__dot--behind" style="left:31.37%;--lane:-1" title="conv2d_f32: 10% behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.44%;--lane:0" title="sieve: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:32.71%;--lane:1" title="recur_f64: level"></i><i class="ck-map__dot ck-map__dot--behind" style="left:32.75%;--lane:-2" title="pdist_f32: 4% behind"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.33%;--lane:-1" title="xtea: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.49%;--lane:2" title="mandel_f32: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.57%;--lane:-3" title="mix64: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.67%;--lane:3" title="fir_i16: level"></i><i class="ck-map__dot ck-map__dot--level" style="left:33.88%;--lane:3" title="saxpy: level"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:35.79%;--lane:0" title="hist: 11% ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:45.17%;--lane:0" title="nbody_f64: 1.7x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:49.10%;--lane:0" title="matmul_f32: 2.0x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:51.18%;--lane:0" title="crc32: 2.2x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:53.94%;--lane:0" title="dmatmul_f64: 2.5x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:56.48%;--lane:0" title="horner_f64: 2.8x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:62.16%;--lane:0" title="mvt_f32: 3.6x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:67.27%;--lane:0" title="cov_f64: 4.6x ahead"></i><i class="ck-map__dot ck-map__dot--ahead" style="left:74.76%;--lane:0" title="firf_f32: 6.4x ahead"></i></span><span class="ck-map__count"><b>9</b> / 7 / 8</span></a><p class="ck-map__key"><span><i class="ck-map__dot ck-map__dot--ahead"></i>clanker ahead</span><span><i class="ck-map__dot ck-map__dot--level"></i>level</span><span><i class="ck-map__dot ck-map__dot--behind"></i>clanker behind</span><span>One dot is one kernel, circuit or test, against the best of the other sides. At the right: ahead / level / behind.</span></p></div>
+
+<p>A row is compared with its own rival, never with the row above it: the
+same kernel has other sizes on a computer than on a chip. So there is no
+total and no average over the hardware.</p>
+<p>Read these rows with care:</p>
+<ul>
+<li><strong>ESP32-P4:</strong> clanker leaves the chip at 200 MHz, where C on ESP-IDF runs
+  it at 400.</li>
+<li><strong>ESP32:</strong> the C runs from flash, as a task of FreeRTOS. Clanker's
+  firmware runs from RAM.</li>
+<li><strong>The graphics cards' kernels</strong> are short and many of them wait for
+  memory, so both sides finish together. <em>Level</em> there means inside the
+  rounds' own spread. Kernels that run for a few microseconds are 2 to 12%
+  behind on the BC-250.</li>
+<li><strong>A CRC written as a plain loop</strong> is the dot furthest to the right, on
+  most chips and computers. That is one optimization, seen many times.</li>
+<li><strong>A language model:</strong> one model, against llama.cpp. On the GTX 1650 it is
+  the build that ollama ships.</li>
+</ul>
+<h2 id="by-hardware">By hardware<a class="headerlink" href="#by-hardware" title="Permanent link">&para;</a></h2>
+<h3 id="mcus">MCUs<a class="headerlink" href="#mcus" title="Permanent link">&para;</a></h3>
+<div class="ck-score"><a class="ck-score__card" href="language/"><span class="ck-score__title">The language against C and Rust</span><span class="ck-score__text">Compute kernels in clanker, C and Rust, and the runtime&#x27;s own arithmetic against libgcc.</span><span class="ck-split" role="img" aria-label="ahead in 127, level in 17, behind in 84"><i class="ck-split__ahead" style="width:55.70%"></i><i class="ck-split__level" style="width:7.46%"></i><i class="ck-split__behind" style="width:36.84%"></i></span><span class="ck-score__counts"><span><b>127</b> ahead</span><span><b>17</b> level</span><span><b>84</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-15">15 December 2026</time></span></a><a class="ck-score__card" href="size/"><span class="ck-score__title">Firmware size and the cost of checks</span><span class="ck-score__text">What a firmware weighs, and what the language&#x27;s checks cost.</span><span class="ck-split" role="img" aria-label="ahead in 4, level in 7, behind in 11"><i class="ck-split__ahead" style="width:18.18%"></i><i class="ck-split__level" style="width:31.82%"></i><i class="ck-split__behind" style="width:50.00%"></i></span><span class="ck-score__counts"><span><b>4</b> ahead</span><span><b>7</b> level</span><span><b>11</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-14">14 December 2026</time></span></a><a class="ck-score__card" href="memory/"><span class="ck-score__title">Memory: RAM, stack and heap</span><span class="ck-score__text">RAM, stack and heap: what each side holds while it does the same work. The same rows as on the other pages, in one place.</span><span class="ck-split" role="img" aria-label="ahead in 50, level in 32, behind in 60"><i class="ck-split__ahead" style="width:35.21%"></i><i class="ck-split__level" style="width:22.54%"></i><i class="ck-split__behind" style="width:42.25%"></i></span><span class="ck-score__counts"><span><b>50</b> ahead</span><span><b>32</b> level</span><span><b>60</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-15">15 December 2026</time></span></a><a class="ck-score__card" href="drivers/"><span class="ck-score__title">Drivers and bare firmware</span><span class="ck-score__text">Interrupts, pins, time, UART, PWM, ADC, SPI, I2C, DMA, against the vendors&#x27; C and Rust.</span><span class="ck-split" role="img" aria-label="ahead in 78, level in 139, behind in 161"><i class="ck-split__ahead" style="width:20.63%"></i><i class="ck-split__level" style="width:36.77%"></i><i class="ck-split__behind" style="width:42.59%"></i></span><span class="ck-score__counts"><span><b>78</b> ahead</span><span><b>139</b> level</span><span><b>161</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-14">14 December 2026</time></span></a><a class="ck-score__card" href="tasks/"><span class="ck-score__title">Tasks, against FreeRTOS and Embassy</span><span class="ck-score__text">Task switches and wakes on one core and two, against FreeRTOS and Embassy.</span><span class="ck-split" role="img" aria-label="ahead in 54, level in 0, behind in 12"><i class="ck-split__ahead" style="width:81.82%"></i><i class="ck-split__behind" style="width:18.18%"></i></span><span class="ck-score__counts"><span><b>54</b> ahead</span><span><b>0</b> level</span><span><b>12</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-14">14 December 2026</time></span></a><a class="ck-score__card" href="network/"><span class="ck-score__title">The network stack, against lwIP and smoltcp</span><span class="ck-score__text">Ethernet to TCP, and WiFi on the Pico 2 W, against lwIP, smoltcp, the Pico SDK and Embassy.</span><span class="ck-split" role="img" aria-label="ahead in 104, level in 1, behind in 6"><i class="ck-split__ahead" style="width:93.69%"></i><i class="ck-split__level" style="width:0.90%"></i><i class="ck-split__behind" style="width:5.41%"></i></span><span class="ck-score__counts"><span><b>104</b> ahead</span><span><b>1</b> level</span><span><b>6</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-14">14 December 2026</time></span></a><a class="ck-score__card" href="crypto/"><span class="ck-score__title">Cryptography, against mbedTLS, RustCrypto and others</span><span class="ck-score__text">ChaCha20, AES-GCM, SHA-256, X25519, Ed25519, ECDSA, RSA and X.509, against mbedTLS and RustCrypto.</span><span class="ck-split" role="img" aria-label="ahead in 128, level in 28, behind in 90"><i class="ck-split__ahead" style="width:52.03%"></i><i class="ck-split__level" style="width:11.38%"></i><i class="ck-split__behind" style="width:36.59%"></i></span><span class="ck-score__counts"><span><b>128</b> ahead</span><span><b>28</b> level</span><span><b>90</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-14">14 December 2026</time></span></a><a class="ck-score__card" href="tls/"><span class="ck-score__title">TLS 1.3 and MQTT over TLS</span><span class="ck-score__text">A TLS 1.3 handshake over WiFi, against mbedTLS and embedded-tls; MQTT over TLS.</span><span class="ck-split" role="img" aria-label="ahead in 10, level in 5, behind in 7"><i class="ck-split__ahead" style="width:45.45%"></i><i class="ck-split__level" style="width:22.73%"></i><i class="ck-split__behind" style="width:31.82%"></i></span><span class="ck-score__counts"><span><b>10</b> ahead</span><span><b>5</b> level</span><span><b>7</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-12">12 December 2026</time></span></a><a class="ck-score__card" href="vectors/"><span class="ck-score__title">Signal processing and vector instructions</span><span class="ck-score__text">Signal-processing loops, against C, CMSIS-DSP, esp-dsp and Rust.</span><span class="ck-split" role="img" aria-label="ahead in 33, level in 8, behind in 43"><i class="ck-split__ahead" style="width:39.29%"></i><i class="ck-split__level" style="width:9.52%"></i><i class="ck-split__behind" style="width:51.19%"></i></span><span class="ck-score__counts"><span><b>33</b> ahead</span><span><b>8</b> level</span><span><b>43</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-13">13 December 2026</time></span></a><a class="ck-score__card" href="camera-ai/"><span class="ck-score__title">External RAM, camera and AI</span><span class="ck-score__text">External RAM, a camera and int8 inference on the ESP32-S3, against ESP-IDF and ESP-DL.</span><span class="ck-split" role="img" aria-label="ahead in 15, level in 56, behind in 14"><i class="ck-split__ahead" style="width:17.65%"></i><i class="ck-split__level" style="width:65.88%"></i><i class="ck-split__behind" style="width:16.47%"></i></span><span class="ck-score__counts"><span><b>15</b> ahead</span><span><b>56</b> level</span><span><b>14</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-13">13 December 2026</time></span></a><a class="ck-score__card" href="small-chips/"><span class="ck-score__title">Small chips: firmware size</span><span class="ck-score__text">Firmware size on the Arduino Uno, the Leonardo and the CH32V003, against C.</span><span class="ck-split" role="img" aria-label="ahead in 65, level in 10, behind in 29"><i class="ck-split__ahead" style="width:62.50%"></i><i class="ck-split__level" style="width:9.62%"></i><i class="ck-split__behind" style="width:27.88%"></i></span><span class="ck-score__counts"><span><b>65</b> ahead</span><span><b>10</b> level</span><span><b>29</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-15">15 December 2026</time></span></a></div>
+
+<h3 id="fpgas">FPGAs<a class="headerlink" href="#fpgas" title="Permanent link">&para;</a></h3>
+<div class="ck-score"><a class="ck-score__card" href="fpga/"><span class="ck-score__title">FPGA circuits</span><span class="ck-score__text">Fourteen circuits in clanker, against the same in Verilog through Quartus and yosys, and against Verilog written by hand.</span><span class="ck-split" role="img" aria-label="ahead in 28, level in 19, behind in 9"><i class="ck-split__ahead" style="width:50.00%"></i><i class="ck-split__level" style="width:33.93%"></i><i class="ck-split__behind" style="width:16.07%"></i></span><span class="ck-score__counts"><span><b>28</b> ahead</span><span><b>19</b> level</span><span><b>9</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-16">16 December 2026</time></span></a></div>
+
+<h3 id="gpus">GPUs<a class="headerlink" href="#gpus" title="Permanent link">&para;</a></h3>
+<div class="ck-score"><a class="ck-score__card" href="gpu/"><span class="ck-score__title">Graphics cards, against CUDA and HIP</span><span class="ck-score__text">Ten kernels on three cards, against CUDA and HIP, the card makers&#x27; own languages.</span><span class="ck-split" role="img" aria-label="ahead in 2, level in 31, behind in 7"><i class="ck-split__ahead" style="width:5.00%"></i><i class="ck-split__level" style="width:77.50%"></i><i class="ck-split__behind" style="width:17.50%"></i></span><span class="ck-score__counts"><span><b>2</b> ahead</span><span><b>31</b> level</span><span><b>7</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-17">17 December 2026</time></span></a><a class="ck-score__card" href="models/"><span class="ck-score__title">A language model, against llama.cpp</span><span class="ck-score__text">Reading a prompt and writing an answer, against llama.cpp and the build of it that ollama ships.</span><span class="ck-split" role="img" aria-label="ahead in 14, level in 1, behind in 0"><i class="ck-split__ahead" style="width:93.33%"></i><i class="ck-split__level" style="width:6.67%"></i></span><span class="ck-score__counts"><span><b>14</b> ahead</span><span><b>1</b> level</span><span><b>0</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-16">16 December 2026</time></span></a></div>
+
+<h3 id="cpus">CPUs<a class="headerlink" href="#cpus" title="Permanent link">&para;</a></h3>
+<div class="ck-score"><a class="ck-score__card" href="cpu/"><span class="ck-score__title">Processors, against C</span><span class="ck-score__text">Twenty-four kernels on four processors, against C through clang and gcc.</span><span class="ck-split" role="img" aria-label="ahead in 30, level in 42, behind in 24"><i class="ck-split__ahead" style="width:31.25%"></i><i class="ck-split__level" style="width:43.75%"></i><i class="ck-split__behind" style="width:25.00%"></i></span><span class="ck-score__counts"><span><b>30</b> ahead</span><span><b>42</b> level</span><span><b>24</b> behind</span></span><span class="ck-score__ran">Last run <time datetime="2026-12-16">16 December 2026</time></span></a></div>
+
+<p class="ck-ran">Last run <time datetime="2026-12-17">17 December 2026</time> (oldest row <time datetime="2026-12-09">9 December</time>). Every page and every chart says when
+its own rows were run.</p>
+
+<h2 id="where-clanker-loses">Where clanker loses<a class="headerlink" href="#where-clanker-loses" title="Permanent link">&para;</a></h2>
+<p>Those that say the most, in words:</p>
+<ul>
+<li>A bare firmware built for speed is larger than C's: 12,512 bytes against 5,476 on the STM32H7. Built for size it is smaller. <a href="size/#firmware-flash-vs-c">2.3x behind</a></li>
+<li>The TLS client keeps room for whole 16 KB records, so it adds the most RAM of the three clients. <a href="tls/#tls-ram-added">4.3x behind</a></li>
+<li>Checking a certificate chain uses 8 KB of stack. mbedTLS uses 2 KB of stack and a heap; clanker has no heap. <a href="crypto/#x509-stack">3.6x behind</a></li>
+<li>Espressif's ESP-DL, with hand-written assembly, runs the pedestrian detector faster than clanker's int8 inference. <a href="camera-ai/#ai-whole-model">1.6x behind</a></li>
+<li>Double arithmetic in software on the ESP32-S3 is slower than GCC's libgcc for add, subtract and compare. <a href="language/#runtime-esp32s3-double-speed">3.4x behind</a></li>
+<li>TCP over WiFi on the Pico 2 W is behind the Pico SDK's lwIP in both directions (and ahead of Embassy). <a href="network/#wifi-tcp-in">12% behind</a></li>
+<li>On the RP2040, which has no float unit, the two float kernels are 1.4 and 1.6 times as slow as C on the Pico SDK: its float routines are hand-written assembly in the chip's ROM, clanker's are written in clanker. <a href="language/#kernels-rp2040-own">1.6x behind</a></li>
+<li>On the nRF52840 three small firmwares are 1.6 to 1.9 times the size of the least C that does the same (built for size), and 2.4 to 2.8 times built for speed. That C has no SDK under it, no checks and no report of where a program stopped; where clanker's bytes go was not taken apart. <a href="small-chips/#nrf52840-flash">1.9x behind</a></li>
+<li>On the ESP32-P4 clanker leaves the chip at 200 MHz where ESP-IDF runs it at 400, so C on ESP-IDF finishes five of the eight kernels sooner. Counted in cycles clanker is behind in two: sieve by 16% and mandel_f32 by 2%. <a href="language/#kernels-esp32p4-own">2.3x behind</a></li>
+<li>As a circuit on the Cyclone IV, a median filter takes 224 logic elements from clanker's synthesis and 201 from Quartus's. And clanker's clock rate is behind the best Verilog flow's on five of fourteen circuits there. <a href="fpga/#fpga-cyclone4-logic">11% behind</a></li>
+<li>On computers, a product of whole-number matrices: gcc's is the fastest on all four processors, by most on the Core 7, and clanker's is level with clang's. <a href="cpu/#cpu-unseen-cortex-a76">2.2x behind</a></li>
+<li>On the AMD BC-250 two of the ten kernels, life and mandel, are slower than in HIP, AMD's own language for it. <a href="gpu/#gpu-bc250">6% behind</a></li>
+</ul>
+<p>And the widest gaps, two at most from each area, straight from the data:</p>
+<ul>
+<li><a href="drivers/#adc-turning-it-on">Converter (ADC): Turning it on</a>, Pico 2 W, built for size: clanker 7,827 cycles, 34x behind the best other side.</li>
+<li><a href="drivers/#adc-turning-it-on">Converter (ADC): Turning it on</a>, Pico 2 W, built for speed: clanker 7,815 cycles, 34x behind the best other side.</li>
+<li><a href="crypto/#sig-flash">ECDSA and RSA checks: flash added</a>, Pico 2 W, built for speed: clanker 46,452 bytes, 9.1x behind the best other side.</li>
+<li><a href="crypto/#sig-flash">ECDSA and RSA checks: flash added</a>, STM32H7, built for size: clanker 17,124 bytes, 6.3x behind the best other side.</li>
+<li><a href="tls/#tls-ram-added">TLS client over WiFi: RAM added by TLS</a>, Pico 2 W, built for speed: clanker 148,016 bytes, 4.3x behind the best other side.</li>
+<li><a href="cpu/#cpu-unseen-raptorlake">Intel Core 7 240H: twelve kernels written afterwards</a>, imatmul_i32: clanker 0.820 ms, 4.1x behind the best other side.</li>
+<li><a href="language/#runtime-esp32s3-double-size">ESP32-S3: the runtime's double and float arithmetic, built for size</a>, <code>double - double</code>: clanker 196 cycles, 3.8x behind the best other side.</li>
+<li><a href="tls/#tls-ram">TLS client firmware over WiFi: RAM, whole firmware</a>, Pico 2 W, built for speed: clanker 243,444 bytes, 3.7x behind the best other side.</li>
+<li><a href="language/#runtime-esp32s3-double-size">ESP32-S3: the runtime's double and float arithmetic, built for size</a>, <code>double + double</code>: clanker 182 cycles, 3.6x behind the best other side.</li>
+<li><a href="camera-ai/#ai-pedestrian-layers">Int8 inference: the pedestrian model's time by layer kind</a>, 1x1 with under 16 outputs: clanker 1.24M cycles, 3.2x behind the best other side.</li>
+<li><a href="vectors/#dsp-stm32h7-speed-code">STM32H7 (400 MHz): seven signal-processing kernels at O2, code size</a>, dot_q15: clanker 120 bytes, 3.0x behind the best other side.</li>
+<li><a href="small-chips/#nrf52840-ram">nRF52840: RAM before the stack</a>, hello: one line on the console; clanker -Os: clanker 12 bytes, 3.0x behind the best other side.</li>
+</ul>
+<p>Every row where clanker is behind is marked on its page: the "Clanker
+behind" button there shows only those. What clanker can't do at all, and
+what has not been measured, is in <a href="../resources/limitations/">Known limitations</a>.</p>
+<h2 id="how-to-read-them">How to read the charts<a class="headerlink" href="#how-to-read-them" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>One row, one machine, one build.</strong> "Built for speed" is <code>-O2</code> and
+  "built for size" is <code>-Os</code>, for clanker and for the other side alike,
+  unless a chart says otherwise.</li>
+<li><strong>Bars in a row share a scale.</strong> They compare within a row and not
+  between rows. The line above each chart says whether lower or higher is
+  better.</li>
+<li><strong>Ahead, level, behind.</strong> Clanker is judged against the <em>best</em> of the
+  other sides in the row. Within 2% is level. Where the repeated runs of a
+  row spread by more than that, the spread is the limit.</li>
+<li><strong>Every figure has a source.</strong> Open "The numbers" under a chart: each
+  figure has the line it was copied from, that file, and the folder of the
+  raw run. The site doesn't build if a figure no longer matches its line.</li>
+<li><strong>Every chart has a date.</strong> Nothing is carried forward to a newer
+  compiler without being run again.</li>
+<li><strong>Caveats are part of the result.</strong> Where two sides are not quite the
+  same program, the chart says so under "Read this with care".</li>
+</ul>
+<h2 id="how-they-were-made">How they were made<a class="headerlink" href="#how-they-were-made" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>The same job, written the way each language is written.</strong> The clanker
+  side runs with its checks, as it ships. The other sides use the flags
+  their projects document.</li>
+<li><strong>On the hardware.</strong> No figure for a chip, a card or a computer comes
+  from a simulator. For circuits, the same tool places every side on the
+  same chip from the same five seeds, and the figures are its report.</li>
+<li><strong>In turns, and the middle of the runs.</strong> Where two programs share a
+  computer or a card they take turns, and the figure is the median.</li>
+<li><strong>Nothing thrown away.</strong> Each run is kept with its output, its build
+  flags and the versions of both sides, the failed ones too.</li>
+</ul>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../resources/faq/" class="md-footer__link md-footer__link--prev" aria-label="Previous: FAQ">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                FAQ
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="language/" class="md-footer__link md-footer__link--next" aria-label="Next: The language">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                The language
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      © 2026 VoodooMods. The names of chips, boards and their makers are trademarks of their owners. Clanker is not affiliated with or endorsed by any of them.
+    </div>
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.footer", "navigation.instant", "navigation.tracking", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.tabs.link"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../assets/extra.js"></script>
+      
+    
+  </body>
+</html>

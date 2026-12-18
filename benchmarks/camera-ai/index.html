@@ -1,0 +1,5671 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="External RAM, a camera and int8 inference on the ESP32-S3, against ESP-IDF and ESP-DL.">
+      
+      
+        <meta name="author" content="VoodooMods">
+      
+      
+        <link rel="canonical" href="https://clankerlang.dev/benchmarks/camera-ai/">
+      
+      
+        <link rel="prev" href="../vectors/">
+      
+      
+        <link rel="next" href="../small-chips/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/img/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+    
+    
+  <title>Camera and AI | Clanker language</title>
+
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+  
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=IBM+Plex+Sans:300,300i,400,400i,700,700i%7CIBM+Plex+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"IBM Plex Sans";--md-code-font:"IBM Plex Mono"}</style>
+      
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,800&display=swap">
+
+    
+      <link rel="stylesheet" href="../../assets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <meta property="og:type" content="website">
+  
+  <meta property="og:title" content="Camera and AI | Clanker language">
+  <meta property="og:description" content="External RAM, a camera and int8 inference on the ESP32-S3, against ESP-IDF and ESP-DL.">
+  
+  <meta property="og:image" content="https://clankerlang.dev/assets/img/social.png">
+  <meta name="twitter:card" content="summary_large_image">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#external-ram-camera-and-ai" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+        <aside class="md-banner">
+          <div class="md-banner__inner md-grid md-typeset">
+            
+            
+  
+    Clanker is an alpha: the language and its library still change.
+    <a href="../../resources/limitations/">What works today</a>
+  
+
+          </div>
+          
+        </aside>
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Clanker" class="md-header__button md-logo" aria-label="Clanker" data-md-component="logo">
+      
+  <img src="../../assets/img/clanker-badge-96.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Clanker
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              External RAM, camera and AI
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../learn/install/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Download
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../mcu/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  MCUs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../fpga/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  FPGAs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../gpu/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  GPUs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../cpu/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  CPUs
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../learn/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Learn
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Benchmarks
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Clanker" class="md-nav__button md-logo" aria-label="Clanker" data-md-component="logo">
+      
+  <img src="../../assets/img/clanker-badge-96.png" alt="logo">
+
+    </a>
+    Clanker
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../learn/install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Download
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../mcu/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCUs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    MCUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../mcu/boards/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first program
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Your first program
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/esp32-s3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32-S3
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/pico-2-w/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Raspberry Pi Pico 2 W
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/stm32h7/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    STM32H7
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/esp32/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/rp2040/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    RP2040
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/nrf52840/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    nRF52840 (nice!nano)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/esp32-p4/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32-P4
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/esp8266/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP8266
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/arduino-uno/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino Uno
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/arduino-leonardo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino Leonardo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/boards/ch32v003/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CH32V003
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/no-board/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Without a board
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/console/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reading the console
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/registers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Registers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/interrupts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interrupts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcu/your-board/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add your own board
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../examples/mcu/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/first/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    First programs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/all-boards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Every board
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/esp32-s3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32-S3
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/pico-2-w/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pico 2 W
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/stm32h7/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    STM32H7
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/xiao-esp32s3/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    XIAO ESP32-S3 Sense
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/esp32/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/rp2040/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pico and CANBed Dual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/arduino-uno/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino Uno and Nano
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/arduino-leonardo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino Leonardo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/mcu/ch32v003/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CH32V003
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../fpga/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FPGAs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    FPGAs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fpga/first-circuit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first circuit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fpga/boards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FPGA boards
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fpga/language/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A program as a circuit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fpga/timing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Work over several clocks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../fpga/checked/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How a circuit is checked
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/fpga/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../gpu/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GPUs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    GPUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gpu/first-kernel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first kernel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_3" id="__nav_5_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gpu/fast/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What makes a kernel fast
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gpu/from-a-program/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Kernels from a program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gpu/language-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A language model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../cpu/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CPUs
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    CPUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cpu/first-program/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your first program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cpu/gui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Windows and pictures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cpu/sound/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sound
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cpu/files/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/cpu/gui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Programs with windows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/cpu/gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A program and its kernels
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/cpu/llm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Talking to a language model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../learn/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Learn
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Learn
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../learn/editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Your editor
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../tour/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The tour
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7_3" id="__nav_7_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    The tour
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/01-hello/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    1. Hello
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/02-values/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    2. Values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/03-control/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3. Control
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/04-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    4. Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/05-structs-enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    5. Structs and enums
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/06-arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    6. Arrays
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/07-checks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    7. Checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tour/08-next/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    8. Where next
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../coming-from/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coming from
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7_4" id="__nav_7_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Coming from
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../coming-from/c/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../coming-from/rust/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rust
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../coming-from/csharp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C#
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../coming-from/arduino/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arduino
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../coming-from/verilog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verilog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    All examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../resources/faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8" id="__nav_8_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Benchmarks
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_8_2" id="__nav_8_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MCUs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    MCUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../language/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The language
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../size/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Firmware size
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memory
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../drivers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Drivers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../network/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Network
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../crypto/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cryptography
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tls/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    TLS
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vectors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Vectors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Camera and AI
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Camera and AI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#psram-write" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PSRAM: Writing PSRAM a word at a time
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#psram-read" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PSRAM: Reading PSRAM back and adding it up
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#psram-frame-out" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PSRAM: A 240x240 RGB565 frame copied out of PSRAM
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#psram-frame-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PSRAM: A 240x240 RGB565 frame copied into PSRAM
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#psram-miss" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PSRAM: A read the cache misses
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#camera-fps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Camera: frames a second (OV3660 on the XIAO ESP32-S3 Sense)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#camera-cpu-free" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Camera: processor left to the program while frames come
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ai-whole-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Int8 inference: whole model (ESP-DL's detectors)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ai-pedestrian-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Int8 inference: the pedestrian model's time by layer kind
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../small-chips/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Small chips
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_8_3" id="__nav_8_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FPGAs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    FPGAs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fpga/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Against Verilog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_8_4" id="__nav_8_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GPUs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    GPUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Against CUDA and HIP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A language model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_8_5" id="__nav_8_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CPUs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_8_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    CPUs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Against clang and gcc
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../reference/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_9" id="__nav_9_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/files-and-names/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Files and names
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/types/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Types and values
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expressions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/statements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Statements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Functions and parameters
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/structs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Structs and methods
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/arrays/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Arrays and spans
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/text/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Text and strings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/json-and-rest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    JSON and REST
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/enums/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enums
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/registers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Registers and devices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/attributes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Attributes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/interrupts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interrupts and sharing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/atomic/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Atomic
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tasks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/checks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Checks and requires
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/references/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    References and aliasing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/program/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    A firmware's life
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/c/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mixing with C
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9_22" >
+        
+          
+          <label class="md-nav__link" for="__nav_9_22" id="__nav_9_22_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    About
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_9_22_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9_22">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    About
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../resources/limitations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known limitations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../resources/whitepaper/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    White paper
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../resources/changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../resources/language-changes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How the language changes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contributing/style/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Writing the docs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#psram-write" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PSRAM: Writing PSRAM a word at a time
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#psram-read" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PSRAM: Reading PSRAM back and adding it up
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#psram-frame-out" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PSRAM: A 240x240 RGB565 frame copied out of PSRAM
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#psram-frame-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PSRAM: A 240x240 RGB565 frame copied into PSRAM
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#psram-miss" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PSRAM: A read the cache misses
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#camera-fps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Camera: frames a second (OV3660 on the XIAO ESP32-S3 Sense)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#camera-cpu-free" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Camera: processor left to the program while frames come
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ai-whole-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Int8 inference: whole model (ESP-DL's detectors)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ai-pedestrian-layers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Int8 inference: the pedestrian model's time by layer kind
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="external-ram-camera-and-ai">External RAM, camera and AI<a class="headerlink" href="#external-ram-camera-and-ai" title="Permanent link">&para;</a></h1>
+<p>External PSRAM speed against ESP-IDF on the XIAO ESP32-S3 Sense and an ESP32 WROVER, the OV3660 camera's frame rates and the processor left free against ESP-IDF's esp32-camera, and int8 inference against Espressif's ESP-DL on the same model files.</p>
+<p>Of the 85 rows on this page that have another side, clanker is ahead in <strong>15</strong>, level in <strong>56</strong> and behind in <strong>14</strong>.
+Each row is judged against the best of the other sides. <a href="../#how-to-read-them">How to read these pages</a>.</p>
+<p class="ck-ran">Last run <time datetime="2026-12-13">13 December 2026</time> (oldest row <time datetime="2026-12-12">12 December</time>). Each chart says when its own rows were run.</p>
+
+<ul class="ck-legend" aria-label="What the colours are"><li><i class="ck-key--clanker"></i>clanker</li><li><i class="ck-key--c"></i>C</li><li><i class="ck-key--rust"></i>Rust</li><li><i class="ck-key--lib"></i>an open library in C</li></ul>
+<div class="ck-filter" role="group" aria-label="Which rows to show"><button type="button" class="ck-filter__b ck-filter__b--on" data-show="all">All rows</button><button type="button" class="ck-filter__b" data-show="ahead">Clanker ahead</button><button type="button" class="ck-filter__b" data-show="level">Level</button><button type="button" class="ck-filter__b" data-show="behind">Clanker behind</button></div>
+
+<h2 id="psram-write">PSRAM: Writing PSRAM a word at a time<a class="headerlink" href="#psram-write" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="higher">
+<p class="ck-chart__metric">MB/s (10^6 bytes) (MB/s): higher is better<span class="ck-chart__ran">Last run <time datetime="2026-12-13">13 December 2026</time> (oldest row <time datetime="2026-12-12">12 December</time>)</span></p>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 35.1 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">35.1</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 35.0 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.7%"></span></span><span class="ck-bar__value">35.0</span></div></div><p class="ck-row__note">clanker&#x27;s -O2 and -Os are one column in the write-up: the same within 5 cycles.</p></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os <small>built for size</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 35.1 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">35.1</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 35.0 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.7%"></span></span><span class="ck-bar__value">35.0</span></div></div><p class="ck-row__note">clanker&#x27;s -O2 and -Os are one column in the write-up: the same within 5 cycles.</p></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 18.6 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">18.6</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 18.5 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.5%"></span></span><span class="ck-bar__value">18.5</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>ESP32 WROVER, quad PSRAM at 40 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--ahead">clanker ahead 3%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 7.66 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">7.66</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 7.46 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:97.4%"></span></span><span class="ck-bar__value">7.46</span></div></div><p class="ck-row__note">On the WROVER the loops run on 2 MB, the most ESP-IDF&#x27;s heap has in one piece. clanker&#x27;s -O2 and -Os are one column: the same within 7 cycles.</p></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>ESP32 WROVER, quad PSRAM at 40 MHz, -Os <small>built for size</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 7.66 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">7.66</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 7.52 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:98.2%"></span></span><span class="ck-bar__value">7.52</span></div></div><p class="ck-row__note">On the WROVER the loops run on 2 MB, the most ESP-IDF&#x27;s heap has in one piece. clanker&#x27;s -O2 and -Os are one column: the same within 7 cycles.</p></div>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> The PSRAM sets the speed, not the code: the sides are within 2% on the S3 and 6% on the WROVER. Best of three runs; the data cache set alike on both sides. Both compile the frame copy into a call to memcpy.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage7/README.md</code>; measured 2026-12-12 to 2026-12-13.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>MB/s</th><th>The write-up's line</th></tr></thead><tbody><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2</td><td>clanker</td><td>35.1</td><td><code>| Write 4 MB | **35.1 MB/s** (28,704,675) | 35.0 (28,764,275) | 35.0 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2</td><td>ESP-IDF 6.1</td><td>35.0</td><td><code>| Write 4 MB | **35.1 MB/s** (28,704,675) | 35.0 (28,764,275) | 35.0 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os</td><td>clanker</td><td>35.1</td><td><code>| Write 4 MB | **35.1 MB/s** (28,704,675) | 35.0 (28,764,275) | 35.0 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os</td><td>ESP-IDF 6.1</td><td>35.0</td><td><code>| Write 4 MB | **35.1 MB/s** (28,704,675) | 35.0 (28,764,275) | 35.0 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2</td><td>clanker</td><td>18.6</td><td><code>| Write 4 MB | **18.6 MB/s** | 18.5 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2</td><td>ESP-IDF 6.1</td><td>18.5</td><td><code>| Write 4 MB | **18.6 MB/s** | 18.5 |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -O2</td><td>clanker</td><td>7.66</td><td><code>| Write 2 MB | **7.66 MB/s** (65,667,076) | 7.46 (67,490,122) | 7.52 (66,933,174) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -O2</td><td>ESP-IDF 6.1</td><td>7.46</td><td><code>| Write 2 MB | **7.66 MB/s** (65,667,076) | 7.46 (67,490,122) | 7.52 (66,933,174) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -Os</td><td>clanker</td><td>7.66</td><td><code>| Write 2 MB | **7.66 MB/s** (65,667,076) | 7.46 (67,490,122) | 7.52 (66,933,174) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -Os</td><td>ESP-IDF 6.1</td><td>7.52</td><td><code>| Write 2 MB | **7.66 MB/s** (65,667,076) | 7.46 (67,490,122) | 7.52 (66,933,174) |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="psram-read">PSRAM: Reading PSRAM back and adding it up<a class="headerlink" href="#psram-read" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="higher">
+<p class="ck-chart__metric">MB/s (10^6 bytes) (MB/s): higher is better<span class="ck-chart__ran">Last run <time datetime="2026-12-13">13 December 2026</time> (oldest row <time datetime="2026-12-12">12 December</time>)</span></p>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 60.6 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">60.6</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 60.3 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.5%"></span></span><span class="ck-bar__value">60.3</span></div></div><p class="ck-row__note">clanker&#x27;s -O2 and -Os are one column in the write-up: the same within 5 cycles.</p></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os <small>built for size</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 60.6 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">60.6</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 60.3 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.5%"></span></span><span class="ck-bar__value">60.3</span></div></div><p class="ck-row__note">clanker&#x27;s -O2 and -Os are one column in the write-up: the same within 5 cycles.</p></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 33.5 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">33.5</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 33.3 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.4%"></span></span><span class="ck-bar__value">33.3</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>ESP32 WROVER, quad PSRAM at 40 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--ahead">clanker ahead 4%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 14.18 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">14.18</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 13.69 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:96.5%"></span></span><span class="ck-bar__value">13.69</span></div></div><p class="ck-row__note">On the WROVER the loops run on 2 MB, the most ESP-IDF&#x27;s heap has in one piece. clanker&#x27;s -O2 and -Os are one column: the same within 7 cycles.</p></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>ESP32 WROVER, quad PSRAM at 40 MHz, -Os <small>built for size</small></span><span class="ck-pill ck-pill--ahead">clanker ahead 2%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 14.18 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">14.18</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 13.89 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:98.0%"></span></span><span class="ck-bar__value">13.89</span></div></div><p class="ck-row__note">On the WROVER the loops run on 2 MB, the most ESP-IDF&#x27;s heap has in one piece. clanker&#x27;s -O2 and -Os are one column: the same within 7 cycles.</p></div>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> The PSRAM sets the speed, not the code: the sides are within 2% on the S3 and 6% on the WROVER. Best of three runs; the data cache set alike on both sides. Both compile the frame copy into a call to memcpy.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage7/README.md</code>; measured 2026-12-12 to 2026-12-13.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>MB/s</th><th>The write-up's line</th></tr></thead><tbody><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2</td><td>clanker</td><td>60.6</td><td><code>| Read 4 MB | **60.6 MB/s** (16,610,405) | 60.3 (16,703,951) | 60.3 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2</td><td>ESP-IDF 6.1</td><td>60.3</td><td><code>| Read 4 MB | **60.6 MB/s** (16,610,405) | 60.3 (16,703,951) | 60.3 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os</td><td>clanker</td><td>60.6</td><td><code>| Read 4 MB | **60.6 MB/s** (16,610,405) | 60.3 (16,703,951) | 60.3 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os</td><td>ESP-IDF 6.1</td><td>60.3</td><td><code>| Read 4 MB | **60.6 MB/s** (16,610,405) | 60.3 (16,703,951) | 60.3 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2</td><td>clanker</td><td>33.5</td><td><code>| Read 4 MB | **33.5 MB/s** | 33.3 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2</td><td>ESP-IDF 6.1</td><td>33.3</td><td><code>| Read 4 MB | **33.5 MB/s** | 33.3 |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -O2</td><td>clanker</td><td>14.18</td><td><code>| Read 2 MB | **14.18 MB/s** (35,487,756) | 13.69 (36,763,751) | 13.89 (36,228,370) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -O2</td><td>ESP-IDF 6.1</td><td>13.69</td><td><code>| Read 2 MB | **14.18 MB/s** (35,487,756) | 13.69 (36,763,751) | 13.89 (36,228,370) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -Os</td><td>clanker</td><td>14.18</td><td><code>| Read 2 MB | **14.18 MB/s** (35,487,756) | 13.69 (36,763,751) | 13.89 (36,228,370) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -Os</td><td>ESP-IDF 6.1</td><td>13.89</td><td><code>| Read 2 MB | **14.18 MB/s** (35,487,756) | 13.69 (36,763,751) | 13.89 (36,228,370) |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="psram-frame-out">PSRAM: A 240x240 RGB565 frame copied out of PSRAM<a class="headerlink" href="#psram-frame-out" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="higher">
+<p class="ck-chart__metric">MB/s (10^6 bytes) (MB/s): higher is better<span class="ck-chart__ran">Last run <time datetime="2026-12-13">13 December 2026</time> (oldest row <time datetime="2026-12-12">12 December</time>)</span></p>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 59.5 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:98.2%"></span></span><span class="ck-bar__value">59.5</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 60.6 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">60.6</span></div></div><p class="ck-row__note">clanker&#x27;s -O2 and -Os are one column in the write-up: the same within 5 cycles.</p></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os <small>built for size</small></span><span class="ck-pill ck-pill--ahead">clanker ahead 8%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 59.5 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">59.5</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 55.3 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:92.9%"></span></span><span class="ck-bar__value">55.3</span></div></div><p class="ck-row__note">clanker&#x27;s -O2 and -Os are one column in the write-up: the same within 5 cycles.</p></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 33.2 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.1%"></span></span><span class="ck-bar__value">33.2</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 33.5 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">33.5</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>ESP32 WROVER, quad PSRAM at 40 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--ahead">clanker ahead 6%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 14.71 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">14.71</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 13.89 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:94.4%"></span></span><span class="ck-bar__value">13.89</span></div></div><p class="ck-row__note">On the WROVER the loops run on 2 MB, the most ESP-IDF&#x27;s heap has in one piece. clanker&#x27;s -O2 and -Os are one column: the same within 7 cycles.</p></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>ESP32 WROVER, quad PSRAM at 40 MHz, -Os <small>built for size</small></span><span class="ck-pill ck-pill--ahead">clanker ahead 12%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 14.71 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">14.71</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 13.12 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:89.2%"></span></span><span class="ck-bar__value">13.12</span></div></div><p class="ck-row__note">On the WROVER the loops run on 2 MB, the most ESP-IDF&#x27;s heap has in one piece. clanker&#x27;s -O2 and -Os are one column: the same within 7 cycles.</p></div>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> The PSRAM sets the speed, not the code: the sides are within 2% on the S3 and 6% on the WROVER. Best of three runs; the data cache set alike on both sides. Both compile the frame copy into a call to memcpy.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage7/README.md</code>; measured 2026-12-12 to 2026-12-13.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>MB/s</th><th>The write-up's line</th></tr></thead><tbody><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2</td><td>clanker</td><td>59.5</td><td><code>| Frame out of PSRAM | 59.5 MB/s (464,448) | **60.6** (456,437) | 55.3 (499,697) |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2</td><td>ESP-IDF 6.1</td><td>60.6</td><td><code>| Frame out of PSRAM | 59.5 MB/s (464,448) | **60.6** (456,437) | 55.3 (499,697) |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os</td><td>clanker</td><td>59.5</td><td><code>| Frame out of PSRAM | 59.5 MB/s (464,448) | **60.6** (456,437) | 55.3 (499,697) |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os</td><td>ESP-IDF 6.1</td><td>55.3</td><td><code>| Frame out of PSRAM | 59.5 MB/s (464,448) | **60.6** (456,437) | 55.3 (499,697) |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2</td><td>clanker</td><td>33.2</td><td><code>| Frame out of PSRAM | 33.2 MB/s (831,647) | **33.5** (824,879) |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2</td><td>ESP-IDF 6.1</td><td>33.5</td><td><code>| Frame out of PSRAM | 33.2 MB/s (831,647) | **33.5** (824,879) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -O2</td><td>clanker</td><td>14.71</td><td><code>| Frame out of PSRAM | **14.71 MB/s** (1,879,252) | 13.89 (1,989,823) | 13.12 (2,107,827) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -O2</td><td>ESP-IDF 6.1</td><td>13.89</td><td><code>| Frame out of PSRAM | **14.71 MB/s** (1,879,252) | 13.89 (1,989,823) | 13.12 (2,107,827) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -Os</td><td>clanker</td><td>14.71</td><td><code>| Frame out of PSRAM | **14.71 MB/s** (1,879,252) | 13.89 (1,989,823) | 13.12 (2,107,827) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -Os</td><td>ESP-IDF 6.1</td><td>13.12</td><td><code>| Frame out of PSRAM | **14.71 MB/s** (1,879,252) | 13.89 (1,989,823) | 13.12 (2,107,827) |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="psram-frame-in">PSRAM: A 240x240 RGB565 frame copied into PSRAM<a class="headerlink" href="#psram-frame-in" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="higher">
+<p class="ck-chart__metric">MB/s (10^6 bytes) (MB/s): higher is better<span class="ck-chart__ran">Last run <time datetime="2026-12-13">13 December 2026</time> (oldest row <time datetime="2026-12-12">12 December</time>)</span></p>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 40.1 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">40.1</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 39.7 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.0%"></span></span><span class="ck-bar__value">39.7</span></div></div><p class="ck-row__note">clanker&#x27;s -O2 and -Os are one column in the write-up: the same within 5 cycles.</p></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os <small>built for size</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 40.1 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">40.1</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 39.7 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.0%"></span></span><span class="ck-bar__value">39.7</span></div></div><p class="ck-row__note">clanker&#x27;s -O2 and -Os are one column in the write-up: the same within 5 cycles.</p></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 21.3 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">21.3</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 21.2 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.5%"></span></span><span class="ck-bar__value">21.2</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>ESP32 WROVER, quad PSRAM at 40 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 8.81 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">8.81</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 8.71 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:98.9%"></span></span><span class="ck-bar__value">8.71</span></div></div><p class="ck-row__note">On the WROVER the loops run on 2 MB, the most ESP-IDF&#x27;s heap has in one piece. clanker&#x27;s -O2 and -Os are one column: the same within 7 cycles.</p></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>ESP32 WROVER, quad PSRAM at 40 MHz, -Os <small>built for size</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 8.81 MB/s"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">8.81</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 8.81 MB/s"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">8.81</span></div></div><p class="ck-row__note">On the WROVER the loops run on 2 MB, the most ESP-IDF&#x27;s heap has in one piece. clanker&#x27;s -O2 and -Os are one column: the same within 7 cycles.</p></div>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> The PSRAM sets the speed, not the code: the sides are within 2% on the S3 and 6% on the WROVER. Best of three runs; the data cache set alike on both sides. Both compile the frame copy into a call to memcpy.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage7/README.md</code>; measured 2026-12-12 to 2026-12-13.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>MB/s</th><th>The write-up's line</th></tr></thead><tbody><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2</td><td>clanker</td><td>40.1</td><td><code>| Frame into PSRAM | **40.1 MB/s** (690,045) | 39.7 (697,094) | 39.7 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2</td><td>ESP-IDF 6.1</td><td>39.7</td><td><code>| Frame into PSRAM | **40.1 MB/s** (690,045) | 39.7 (697,094) | 39.7 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os</td><td>clanker</td><td>40.1</td><td><code>| Frame into PSRAM | **40.1 MB/s** (690,045) | 39.7 (697,094) | 39.7 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os</td><td>ESP-IDF 6.1</td><td>39.7</td><td><code>| Frame into PSRAM | **40.1 MB/s** (690,045) | 39.7 (697,094) | 39.7 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2</td><td>clanker</td><td>21.3</td><td><code>| Frame into PSRAM | **21.3 MB/s** | 21.2 |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2</td><td>ESP-IDF 6.1</td><td>21.2</td><td><code>| Frame into PSRAM | **21.3 MB/s** | 21.2 |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -O2</td><td>clanker</td><td>8.81</td><td><code>| Frame into PSRAM | **8.81 MB/s** (3,137,327) | 8.71 (3,176,049) | 8.81 (3,139,373) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -O2</td><td>ESP-IDF 6.1</td><td>8.71</td><td><code>| Frame into PSRAM | **8.81 MB/s** (3,137,327) | 8.71 (3,176,049) | 8.81 (3,139,373) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -Os</td><td>clanker</td><td>8.81</td><td><code>| Frame into PSRAM | **8.81 MB/s** (3,137,327) | 8.71 (3,176,049) | 8.81 (3,139,373) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -Os</td><td>ESP-IDF 6.1</td><td>8.81</td><td><code>| Frame into PSRAM | **8.81 MB/s** (3,137,327) | 8.71 (3,176,049) | 8.81 (3,139,373) |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="psram-miss">PSRAM: A read the cache misses<a class="headerlink" href="#psram-miss" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">nanoseconds (ns): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-13">13 December 2026</time> (oldest row <time datetime="2026-12-12">12 December</time>)</span></p>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 514 ns"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.2%"></span></span><span class="ck-bar__value">514</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 518 ns"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">518</span></div></div><p class="ck-row__note">clanker&#x27;s -O2 and -Os are one column in the write-up: the same within 5 cycles.</p></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os <small>built for size</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 514 ns"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.0%"></span></span><span class="ck-bar__value">514</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 519 ns"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">519</span></div></div><p class="ck-row__note">clanker&#x27;s -O2 and -Os are one column in the write-up: the same within 5 cycles.</p></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 939 ns"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.4%"></span></span><span class="ck-bar__value">939</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 945 ns"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">945</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>ESP32 WROVER, quad PSRAM at 40 MHz, -O2 <small>built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 2,175 ns"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:98.4%"></span></span><span class="ck-bar__value">2,175</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 2,210 ns"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">2,210</span></div></div><p class="ck-row__note">On the WROVER the loops run on 2 MB, the most ESP-IDF&#x27;s heap has in one piece. clanker&#x27;s -O2 and -Os are one column: the same within 7 cycles.</p></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>ESP32 WROVER, quad PSRAM at 40 MHz, -Os <small>built for size</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 2,175 ns"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.6%"></span></span><span class="ck-bar__value">2,175</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1: 2,183 ns"><span class="ck-bar__name">ESP-IDF 6.1</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">2,183</span></div></div><p class="ck-row__note">On the WROVER the loops run on 2 MB, the most ESP-IDF&#x27;s heap has in one piece. clanker&#x27;s -O2 and -Os are one column: the same within 7 cycles.</p></div>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> The PSRAM sets the speed, not the code: the sides are within 2% on the S3 and 6% on the WROVER. Best of three runs; the data cache set alike on both sides. Both compile the frame copy into a call to memcpy.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage7/README.md</code>; measured 2026-12-12 to 2026-12-13.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>ns</th><th>The write-up's line</th></tr></thead><tbody><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2</td><td>clanker</td><td>514</td><td><code>| A read the cache misses | **514 ns** (123.4 cycles) | 518 ns (124.4) | 519 ns |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -O2</td><td>ESP-IDF 6.1</td><td>518</td><td><code>| A read the cache misses | **514 ns** (123.4 cycles) | 518 ns (124.4) | 519 ns |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os</td><td>clanker</td><td>514</td><td><code>| A read the cache misses | **514 ns** (123.4 cycles) | 518 ns (124.4) | 519 ns |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 80 MHz, -Os</td><td>ESP-IDF 6.1</td><td>519</td><td><code>| A read the cache misses | **514 ns** (123.4 cycles) | 518 ns (124.4) | 519 ns |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2</td><td>clanker</td><td>939</td><td><code>| A read the cache misses | **939 ns** | 945 ns |</code></td></tr><tr><td>XIAO ESP32-S3 Sense, octal PSRAM at 40 MHz, -O2</td><td>ESP-IDF 6.1</td><td>945</td><td><code>| A read the cache misses | **939 ns** | 945 ns |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -O2</td><td>clanker</td><td>2,175</td><td><code>| A read the cache misses | **2,175 ns** (522.0 cycles) | 2,210 ns (530.5) | 2,183 ns (523.9) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -O2</td><td>ESP-IDF 6.1</td><td>2,210</td><td><code>| A read the cache misses | **2,175 ns** (522.0 cycles) | 2,210 ns (530.5) | 2,183 ns (523.9) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -Os</td><td>clanker</td><td>2,175</td><td><code>| A read the cache misses | **2,175 ns** (522.0 cycles) | 2,210 ns (530.5) | 2,183 ns (523.9) |</code></td></tr><tr><td>ESP32 WROVER, quad PSRAM at 40 MHz, -Os</td><td>ESP-IDF 6.1</td><td>2,183</td><td><code>| A read the cache misses | **2,175 ns** (522.0 cycles) | 2,210 ns (530.5) | 2,183 ns (523.9) |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="camera-fps">Camera: frames a second (OV3660 on the XIAO ESP32-S3 Sense)<a class="headerlink" href="#camera-fps" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="higher">
+<p class="ck-chart__metric">frames a second, 60 timed after five thrown away (fps): higher is better<span class="ck-chart__ran">Last run <time datetime="2026-12-13">13 December 2026</time></span></p>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 320×240, built for speed, round 1</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 27.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 27.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 320×240, built for speed, round 2</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 27.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 27.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 320×240, built for speed, round 3</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 27.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 27.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 320×240, built for size, round 1</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 27.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 27.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 320×240, built for size, round 2</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 27.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 27.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 320×240, built for size, round 3</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 27.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 27.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 640×480, built for speed, round 1</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 27.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 27.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 640×480, built for speed, round 2</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 27.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 27.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 640×480, built for speed, round 3</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 27.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 27.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 640×480, built for size, round 1</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 27.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 27.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 640×480, built for size, round 2</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 27.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 27.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>JPEG 640×480, built for size, round 3</span><span class="ck-pill ck-pill--behind">clanker behind 2.0x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 13.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:49.6%"></span></span><span class="ck-bar__value">13.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 27.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>JPEG 800×600, built for speed, round 1</span><span class="ck-pill ck-pill--behind">clanker behind 1.8x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 11.7 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:56.2%"></span></span><span class="ck-bar__value">11.7</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 20.8 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">20.8</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>JPEG 800×600, built for speed, round 2</span><span class="ck-pill ck-pill--ahead">clanker ahead 3%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 27.8 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">27.8</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 26.9 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:96.8%"></span></span><span class="ck-bar__value">26.9</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>JPEG 800×600, built for speed, round 3</span><span class="ck-pill ck-pill--behind">clanker behind 4%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 24.5 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:95.7%"></span></span><span class="ck-bar__value">24.5</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 25.6 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.6</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>JPEG 800×600, built for size, round 1</span><span class="ck-pill ck-pill--ahead">clanker ahead 29%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 19.4 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">19.4</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 15.0 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:77.3%"></span></span><span class="ck-bar__value">15.0</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>JPEG 800×600, built for size, round 2</span><span class="ck-pill ck-pill--behind">clanker behind 1.6x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 14.6 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:63.2%"></span></span><span class="ck-bar__value">14.6</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 23.1 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">23.1</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>JPEG 800×600, built for size, round 3</span><span class="ck-pill ck-pill--behind">clanker behind 1.9x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 11.6 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:53.0%"></span></span><span class="ck-bar__value">11.6</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 21.9 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">21.9</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 1600×1200, built for speed, round 1</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 13.9 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">13.9</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 13.9 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">13.9</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 1600×1200, built for speed, round 2</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 13.9 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">13.9</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 13.9 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">13.9</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 1600×1200, built for speed, round 3</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 13.9 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">13.9</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 13.9 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">13.9</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 1600×1200, built for size, round 1</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 13.9 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">13.9</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 13.9 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">13.9</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 1600×1200, built for size, round 2</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 13.9 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">13.9</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 13.9 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">13.9</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 1600×1200, built for size, round 3</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 13.9 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">13.9</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 13.9 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">13.9</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>RGB565 320×240, built for speed, round 1</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 11.1 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">11.1</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 11.1 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">11.1</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>RGB565 320×240, built for speed, round 2</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 11.1 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">11.1</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 11.1 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">11.1</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>RGB565 320×240, built for speed, round 3</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 11.1 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">11.1</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 11.1 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">11.1</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>RGB565 320×240, built for size, round 1</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 11.1 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">11.1</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 11.1 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">11.1</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>RGB565 320×240, built for size, round 2</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 11.1 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">11.1</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 11.1 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">11.1</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>RGB565 320×240, built for size, round 3</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 11.1 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">11.1</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 11.1 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">11.1</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>RGB565 240×240, built for speed, round 1</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 25.0 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 24.6 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:98.4%"></span></span><span class="ck-bar__value">24.6</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>RGB565 240×240, built for speed, round 2</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 25.0 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 24.6 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:98.4%"></span></span><span class="ck-bar__value">24.6</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>RGB565 240×240, built for speed, round 3</span><span class="ck-pill ck-pill--ahead">clanker ahead 3%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 25.0 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 24.2 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:96.8%"></span></span><span class="ck-bar__value">24.2</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>RGB565 240×240, built for size, round 1</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 25.0 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 24.6 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:98.4%"></span></span><span class="ck-bar__value">24.6</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>RGB565 240×240, built for size, round 2</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 25.0 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 25.0 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>RGB565 240×240, built for size, round 3</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 25.0 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 25.0 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>Grey 96×96, built for speed, round 1</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 25.0 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 25.0 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>Grey 96×96, built for speed, round 2</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 25.0 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 25.0 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>Grey 96×96, built for speed, round 3</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 25.0 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 25.0 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>Grey 96×96, built for size, round 1</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 25.0 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 25.0 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>Grey 96×96, built for size, round 2</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 25.0 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 25.0 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>Grey 96×96, built for size, round 3</span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 25.0 fps"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 25.0 fps"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">25.0</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> The sensor sets the frame rate on both sides. JPEG 800x600 (and clanker&#x27;s 640x480 once) moved between runs on both sides with nothing changed: the sensor stretches its frames when the scene is dim. Three rounds, clanker and C by turns, on the same desk in the same light.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage7/README.md</code>; measured 2026-12-13.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>fps</th><th>The write-up's line</th></tr></thead><tbody><tr><td>JPEG 320×240, built for speed, round 1</td><td>clanker</td><td>27.8</td><td><code>| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 320×240, built for speed, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>27.8</td><td><code>| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 320×240, built for speed, round 2</td><td>clanker</td><td>27.8</td><td><code>| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 320×240, built for speed, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>27.8</td><td><code>| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 320×240, built for speed, round 3</td><td>clanker</td><td>27.8</td><td><code>| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 320×240, built for speed, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>27.8</td><td><code>| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 320×240, built for size, round 1</td><td>clanker</td><td>27.8</td><td><code>| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 320×240, built for size, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>27.8</td><td><code>| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 320×240, built for size, round 2</td><td>clanker</td><td>27.8</td><td><code>| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 320×240, built for size, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>27.8</td><td><code>| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 320×240, built for size, round 3</td><td>clanker</td><td>27.8</td><td><code>| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 320×240, built for size, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>27.8</td><td><code>| JPEG 320×240 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 640×480, built for speed, round 1</td><td>clanker</td><td>27.8</td><td><code>| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 640×480, built for speed, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>27.8</td><td><code>| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 640×480, built for speed, round 2</td><td>clanker</td><td>27.8</td><td><code>| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 640×480, built for speed, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>27.8</td><td><code>| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 640×480, built for speed, round 3</td><td>clanker</td><td>27.8</td><td><code>| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 640×480, built for speed, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>27.8</td><td><code>| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 640×480, built for size, round 1</td><td>clanker</td><td>27.8</td><td><code>| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 640×480, built for size, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>27.8</td><td><code>| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 640×480, built for size, round 2</td><td>clanker</td><td>27.8</td><td><code>| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 640×480, built for size, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>27.8</td><td><code>| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 640×480, built for size, round 3</td><td>clanker</td><td>13.8</td><td><code>| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 640×480, built for size, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>27.8</td><td><code>| JPEG 640×480 | 27.8, 27.8, 27.8 | 27.8, 27.8, 27.8 | 27.8, 27.8, 13.8 | 27.8, 27.8, 27.8 |</code></td></tr><tr><td>JPEG 800×600, built for speed, round 1</td><td>clanker</td><td>11.7</td><td><code>| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |</code></td></tr><tr><td>JPEG 800×600, built for speed, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>20.8</td><td><code>| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |</code></td></tr><tr><td>JPEG 800×600, built for speed, round 2</td><td>clanker</td><td>27.8</td><td><code>| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |</code></td></tr><tr><td>JPEG 800×600, built for speed, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>26.9</td><td><code>| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |</code></td></tr><tr><td>JPEG 800×600, built for speed, round 3</td><td>clanker</td><td>24.5</td><td><code>| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |</code></td></tr><tr><td>JPEG 800×600, built for speed, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>25.6</td><td><code>| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |</code></td></tr><tr><td>JPEG 800×600, built for size, round 1</td><td>clanker</td><td>19.4</td><td><code>| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |</code></td></tr><tr><td>JPEG 800×600, built for size, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>15.0</td><td><code>| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |</code></td></tr><tr><td>JPEG 800×600, built for size, round 2</td><td>clanker</td><td>14.6</td><td><code>| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |</code></td></tr><tr><td>JPEG 800×600, built for size, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>23.1</td><td><code>| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |</code></td></tr><tr><td>JPEG 800×600, built for size, round 3</td><td>clanker</td><td>11.6</td><td><code>| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |</code></td></tr><tr><td>JPEG 800×600, built for size, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>21.9</td><td><code>| JPEG 800×600 | 11.7, 27.8, 24.5 | 20.8, 26.9, 25.6 | 19.4, 14.6, 11.6 | 15.0, 23.1, 21.9 |</code></td></tr><tr><td>JPEG 1600×1200, built for speed, round 1</td><td>clanker</td><td>13.9</td><td><code>| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |</code></td></tr><tr><td>JPEG 1600×1200, built for speed, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>13.9</td><td><code>| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |</code></td></tr><tr><td>JPEG 1600×1200, built for speed, round 2</td><td>clanker</td><td>13.9</td><td><code>| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |</code></td></tr><tr><td>JPEG 1600×1200, built for speed, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>13.9</td><td><code>| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |</code></td></tr><tr><td>JPEG 1600×1200, built for speed, round 3</td><td>clanker</td><td>13.9</td><td><code>| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |</code></td></tr><tr><td>JPEG 1600×1200, built for speed, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>13.9</td><td><code>| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |</code></td></tr><tr><td>JPEG 1600×1200, built for size, round 1</td><td>clanker</td><td>13.9</td><td><code>| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |</code></td></tr><tr><td>JPEG 1600×1200, built for size, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>13.9</td><td><code>| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |</code></td></tr><tr><td>JPEG 1600×1200, built for size, round 2</td><td>clanker</td><td>13.9</td><td><code>| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |</code></td></tr><tr><td>JPEG 1600×1200, built for size, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>13.9</td><td><code>| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |</code></td></tr><tr><td>JPEG 1600×1200, built for size, round 3</td><td>clanker</td><td>13.9</td><td><code>| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |</code></td></tr><tr><td>JPEG 1600×1200, built for size, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>13.9</td><td><code>| JPEG 1600×1200 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 | 13.9, 13.9, 13.9 |</code></td></tr><tr><td>RGB565 320×240, built for speed, round 1</td><td>clanker</td><td>11.1</td><td><code>| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |</code></td></tr><tr><td>RGB565 320×240, built for speed, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>11.1</td><td><code>| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |</code></td></tr><tr><td>RGB565 320×240, built for speed, round 2</td><td>clanker</td><td>11.1</td><td><code>| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |</code></td></tr><tr><td>RGB565 320×240, built for speed, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>11.1</td><td><code>| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |</code></td></tr><tr><td>RGB565 320×240, built for speed, round 3</td><td>clanker</td><td>11.1</td><td><code>| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |</code></td></tr><tr><td>RGB565 320×240, built for speed, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>11.1</td><td><code>| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |</code></td></tr><tr><td>RGB565 320×240, built for size, round 1</td><td>clanker</td><td>11.1</td><td><code>| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |</code></td></tr><tr><td>RGB565 320×240, built for size, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>11.1</td><td><code>| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |</code></td></tr><tr><td>RGB565 320×240, built for size, round 2</td><td>clanker</td><td>11.1</td><td><code>| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |</code></td></tr><tr><td>RGB565 320×240, built for size, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>11.1</td><td><code>| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |</code></td></tr><tr><td>RGB565 320×240, built for size, round 3</td><td>clanker</td><td>11.1</td><td><code>| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |</code></td></tr><tr><td>RGB565 320×240, built for size, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>11.1</td><td><code>| RGB565 320×240 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 | 11.1, 11.1, 11.1 |</code></td></tr><tr><td>RGB565 240×240, built for speed, round 1</td><td>clanker</td><td>25.0</td><td><code>| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |</code></td></tr><tr><td>RGB565 240×240, built for speed, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>24.6</td><td><code>| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |</code></td></tr><tr><td>RGB565 240×240, built for speed, round 2</td><td>clanker</td><td>25.0</td><td><code>| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |</code></td></tr><tr><td>RGB565 240×240, built for speed, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>24.6</td><td><code>| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |</code></td></tr><tr><td>RGB565 240×240, built for speed, round 3</td><td>clanker</td><td>25.0</td><td><code>| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |</code></td></tr><tr><td>RGB565 240×240, built for speed, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>24.2</td><td><code>| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |</code></td></tr><tr><td>RGB565 240×240, built for size, round 1</td><td>clanker</td><td>25.0</td><td><code>| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |</code></td></tr><tr><td>RGB565 240×240, built for size, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>24.6</td><td><code>| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |</code></td></tr><tr><td>RGB565 240×240, built for size, round 2</td><td>clanker</td><td>25.0</td><td><code>| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |</code></td></tr><tr><td>RGB565 240×240, built for size, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>25.0</td><td><code>| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |</code></td></tr><tr><td>RGB565 240×240, built for size, round 3</td><td>clanker</td><td>25.0</td><td><code>| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |</code></td></tr><tr><td>RGB565 240×240, built for size, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>25.0</td><td><code>| RGB565 240×240 | **25.0, 25.0, 25.0** | 24.6, 24.6, 24.2 | **25.0, 25.0, 25.0** | 24.6, 25.0, 25.0 |</code></td></tr><tr><td>Grey 96×96, built for speed, round 1</td><td>clanker</td><td>25.0</td><td><code>| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |</code></td></tr><tr><td>Grey 96×96, built for speed, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>25.0</td><td><code>| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |</code></td></tr><tr><td>Grey 96×96, built for speed, round 2</td><td>clanker</td><td>25.0</td><td><code>| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |</code></td></tr><tr><td>Grey 96×96, built for speed, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>25.0</td><td><code>| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |</code></td></tr><tr><td>Grey 96×96, built for speed, round 3</td><td>clanker</td><td>25.0</td><td><code>| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |</code></td></tr><tr><td>Grey 96×96, built for speed, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>25.0</td><td><code>| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |</code></td></tr><tr><td>Grey 96×96, built for size, round 1</td><td>clanker</td><td>25.0</td><td><code>| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |</code></td></tr><tr><td>Grey 96×96, built for size, round 1</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>25.0</td><td><code>| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |</code></td></tr><tr><td>Grey 96×96, built for size, round 2</td><td>clanker</td><td>25.0</td><td><code>| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |</code></td></tr><tr><td>Grey 96×96, built for size, round 2</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>25.0</td><td><code>| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |</code></td></tr><tr><td>Grey 96×96, built for size, round 3</td><td>clanker</td><td>25.0</td><td><code>| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |</code></td></tr><tr><td>Grey 96×96, built for size, round 3</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>25.0</td><td><code>| Grey 96×96 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 | 25.0, 25.0, 25.0 |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="camera-cpu-free">Camera: processor left to the program while frames come<a class="headerlink" href="#camera-cpu-free" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="higher">
+<p class="ck-chart__metric">percent of the processor left, the least of three rounds built for speed (%): higher is better<span class="ck-chart__ran">Last run <time datetime="2026-12-13">13 December 2026</time></span></p>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 320×240 <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 98.1% %"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.0%"></span></span><span class="ck-bar__value">98.1%</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 99.1% %"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">99.1%</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>JPEG 640×480 <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 97.9% %"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.5%"></span></span><span class="ck-bar__value">97.9%</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 98.4% %"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">98.4%</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>JPEG 800×600 <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--ahead">clanker ahead 2%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 98.6% %"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">98.6%</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 96.5% %"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:97.9%"></span></span><span class="ck-bar__value">96.5%</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>JPEG 1600×1200 <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--ahead">clanker ahead 8%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 98.7% %"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">98.7%</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 91.2% %"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:92.4%"></span></span><span class="ck-bar__value">91.2%</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>RGB565 320×240 <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--ahead">clanker ahead 5%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 99.3% %"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">99.3%</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 94.8% %"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:95.5%"></span></span><span class="ck-bar__value">94.8%</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>RGB565 240×240 <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--ahead">clanker ahead 10%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 100% %"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">100%</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 91.2% %"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:91.2%"></span></span><span class="ck-bar__value">91.2%</span></div></div></div>
+<div class="ck-row" data-verdict="level"><div class="ck-row__label"><span>Grey 96×96 <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--level">level</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 99.2% %"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:99.5%"></span></span><span class="ck-bar__value">99.2%</span></div><div class="ck-bar ck-bar--c" title="ESP-IDF 6.1 with esp32-camera 2.2.0: 99.7% %"><span class="ck-bar__name">ESP-IDF 6.1 with esp32-camera 2.2.0</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">99.7%</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> ESP-IDF&#x27;s driver as set here (CONFIG_CAMERA_PSRAM_DMA off) copies each frame from small buffers in RAM into PSRAM; clanker&#x27;s DMA writes into PSRAM itself. Both measured by a fixed piece of work done while frames come; readings a point over 100% are that method&#x27;s noise. Built for size both sides are within a point and a half of these.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage7/README.md</code>; measured 2026-12-13.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>%</th><th>The write-up's line</th></tr></thead><tbody><tr><td>JPEG 320×240</td><td>clanker</td><td>98.1%</td><td><code>| JPEG 320×240 | 98.1% | **99.1%** |</code></td></tr><tr><td>JPEG 320×240</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>99.1%</td><td><code>| JPEG 320×240 | 98.1% | **99.1%** |</code></td></tr><tr><td>JPEG 640×480</td><td>clanker</td><td>97.9%</td><td><code>| JPEG 640×480 | 97.9% | **98.4%** |</code></td></tr><tr><td>JPEG 640×480</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>98.4%</td><td><code>| JPEG 640×480 | 97.9% | **98.4%** |</code></td></tr><tr><td>JPEG 800×600</td><td>clanker</td><td>98.6%</td><td><code>| JPEG 800×600 | **98.6%** | 96.5% |</code></td></tr><tr><td>JPEG 800×600</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>96.5%</td><td><code>| JPEG 800×600 | **98.6%** | 96.5% |</code></td></tr><tr><td>JPEG 1600×1200</td><td>clanker</td><td>98.7%</td><td><code>| JPEG 1600×1200 | **98.7%** | 91.2% |</code></td></tr><tr><td>JPEG 1600×1200</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>91.2%</td><td><code>| JPEG 1600×1200 | **98.7%** | 91.2% |</code></td></tr><tr><td>RGB565 320×240</td><td>clanker</td><td>99.3%</td><td><code>| RGB565 320×240 | **99.3%** | 94.8% |</code></td></tr><tr><td>RGB565 320×240</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>94.8%</td><td><code>| RGB565 320×240 | **99.3%** | 94.8% |</code></td></tr><tr><td>RGB565 240×240</td><td>clanker</td><td>100%</td><td><code>| RGB565 240×240 | **100%** | 91.2% |</code></td></tr><tr><td>RGB565 240×240</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>91.2%</td><td><code>| RGB565 240×240 | **100%** | 91.2% |</code></td></tr><tr><td>Grey 96×96</td><td>clanker</td><td>99.2%</td><td><code>| Grey 96×96 | 99.2% | **99.7%** |</code></td></tr><tr><td>Grey 96×96</td><td>ESP-IDF 6.1 with esp32-camera 2.2.0</td><td>99.7%</td><td><code>| Grey 96×96 | 99.2% | **99.7%** |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="ai-whole-model">Int8 inference: whole model (ESP-DL's detectors)<a class="headerlink" href="#ai-whole-model" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">processor cycles for one run of the model (cycles): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-13">13 December 2026</time></span></p>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Pedestrian (114 layers) <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--behind">clanker behind 1.6x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 40,573,264 cycles"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">40,573,264</span></div><div class="ck-bar ck-bar--lib" title="ESP-DL 3.3.16: 26,035,619 cycles"><span class="ck-bar__name">ESP-DL 3.3.16</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:64.2%"></span></span><span class="ck-bar__value">26,035,619</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Face, first stage (41) <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--behind">clanker behind 7%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 7,858,109 cycles"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">7,858,109</span></div><div class="ck-bar ck-bar--lib" title="ESP-DL 3.3.16: 7,361,006 cycles"><span class="ck-bar__name">ESP-DL 3.3.16</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:93.7%"></span></span><span class="ck-bar__value">7,361,006</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Face, second stage (23) <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--behind">clanker behind 1.7x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 2,053,360 cycles"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">2,053,360</span></div><div class="ck-bar ck-bar--lib" title="ESP-DL 3.3.16: 1,233,661 cycles"><span class="ck-bar__name">ESP-DL 3.3.16</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:60.1%"></span></span><span class="ck-bar__value">1,233,661</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> The same model files and the same input, every layer&#x27;s output checked equal to ESP-DL&#x27;s; speed builds, 240 MHz, data cache 64 KB in 64-byte lines on both sides. ESP-DL&#x27;s kernels are hand-written assembly for the S3&#x27;s vector unit.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage7/README.md</code>; measured 2026-12-13.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>cycles</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Pedestrian (114 layers)</td><td>clanker</td><td>40,573,264</td><td><code>| Pedestrian (114 layers) | 40,573,264 | **26,035,619** | 1.56 |</code></td></tr><tr><td>Pedestrian (114 layers)</td><td>ESP-DL 3.3.16</td><td>26,035,619</td><td><code>| Pedestrian (114 layers) | 40,573,264 | **26,035,619** | 1.56 |</code></td></tr><tr><td>Face, first stage (41)</td><td>clanker</td><td>7,858,109</td><td><code>| Face, first stage (41) | 7,858,109 | **7,361,006** | 1.07 |</code></td></tr><tr><td>Face, first stage (41)</td><td>ESP-DL 3.3.16</td><td>7,361,006</td><td><code>| Face, first stage (41) | 7,858,109 | **7,361,006** | 1.07 |</code></td></tr><tr><td>Face, second stage (23)</td><td>clanker</td><td>2,053,360</td><td><code>| Face, second stage (23) | 2,053,360 | **1,233,661** | 1.66 |</code></td></tr><tr><td>Face, second stage (23)</td><td>ESP-DL 3.3.16</td><td>1,233,661</td><td><code>| Face, second stage (23) | 2,053,360 | **1,233,661** | 1.66 |</code></td></tr></tbody></table></div></details>
+</div>
+
+<h2 id="ai-pedestrian-layers">Int8 inference: the pedestrian model's time by layer kind<a class="headerlink" href="#ai-pedestrian-layers" title="Permanent link">&para;</a></h2>
+<div class="ck-chart" data-better="lower">
+<p class="ck-chart__metric">processor cycles, the layers timed one at a time (cycles): lower is better<span class="ck-chart__ran">Last run <time datetime="2026-12-13">13 December 2026</time></span></p>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Depthwise 3x3, on sums <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--behind">clanker behind 1.9x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 17.01M cycles"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">17.01M</span></div><div class="ck-bar ck-bar--lib" title="ESP-DL 3.3.16: 8.84M cycles"><span class="ck-bar__name">ESP-DL 3.3.16</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:52.0%"></span></span><span class="ck-bar__value">8.84M</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>1x1 convolution, on sums <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--behind">clanker behind 1.7x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 15.39M cycles"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">15.39M</span></div><div class="ck-bar ck-bar--lib" title="ESP-DL 3.3.16: 9.00M cycles"><span class="ck-bar__name">ESP-DL 3.3.16</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:58.5%"></span></span><span class="ck-bar__value">9.00M</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>Full convolution, on sums <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--ahead">clanker ahead 24%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 4.08M cycles"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:81.0%"></span></span><span class="ck-bar__value">4.08M</span></div><div class="ck-bar ck-bar--lib" title="ESP-DL 3.3.16: 5.04M cycles"><span class="ck-bar__name">ESP-DL 3.3.16</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">5.04M</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>1x1 with under 16 outputs <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--behind">clanker behind 3.2x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 1.24M cycles"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">1.24M</span></div><div class="ck-bar ck-bar--lib" title="ESP-DL 3.3.16: 0.39M cycles"><span class="ck-bar__name">ESP-DL 3.3.16</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:31.5%"></span></span><span class="ck-bar__value">0.39M</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Full convolution, not on sums <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--behind">clanker behind 7%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 0.97M cycles"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">0.97M</span></div><div class="ck-bar ck-bar--lib" title="ESP-DL 3.3.16: 0.91M cycles"><span class="ck-bar__name">ESP-DL 3.3.16</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:93.8%"></span></span><span class="ck-bar__value">0.91M</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>A channel&#x27;s multiply <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--behind">clanker behind 2.4x</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 0.70M cycles"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">0.70M</span></div><div class="ck-bar ck-bar--lib" title="ESP-DL 3.3.16: 0.29M cycles"><span class="ck-bar__name">ESP-DL 3.3.16</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:41.4%"></span></span><span class="ck-bar__value">0.29M</span></div></div></div>
+<div class="ck-row" data-verdict="ahead"><div class="ck-row__label"><span>Copying channels <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--ahead">clanker ahead 31%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 0.54M cycles"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:76.1%"></span></span><span class="ck-bar__value">0.54M</span></div><div class="ck-bar ck-bar--lib" title="ESP-DL 3.3.16: 0.71M cycles"><span class="ck-bar__name">ESP-DL 3.3.16</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">0.71M</span></div></div></div>
+<div class="ck-row" data-verdict="behind"><div class="ck-row__label"><span>Average, resize, lookups <small>ESP32-S3, built for speed</small></span><span class="ck-pill ck-pill--behind">clanker behind 32%</span></div><div class="ck-bars"><div class="ck-bar ck-bar--clanker" title="clanker: 0.45M cycles"><span class="ck-bar__name">clanker</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:100.0%"></span></span><span class="ck-bar__value">0.45M</span></div><div class="ck-bar ck-bar--lib" title="ESP-DL 3.3.16: 0.34M cycles"><span class="ck-bar__name">ESP-DL 3.3.16</span><span class="ck-bar__track"><span class="ck-bar__fill" style="--w:75.6%"></span></span><span class="ck-bar__value">0.34M</span></div></div></div>
+<p class="ck-chart__caveat"><strong>Read this with care.</strong> Layers timed one at a time, so the rows need not add up to the whole model&#x27;s figure.</p>
+<details class="ck-source"><summary>The numbers, and the lines of the write-up they are from</summary><p>From <code>stage7/README.md</code>; measured 2026-12-13.</p><div class="ck-source__scroll"><table><thead><tr><th>Row</th><th>Side</th><th>cycles</th><th>The write-up's line</th></tr></thead><tbody><tr><td>Depthwise 3x3, on sums</td><td>clanker</td><td>17.01M</td><td><code>| Depthwise 3x3, on sums | 17.01M | **8.84M** |</code></td></tr><tr><td>Depthwise 3x3, on sums</td><td>ESP-DL 3.3.16</td><td>8.84M</td><td><code>| Depthwise 3x3, on sums | 17.01M | **8.84M** |</code></td></tr><tr><td>1x1 convolution, on sums</td><td>clanker</td><td>15.39M</td><td><code>| 1x1 convolution, on sums | 15.39M | **9.00M** |</code></td></tr><tr><td>1x1 convolution, on sums</td><td>ESP-DL 3.3.16</td><td>9.00M</td><td><code>| 1x1 convolution, on sums | 15.39M | **9.00M** |</code></td></tr><tr><td>Full convolution, on sums</td><td>clanker</td><td>4.08M</td><td><code>| Full convolution, on sums | **4.08M** | 5.04M |</code></td></tr><tr><td>Full convolution, on sums</td><td>ESP-DL 3.3.16</td><td>5.04M</td><td><code>| Full convolution, on sums | **4.08M** | 5.04M |</code></td></tr><tr><td>1x1 with under 16 outputs</td><td>clanker</td><td>1.24M</td><td><code>| 1x1 with under 16 outputs | 1.24M | **0.39M** |</code></td></tr><tr><td>1x1 with under 16 outputs</td><td>ESP-DL 3.3.16</td><td>0.39M</td><td><code>| 1x1 with under 16 outputs | 1.24M | **0.39M** |</code></td></tr><tr><td>Full convolution, not on sums</td><td>clanker</td><td>0.97M</td><td><code>| Full convolution, not on sums | 0.97M | **0.91M** |</code></td></tr><tr><td>Full convolution, not on sums</td><td>ESP-DL 3.3.16</td><td>0.91M</td><td><code>| Full convolution, not on sums | 0.97M | **0.91M** |</code></td></tr><tr><td>A channel&#x27;s multiply</td><td>clanker</td><td>0.70M</td><td><code>| A channel&#x27;s multiply | 0.70M | **0.29M** |</code></td></tr><tr><td>A channel&#x27;s multiply</td><td>ESP-DL 3.3.16</td><td>0.29M</td><td><code>| A channel&#x27;s multiply | 0.70M | **0.29M** |</code></td></tr><tr><td>Copying channels</td><td>clanker</td><td>0.54M</td><td><code>| Copying channels | **0.54M** | 0.71M |</code></td></tr><tr><td>Copying channels</td><td>ESP-DL 3.3.16</td><td>0.71M</td><td><code>| Copying channels | **0.54M** | 0.71M |</code></td></tr><tr><td>Average, resize, lookups</td><td>clanker</td><td>0.45M</td><td><code>| Average, resize, lookups | 0.45M | **0.34M** |</code></td></tr><tr><td>Average, resize, lookups</td><td>ESP-DL 3.3.16</td><td>0.34M</td><td><code>| Average, resize, lookups | 0.45M | **0.34M** |</code></td></tr></tbody></table></div></details>
+</div>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../vectors/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Vectors">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Vectors
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../small-chips/" class="md-footer__link md-footer__link--next" aria-label="Next: Small chips">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Small chips
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      © 2026 VoodooMods. The names of chips, boards and their makers are trademarks of their owners. Clanker is not affiliated with or endorsed by any of them.
+    </div>
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.footer", "navigation.instant", "navigation.tracking", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../../assets/extra.js"></script>
+      
+    
+  </body>
+</html>
