@@ -63,7 +63,8 @@ jobs:
           FILE: xtensa-esp-elf-16.1.0_20260609-x86_64-linux-gnu.tar.xz
           SHA256: f708752ebb35cab21f184b2574114ed1187619db0edb8a4ba913c06ca2fa675e
         run: |
-          curl --fail --location --silent --show-error --output "$RUNNER_TEMP/$FILE" \
+          curl --fail --location --silent --show-error --retry 6 --retry-delay 10 --retry-all-errors \
+            --output "$RUNNER_TEMP/$FILE" \
             "https://github.com/espressif/crosstool-NG/releases/download/$VERSION/$FILE"
           echo "$SHA256  $RUNNER_TEMP/$FILE" | sha256sum --check
           mkdir -p "$HOME/.rustup/toolchains/esp/xtensa-esp-elf/$VERSION"
