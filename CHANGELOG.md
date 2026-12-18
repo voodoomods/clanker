@@ -28,8 +28,8 @@ Everything, this being the first version:
   Windows on x86-64, with libraries for windows, sound and files, as a
   preview. On an NVIDIA card such a program starts kernels itself, and runs
   a language model.
-- **The compiler** is a folder for Windows or for Linux on x86-64, with
-  nothing to install first. [Installing it](docs/learn/install.md) says what
+- **The compiler** is written in clanker and builds itself. It is a folder
+  for Windows or for Linux on x86-64, with nothing to install first. [Installing it](docs/learn/install.md) says what
   each kind of hardware needs beside it.
 
 ### Changed
