@@ -1307,11 +1307,9 @@ On the other three:
 ## 8. Limitations and threats to validity
 
 - **One developer, one set of hardware.** Every number is from one lab,
-  with one board, card or computer of each kind. Nobody else has
-  reproduced a result. The compiler can be downloaded, and the examples
-  built with it. Its source, the benchmarks' scripts and the raw runs are
-  not public at the time of writing, so a reader cannot yet repeat a
-  measurement.
+  with one board, card or computer of each kind. Nobody else has installed clanker or
+  reproduced a result. Neither the compiler nor the scripts and raw runs
+  are public at the time of writing, so a reader cannot yet check them.
 - **One author wrote both sides.** Clanker and the C, Rust, Verilog,
   CUDA and HIP versions it is measured against were written by the same AI model
   (Section 11), each reviewed against the others. They follow each library's
