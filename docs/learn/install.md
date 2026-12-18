@@ -28,7 +28,8 @@ each package is a file ending in `.sha256` with the checksum it should
 have. There is no package for macOS.
 
 The compiler is free to use, at work and in products you sell too, and what
-you build is yours. `LICENSE.txt` in the folder has the terms.
+you build is yours. `LICENSE.txt` in the folder has
+[the terms](https://github.com/voodoomods/clanker/blob/main/COMPILER-TERMS.txt).
 
 ## 2. Unpack it and put it on your PATH
 

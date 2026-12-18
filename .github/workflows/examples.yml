@@ -22,7 +22,7 @@ concurrency:
 
 env:
   CLANKER: 0.1.0rc1
-  CLANKER_SHA256: a0fd73fe433bf019bf8d367fcceb3046643870a4389cdf8d961978bc7331332e
+  CLANKER_SHA256: f6a2131a82aff7a874eaac029d65d890d33c8a060eff819325db3d64d2803fb0
 
 jobs:
   build:

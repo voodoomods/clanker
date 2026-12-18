@@ -269,7 +269,8 @@ with clanker carries no notice and no condition from clanker itself. See
 from elsewhere, with its licence.
 
 The compiler is free to use, at work and in products you sell too, and
-what you build is yours. `LICENSE.txt` in its folder has the terms.
+what you build is yours. [COMPILER-TERMS.txt](COMPILER-TERMS.txt) has its
+terms; they come with it too, as `LICENSE.txt` in its folder.
 
 ## Credits
 
